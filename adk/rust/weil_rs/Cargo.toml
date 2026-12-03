@@ -4,14 +4,18 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-anyhow.workspace = true
-async-executor.workspace = true
-base32.workspace = true
-bytesize.workspace = true
-futures-lite.workspace = true
-mime_guess.workspace = true
-rustc-hash.workspace = true
-serde.workspace = true 
-serde_json.workspace = true 
-thiserror.workspace = true
-hex.workspace = true
+anyhow = { workspace = true }
+async-executor = { workspace = true }
+base32 = { workspace = true }
+bincode2 = { workspace = true }
+bytesize = { workspace = true }
+futures-lite = { workspace = true }
+hex = { workspace = true }
+mime_guess = { workspace = true }
+rustc-hash = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[features]
+llm = []

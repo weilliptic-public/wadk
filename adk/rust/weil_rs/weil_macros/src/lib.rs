@@ -11,7 +11,7 @@ use weil_type::impl_weil_type_derive;
 
 use crate::contract::{
     impl_smart_contract_secured_macro, impl_smart_contract_tenancy_macro, QueryOpaqueKind,
-    SecuredPurpose,
+    SecuredExpr, SecuredPurpose,
 };
 
 mod contract;
@@ -72,24 +72,64 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
     impl_smart_contract_query_macro(smart_contract_query_method, query_opaque_kind)
 }
 
-fn parse_required_secured_literal(attr: TokenStream) -> syn::Result<String> {
+fn parse_secured_expr(attr: TokenStream) -> syn::Result<SecuredExpr> {
     if attr.is_empty() {
         return Err(syn::Error::new(
             proc_macro2::Span::call_site(),
-            "#[secured_user]/#[secured_admin] requires a literal group/subgroup argument, e.g. \
-             #[secured_user(\"org.subgroup\")] — for multi-tenant parameter mode use \
-             #[tenancy_user]/#[tenancy_admin] instead",
+            "#[secured_user]/#[secured_admin] requires a literal group/subgroup expression, \
+             e.g. #[secured_user(\"org.subgroup\")], or a boolean expression over several: \
+             #[secured_user((\"org1.sub1\" | \"org2.sub2\") & !\"org3.sub3\")] — for \
+             multi-tenant parameter mode use #[tenancy_user]/#[tenancy_admin] instead",
         ));
     }
 
-    syn::parse::<syn::LitStr>(attr).map(|lit| lit.value())
+    syn::parse::<SecuredExpr>(attr)
 }
 
-/// Metadata mode only: `group`/`sub_group` are fixed at compile time from a
-/// required literal (e.g. `#[secured_user("engg.weil")]`, split on `.` — last
-/// segment is `group`, the rest joined by `_` is `sub_group`; no `.` means
-/// org-level). Fixed per decorator invocation, so different methods on the
-/// same contract can each pin a different org/subgroup.
+/// Metadata mode only: a compile-time boolean expression over literal
+/// `"group.subgroup"` candidates, using `!` (not), `&` (and), `|` (or), and
+/// parentheses. Precedence is the same as Rust's own `!`/`&&`/`||`: `!`
+/// binds tightest, then `&`, then `|`, so `!x1 | x2 & x3` means
+/// `(!x1) | (x2 & x3)`. Each literal is split on `.` —
+/// last segment is `group`, the rest joined by `_` is `sub_group`; no `.`
+/// means org-level. Fixed per decorator invocation, so different methods on
+/// the same contract can each pin a different expression.
+///
+/// Evaluated short-circuit, left to right, exactly like the equivalent Rust
+/// `&&`/`||` expression would be — a candidate on the losing side of an
+/// already-decided `&&`/`||` is never even queried, so putting your cheapest
+/// or most-likely-to-pass check first can save a cross-contract call.
+///
+/// `!"x"` means the caller does *not* hold the required purpose in `x` (for
+/// `#[secured_admin]`, an Execution-only key in `x` still counts as "not").
+/// A candidate that cannot be checked at all — missing Identity applet or
+/// key manager, a failed call — is *unknown*, and `!` of unknown is still
+/// unknown; access needs the whole expression to be definitely true. So a
+/// broken lookup can never grant access through `!` (see
+/// `weil_rs::secured::SecuredOutcome`). Note that a purely negative
+/// expression such as `!"contractors.weil"` admits every caller outside that
+/// group, including callers with no relation to the org at all — pair `!`
+/// with a positive condition, e.g. `"engg.weil" & !"contractors.weil"`.
+///
+/// # Example
+///
+/// ```ignore
+/// #[secured_admin(("engg.weil" | "finance.weil") & "legal.weil")]
+/// async fn approve_cross_functional_spend(&mut self, ...) -> Result<(), String> { ... }
+/// ```
+///
+/// Reads as "needs Management in `legal.weil`, *and* in at least one of
+/// `engg.weil`/`finance.weil`" — neither side alone is enough:
+///
+/// | Caller holds Management in | `engg \| finance` | `legal` | Result |
+/// |---|---|---|---|
+/// | `engg.weil` only | true | false | Denied |
+/// | `finance.weil` only | true | false | Denied |
+/// | `legal.weil` only | false | true | Denied |
+/// | `engg.weil` + `legal.weil` | true | true | Granted |
+/// | `finance.weil` + `legal.weil` | true | true | Granted |
+/// | all three | true | true | Granted |
+/// | none | false | false | Denied |
 ///
 /// For the multi-tenant case — one deployment serving many orgs, deciding
 /// which on each call — use `#[tenancy_user]`/`#[tenancy_admin]` instead. The
@@ -99,8 +139,8 @@ fn parse_required_secured_literal(attr: TokenStream) -> syn::Result<String> {
 /// See [`impl_smart_contract_secured_macro`].
 #[proc_macro_attribute]
 pub fn secured_user(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let literal = match parse_required_secured_literal(attr) {
-        Ok(literal) => literal,
+    let expr = match parse_secured_expr(attr) {
+        Ok(expr) => expr,
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
@@ -109,15 +149,16 @@ pub fn secured_user(attr: TokenStream, item: TokenStream) -> TokenStream {
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
-    impl_smart_contract_secured_macro(SecuredPurpose::Execution, literal, smart_contract_method)
+    impl_smart_contract_secured_macro(SecuredPurpose::Execution, expr, smart_contract_method)
 }
 
-/// Requires `Management` only. Same literal-only convention as
-/// [`secured_user`]. See [`impl_smart_contract_secured_macro`].
+/// Requires `Management` only. Same expression syntax as [`secured_user`]
+/// (see its doc comment for the grammar and a worked example). See
+/// [`impl_smart_contract_secured_macro`].
 #[proc_macro_attribute]
 pub fn secured_admin(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let literal = match parse_required_secured_literal(attr) {
-        Ok(literal) => literal,
+    let expr = match parse_secured_expr(attr) {
+        Ok(expr) => expr,
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
@@ -126,7 +167,7 @@ pub fn secured_admin(attr: TokenStream, item: TokenStream) -> TokenStream {
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
-    impl_smart_contract_secured_macro(SecuredPurpose::Management, literal, smart_contract_method)
+    impl_smart_contract_secured_macro(SecuredPurpose::Management, expr, smart_contract_method)
 }
 
 fn check_no_tenancy_args(attr: TokenStream, name: &str) -> syn::Result<()> {

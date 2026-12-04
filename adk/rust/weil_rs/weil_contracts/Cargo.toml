@@ -4,9 +4,9 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-weil_macros = { path = "../weil_macros" }
-weil_rs = { path = ".." }
+weil_rs = { workspace = true }
+weil_macros = { workspace = true }
+anyhow = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-anyhow = { workspace = true }
 thiserror = { workspace = true }

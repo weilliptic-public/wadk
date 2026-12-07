@@ -321,21 +321,38 @@ class WeilAgent:
         )
         return self
 
-    def app(self) -> Any:
+    def app(
+        self,
+        *,
+        name: Optional[str] = None,
+        plugins: Optional[list] = None,
+        events_compaction_config: Any = None,
+        context_cache_config: Any = None,
+        resumability_config: Any = None,
+    ) -> Any:
         """ADK ``App`` for the wrapped agent, with the Weil trace plugin attached.
 
         Expose it as ``app`` in the agent module for ``adk run`` / ``adk web``,
-        or pass it to ``Runner(app=...)``.
+        or pass it to ``Runner(app=...)``. Takes the options of ADK's ``App``
+        (minus ``root_agent``); extra ``plugins`` run after the Weil trace plugin.
         """
         from weil_ai.adk import make_app
 
-        return make_app(self)
+        return make_app(
+            self,
+            name=name,
+            plugins=plugins,
+            events_compaction_config=events_compaction_config,
+            context_cache_config=context_cache_config,
+            resumability_config=resumability_config,
+        )
 
     def to_secure_a2a(self, **kwargs: Any) -> Any:
         """Convert the wrapped ADK agent to A2A and add Weil verification.
 
         Args:
-            **kwargs: Passed to ``weil_ai.adk.to_secure_a2a``.
+            **kwargs: Passed to ``weil_ai.adk.to_secure_a2a``; ``app=`` takes the
+                result of ``app()`` so A2A shares its configuration.
 
         Returns:
             Secure A2A Starlette application.

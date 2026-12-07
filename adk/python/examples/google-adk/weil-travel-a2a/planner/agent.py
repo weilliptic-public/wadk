@@ -68,4 +68,4 @@ weil_root_agent.setup_secure_a2a()
 # ADK runners expect the module-level root_agent to be the native ADK object.
 root_agent = weil_root_agent.inner_agent
 # `adk web` / `adk run` load `app` first; it carries the Weil trace plugin.
-app = weil_root_agent.app()
+app = weil_root_agent.app(name="planner")

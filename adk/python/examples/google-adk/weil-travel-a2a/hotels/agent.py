@@ -54,7 +54,7 @@ weil_hotel_agent.setup_secure_a2a(service=HOTEL_SERVICE)
 
 root_agent = weil_hotel_agent.inner_agent
 # `adk web` / `adk run` load `app` first; it carries the Weil trace plugin.
-app = weil_hotel_agent.app()
+app = weil_hotel_agent.app(name="hotels")
 
 # Run with: uvicorn hotels.agent:a2a_app --port 8002
 a2a_app = weil_hotel_agent.to_secure_a2a(host="127.0.0.1", port=8002)

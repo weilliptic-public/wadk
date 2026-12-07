@@ -55,7 +55,7 @@ weil_flight_agent.setup_secure_a2a(service=FLIGHT_SERVICE)
 # ADK tools expect the module-level root_agent to be the native ADK object.
 root_agent = weil_flight_agent.inner_agent
 # `adk web` / `adk run` load `app` first; it carries the Weil trace plugin.
-app = weil_flight_agent.app()
+app = weil_flight_agent.app(name="flights")
 
 # Run with: uvicorn flights.agent:a2a_app --port 8001
 a2a_app = weil_flight_agent.to_secure_a2a(host="127.0.0.1", port=8001)

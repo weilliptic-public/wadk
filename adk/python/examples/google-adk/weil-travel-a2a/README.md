@@ -23,7 +23,7 @@ The planner calls:
 ```python
 weil_root_agent.setup_secure_a2a()
 root_agent = weil_root_agent.inner_agent
-app = weil_root_agent.app()  # `adk web` loads `app` first; it traces the run
+app = weil_root_agent.app(name="planner")  # `adk web` loads the traced app
 ```
 
 `setup_secure_a2a()` patches `RemoteA2aAgent` sub-agents with outbound A2A

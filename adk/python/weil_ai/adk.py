@@ -149,7 +149,11 @@ def secure_a2a_app(
 
 
 def to_secure_a2a(agent: Any, **kwargs: Any) -> Any:
-    """Convert a Weil-wrapped ADK agent to A2A and secure the resulting app."""
+    """Convert a Weil-wrapped ADK agent to A2A and secure the resulting app.
+
+    Pass ``app=agent.app(...)`` to serve the A2A app from that configured ADK
+    ``App`` (e.g. with ``resumability_config``); it cannot be combined with ``runner``.
+    """
 
     try:
         from google.adk.a2a.executor.a2a_agent_executor import A2aAgentExecutor
@@ -163,9 +167,14 @@ def to_secure_a2a(agent: Any, **kwargs: Any) -> Any:
     if not _secure_config(_inner(agent)):
         setup_secure_a2a(agent)
     custom_factory = kwargs.get("agent_executor_factory")
+    adk_app = kwargs.pop("app", None)
+    if adk_app is not None and kwargs.get("runner") is not None:
+        raise ValueError("pass either app= or runner=, not both")
+    if adk_app is not None and adk_app.root_agent is not _inner(agent):
+        raise ValueError("app= was built for a different agent than the one being served")
     # ADK builds its own Runner unless given one; the trace plugin must be on it.
     if kwargs.get("runner") is None:
-        kwargs["runner"] = _runner_for(make_app(agent))
+        kwargs["runner"] = _runner_for(adk_app or make_app(agent))
 
     def create_executor(runner: Any) -> Any:
         if custom_factory is None:
@@ -195,7 +204,15 @@ def to_secure_a2a(agent: Any, **kwargs: Any) -> Any:
     return secure_a2a_app(app, agent)
 
 
-def make_app(agent: Any) -> Any:
+def make_app(
+    agent: Any,
+    *,
+    name: Optional[str] = None,
+    plugins: Optional[list] = None,
+    events_compaction_config: Any = None,
+    context_cache_config: Any = None,
+    resumability_config: Any = None,
+) -> Any:
     """An ADK ``App`` for a Weil-wrapped agent, with the Weil trace plugin attached.
 
     ADK reports when a run ends only to Runner plugins, so tracing needs this
@@ -203,6 +220,10 @@ def make_app(agent: Any) -> Any:
     it as ``app`` in the agent module) or ``Runner(app=app, ...)``.
     ``to_secure_a2a`` does this itself; a Runner you pass to it needs the
     plugin added yourself.
+
+    The options are those of ADK's ``App`` (minus ``root_agent``): ``name``
+    defaults to the agent's name, and extra ``plugins`` run after the Weil trace
+    plugin.
     """
     from google.adk.apps import App
 
@@ -210,7 +231,14 @@ def make_app(agent: Any) -> Any:
     inner = _inner(agent)
     if not _secure_config(inner):
         setup_secure_a2a(agent)
-    return App(name=inner.name, root_agent=inner, plugins=[WeilTracePlugin(weil_agent)])
+    return App(
+        name=name or inner.name,
+        root_agent=inner,
+        plugins=[WeilTracePlugin(weil_agent), *(plugins or [])],
+        events_compaction_config=events_compaction_config,
+        context_cache_config=context_cache_config,
+        resumability_config=resumability_config,
+    )
 
 
 def _runner_for(app: Any) -> Any:

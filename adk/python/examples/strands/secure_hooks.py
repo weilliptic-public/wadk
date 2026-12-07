@@ -28,8 +28,9 @@ WEIL_AGENT_IDENTITY = setting("WEIL_AGENT_IDENTITY", "")  # the agent's Weil API
 OPENAI_API_KEY = setting("OPENAI_API_KEY", "")
 OPENAI_MODEL = setting("OPENAI_MODEL", "gpt-5")  # or "gpt-5-mini", "gpt-4o"
 WEIL_SERVICE = setting("WEIL_SERVICE", "engg.acme")
-# The Sentinel the agent talks to; its TLS certificate is not verified.
+# Set VERIFY_SENTINEL_TLS=false only for a local self-signed certificate.
 SENTINEL_HOST = setting("SENTINEL_HOST", "https://sentinel.weilliptic.ai")
+VERIFY_SENTINEL_TLS = os.environ.get("VERIFY_SENTINEL_TLS", "true").lower() != "false"
 
 for name in ("WEIL_AGENT_IDENTITY", "OPENAI_API_KEY"):
     if not globals()[name]:
@@ -51,7 +52,7 @@ def multiply(a: int, b: int) -> int:
     return a * b
 
 
-@weil_ai.agent(identity=WEIL_AGENT_IDENTITY, sentinel_host=SENTINEL_HOST, verify=False)
+@weil_ai.agent(identity=WEIL_AGENT_IDENTITY, secret_key=os.environ["WEIL_AGENT_SECRET_KEY"], sentinel_host=SENTINEL_HOST, verify=VERIFY_SENTINEL_TLS)
 def create_math_agent():
     return weil_strands.create_agent(
         name="math_agent",

@@ -13,7 +13,7 @@ def multiply(a: int, b: int) -> int:
     return a * b
 
 
-@weil_ai.agent(identity="weil_...")
+@weil_ai.agent(identity="weil_...", secret_key=os.environ["WEIL_AGENT_SECRET_KEY"])
 def create_math_agent():
     return weil_ai.strands.create_agent(model=model, tools=[add, multiply])
 ```
@@ -39,7 +39,7 @@ result, and is recorded in the trace and audit the same way.
 For an agent created some other way, wrap it and install the hooks:
 
 ```python
-agent = weil_ai.WeilAgent(Agent(...), identity="weil_...")
+agent = weil_ai.WeilAgent(Agent(...), identity="weil_...", secret_key=os.environ["WEIL_AGENT_SECRET_KEY"])
 agent.setup_secure_strands()
 ```
 
@@ -78,13 +78,14 @@ value written there, so either fill them in or export them:
 
 ```bash
 export WEIL_AGENT_IDENTITY=weil_...
+export WEIL_AGENT_SECRET_KEY=...
 export OPENAI_API_KEY=sk-...
 python examples/strands/secure_hooks.py
 ```
 
 Optional: `WEIL_SERVICE` (default `engg.acme`), `OPENAI_MODEL` (default `gpt-5`), and
-`SENTINEL_HOST` (default `https://sentinel.weilliptic.ai`; its TLS
-certificate is not verified). Keep real keys out of the file if you commit it.
+`SENTINEL_HOST` (default `https://sentinel.weilliptic.ai`). TLS certificates are verified;
+set `VERIFY_SENTINEL_TLS=false` only for a local self-signed certificate. Keep real keys out of the file if you commit it.
 
 ## Tests
 

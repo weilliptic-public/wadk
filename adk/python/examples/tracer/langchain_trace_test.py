@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Run a LangChain agent and verify Weil tool tracing calls add_trace."""
+"""Run a LangChain agent and verify Weil tool tracing calls add_trace.
+
+Set WEIL_AGENT_SECRET_KEY_<number> for each identity, starting at 1.
+"""
 
 from __future__ import annotations
 
@@ -23,7 +26,7 @@ from langchain_openai import ChatOpenAI
 
 OPENAI_API_KEY = ""
 MODEL = "gpt-5.1"
-VERIFY_SENTINEL_TLS = False
+VERIFY_SENTINEL_TLS = True
 
 WEIL_IDENTITIES = [
     "weil_xxx",
@@ -125,8 +128,8 @@ def install_trace_logger() -> None:
     weil_tracer.publish_trace = logging_publish_trace
 
 
-def create_store_agent(identity: str):
-    @weil_ai.agent(identity=identity, verify=VERIFY_SENTINEL_TLS)
+def create_store_agent(identity: str, secret_key: str):
+    @weil_ai.agent(identity=identity, secret_key=secret_key, verify=VERIFY_SENTINEL_TLS)
     def factory():
         api_key = OPENAI_API_KEY or os.environ.get("OPENAI_API_KEY", "")
         if not api_key:
@@ -151,9 +154,9 @@ def create_store_agent(identity: str):
     return factory()
 
 
-def run_once(identity: str) -> None:
+def run_once(identity: str, secret_key: str) -> None:
     print(f"\n=== Running with Weil identity: {identity} ===")
-    agent = create_store_agent(identity)
+    agent = create_store_agent(identity, secret_key)
     prompt = (
         "Get me all the items in the store. Also include the price of the coffee "
         "beans. Use the available tools to check instead of guessing."
@@ -165,5 +168,5 @@ def run_once(identity: str) -> None:
 
 if __name__ == "__main__":
     install_trace_logger()
-    for identity in WEIL_IDENTITIES:
-        run_once(identity)
+    for index, identity in enumerate(WEIL_IDENTITIES, start=1):
+        run_once(identity, os.environ[f"WEIL_AGENT_SECRET_KEY_{index}"])

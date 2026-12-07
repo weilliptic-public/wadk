@@ -2,7 +2,8 @@
 """Run random single-tool authorization checks through secured FastMCP tools.
 
 Start ``python examples/agents_fleet/mcp_server.py`` separately, then run this
-script with fleet_config.py and OPENAI_API_KEY configured.
+script with fleet_config.py, OPENAI_API_KEY, and one matching
+WEIL_AGENT_SECRET_KEY_<number> per identity, starting at 1.
 """
 
 import asyncio
@@ -53,8 +54,8 @@ class FleetAgent:
             api_key=os.environ["OPENAI_API_KEY"],
         )
 
-    async def run(self, identity: str, prompt: str) -> tuple[str, str, str]:
-        @weil_ai.agent(identity=identity)
+    async def run(self, identity: str, secret_key: str, prompt: str) -> tuple[str, str, str]:
+        @weil_ai.agent(identity=identity, secret_key=secret_key)
         def create_agent() -> FleetAgent:
             return self
 
@@ -130,20 +131,24 @@ async def main() -> None:
         raise SystemExit("Set OPENAI_API_KEY to run the live model check.")
 
     prompts = load_prompts()
+    agents = [
+        (identity, os.environ[f"WEIL_AGENT_SECRET_KEY_{index}"])
+        for index, identity in enumerate(WEIL_IDENTITIES, start=1)
+    ]
     jobs = asyncio.Queue()
     for job_id in range(DRAWS_PER_RUN):
         jobs.put_nowait(
-            (job_id, random.choice(WEIL_IDENTITIES), random.choice(prompts))
+            (job_id, random.choice(agents), random.choice(prompts))
         )
 
     async def worker() -> None:
         while True:
             try:
-                job_id, identity, prompt = jobs.get_nowait()
+                job_id, (identity, secret_key), prompt = jobs.get_nowait()
             except asyncio.QueueEmpty:
                 return
             try:
-                tool_name, outcome, response = await FleetAgent().run(identity, prompt)
+                tool_name, outcome, response = await FleetAgent().run(identity, secret_key, prompt)
             except Exception as error:
                 tool_name, outcome, response = "not called", "error", str(error)
             print(

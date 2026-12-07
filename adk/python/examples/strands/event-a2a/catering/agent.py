@@ -45,8 +45,9 @@ def book_catering(menu: str, guests: int, date: str) -> str:
 
 @weil_ai.agent(
     identity=settings.required("WEIL_CATERING_IDENTITY"),
+    secret_key=settings.required("WEIL_CATERING_SECRET_KEY"),
     sentinel_host=settings.SENTINEL_HOST,
-    verify=False,
+    verify=settings.VERIFY_SENTINEL_TLS,
 )
 def create_catering_agent():
     # A plain Strands agent; to_secure_a2a installs Weil's hooks on it.

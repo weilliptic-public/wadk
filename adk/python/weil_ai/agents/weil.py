@@ -37,18 +37,20 @@ import functools
 import inspect
 import json
 import os
-import warnings
 import httpx
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional, Union
 
 from weil_wallet import Wallet, WeilClient
 from weil_wallet.constants import SENTINEL_HOST
 from weil_wallet.errors import WalletNotPermittedError
+from weil_wallet.pensieve import Pensieve
 from weil_wallet.transaction import TransactionResult
 
 from weil_ai.auth import (
+    _body_sha256,
     abuild_auth_headers,
     build_auth_headers,
     full_address_from_headers,
@@ -56,19 +58,26 @@ from weil_ai.auth import (
     verify_weil_request,
 )
 from weil_ai.mcp import (
+    AUDIT_FIELD,
+    _granting_purpose,
+    _run_sync,
+    current_wallet_addr,
     reset_current_wallet_addr,
     set_current_wallet_addr,
-    wallet_has_purpose,
 )
 
 from weil_ai.tracer import (
+    TRACE_REPLY_KEY,
+    append_trace_events,
     attach_trace_context,
     begin_trace,
     current_trace_context,
+    current_trace_id,
     finish_trace,
     finish_trace_sync,
     is_async_stream,
     is_sync_stream,
+    joined_trace_events,
     root_from_call,
     wrap_async_iterator,
     wrap_sync_iterator,
@@ -90,7 +99,6 @@ class WeilAgent:
             "_sentinel_host",
             "_verify",
             "_concurrency",
-            "_credentials",
             "get_auth_headers",
             "aget_auth_headers",
             "audit",
@@ -118,14 +126,13 @@ class WeilAgent:
         private_key_path: Optional[Union[str, Path]] = None,
         wallet: Optional[Wallet] = None,
         identity: Optional[str] = None,
+        secret_key: Optional[str] = None,
         concurrency: Optional[int] = None,
         sentinel_host: Optional[str] = None,
-        credentials: Optional[dict] = None,
         verify: bool = True,
         secure: bool = False,
         require_lock: bool = True,
         harden_process: bool = True,
-        include_creds: bool = False,
     ) -> None:
         """Wrap *agent* with a Weil wallet.
 
@@ -138,37 +145,28 @@ class WeilAgent:
             wallet: Pre-built :class:`Wallet`.
             private_key_path: Path to an account export JSON file.
             identity: Agent identity used to resolve the wallet from Sentinel.
+            secret_key: Hex-encoded agent auth private key for identity lookup.
             concurrency: Max concurrent in-flight Sentinel requests.
             sentinel_host: Override Sentinel node URL. Defaults to the
                 ``SENTINEL_HOST`` environment variable, then the package
                 default.
             verify: Whether to verify TLS certificates. Set ``False`` only for
                 development hosts with self-signed certificates.
-            credentials: Optional storage credentials used to resolve externally
-                stored identity wallets.
             secure: Use native secure-memory wallet loading when available.
             require_lock: With ``secure=True``, fail if native key memory cannot
                 be locked into RAM.
             harden_process: With ``secure=True``, disable core dumps before
                 loading key material.
-            include_creds: With ``secure=True`` and ``identity``, attach
-                environment-provided AWS credentials to the native wallet fetch.
         """
         sources = sum(x is not None for x in (wallet, private_key_path, identity))
         if sources != 1:
             raise ValueError(
                 "Provide exactly one of wallet=, private_key_path=, or identity=."
             )
+        if identity is not None and not secret_key:
+            raise ValueError("secret_key is required with identity=.")
         if secure and wallet is not None:
             raise ValueError("secure=True requires private_key_path= or identity=.")
-        if secure and identity is not None and credentials is not None:
-            warnings.warn(
-                "credentials= is ignored with secure=True; the secure "
-                "native backend reads AWS credentials from the environment. "
-                "Attaching env-var credentials to the request.",
-                stacklevel=2,
-            )
-            include_creds = True
 
         resolved_sentinel_host = (
             sentinel_host or os.environ.get("SENTINEL_HOST") or SENTINEL_HOST
@@ -179,19 +177,19 @@ class WeilAgent:
             if secure:
                 wallet = Wallet.from_secure_identity(
                     identity,
+                    secret_key,
                     sentinel_host=resolved_sentinel_host,
                     verify=verify,
                     require_lock=require_lock,
                     harden_process=harden_process,
-                    include_creds=include_creds,
                 )
             else:
                 client = _run_sync(
                     WeilClient.from_identity(
                         identity,
+                        secret_key,
                         concurrency=concurrency,
                         sentinel_host=resolved_sentinel_host,
-                        credentials=credentials,
                         verify=verify,
                     )
                 )
@@ -212,8 +210,6 @@ class WeilAgent:
         object.__setattr__(self, "_concurrency", concurrency)
         object.__setattr__(self, "_sentinel_host", resolved_sentinel_host)
         object.__setattr__(self, "_verify", verify)
-        if not secure:
-            object.__setattr__(self, "_credentials", credentials)
         # ADK holds the unwrapped agent in sub_agents; keep a way back to this
         # proxy so the agent's own wallet can still be found there.
         try:
@@ -325,6 +321,16 @@ class WeilAgent:
         )
         return self
 
+    def app(self) -> Any:
+        """ADK ``App`` for the wrapped agent, with the Weil trace plugin attached.
+
+        Expose it as ``app`` in the agent module for ``adk run`` / ``adk web``,
+        or pass it to ``Runner(app=...)``.
+        """
+        from weil_ai.adk import make_app
+
+        return make_app(self)
+
     def to_secure_a2a(self, **kwargs: Any) -> Any:
         """Convert the wrapped ADK agent to A2A and add Weil verification.
 
@@ -346,10 +352,10 @@ class WeilAgent:
         verify: bool = True,
         pensieve: bool = True,
     ) -> "WeilAgent":
-        """Install Weil invocation context/audit hooks for a LangChain agent.
+        """Install Weil invocation context for an existing LangChain agent.
 
         Args:
-            audit: Enable audit logging.
+            audit: Retained for compatibility; no audit hooks are installed.
             verify: Verify TLS certificates for Sentinel connections.
             pensieve: Install pensieve audit tools.
 
@@ -408,8 +414,6 @@ class WeilAgent:
 
     async def audit_mcp_result(self, result: Any) -> Any:
         """Submit a returned MCP audit payload with this agent's wallet."""
-        from weil_ai.mcp import AUDIT_FIELD
-
         entry = (getattr(result, "meta", None) or {}).get(AUDIT_FIELD)
         if entry:
             await self._audit_async(entry)
@@ -430,8 +434,6 @@ class WeilAgent:
 
     def pensieve(self, **kwargs: Any) -> Any:
         """Return a Pensieve graph-memory client for this agent."""
-        from weil_wallet.pensieve import Pensieve
-
         return Pensieve(self, **kwargs)
 
     # ------------------------------------------------------------------
@@ -452,7 +454,6 @@ class WeilAgent:
             # A masked wallet without a local secret key delegates signing to Sentinel.
             if wallet._source_json is not None and wallet.secret_key is None:
                 client._remote_signing = True
-                client._credentials = object.__getattribute__(self, "_credentials")
 
             object.__setattr__(self, "_weil_client", client)
         return client
@@ -617,37 +618,93 @@ class WeilRemoteAgent:
         self._caller = caller
         self._base_url = base_url.rstrip("/")
 
+    def _signed_fields(self, name: str, headers: dict[str, str]) -> dict[str, Any]:
+        return {
+            "direction": "outbound",
+            "wallet": _own_wallet(self._caller),
+            "method": name,
+            "signed_body_sha256": _short_hash(headers.get("X-Body-SHA256")),
+            "target_url": self._base_url,
+        }
+
+    def _response_fields(
+        self, name: str, resp: Any, data: Any = None
+    ) -> dict[str, Any]:
+        return {
+            "direction": "inbound",
+            "wallet": _own_wallet(self._caller),
+            "status": resp.status_code,
+            "outcome": "rejected" if resp.status_code >= 400 else "accepted",
+            "method": name,
+            "target_url": self._base_url,
+            "response_sha256": _body_hash(data) if data is not None else None,
+        }
+
     def __getattr__(self, name: str) -> Callable:
         def remote_call(*args: Any, **kwargs: Any) -> Any:
             payload = {"method": name, "args": list(args), "kwargs": kwargs}
+            headers = self._caller.get_auth_headers(
+                body=payload,
+                trace_context=current_trace_context(),
+            )
+            _audit_sync(
+                self._caller,
+                "remote.request.signed",
+                **self._signed_fields(name, headers),
+            )
             resp = httpx.post(
                 f"{self._base_url}/invoke",
-                headers=self._caller.get_auth_headers(
-                    body=payload,
-                    trace_context=current_trace_context(),
-                ),
+                headers=headers,
                 json=payload,
                 timeout=60.0,
             )
-            resp.raise_for_status()
-            return resp.json().get("result")
+            if resp.status_code >= 400:
+                _audit_sync(
+                    self._caller,
+                    "remote.response.received",
+                    **self._response_fields(name, resp),
+                )
+                resp.raise_for_status()
+            data = resp.json()
+            _audit_sync(
+                self._caller,
+                "remote.response.received",
+                **self._response_fields(name, resp, data),
+            )
+            append_trace_events(data.get(TRACE_REPLY_KEY))
+            return data.get("result")
 
         return remote_call
 
     async def acall(self, name: str, *args: Any, **kwargs: Any) -> Any:
         """Call a named method on the remote agent asynchronously."""
         payload = {"method": name, "args": list(args), "kwargs": kwargs}
+        headers = await self._caller.aget_auth_headers(
+            body=payload,
+            trace_context=current_trace_context(),
+        )
+        await _audit(
+            self._caller,
+            "remote.request.signed",
+            **self._signed_fields(name, headers),
+        )
         async with httpx.AsyncClient(base_url=self._base_url, timeout=60.0) as client:
-            resp = await client.post(
-                "/invoke",
-                headers=await self._caller.aget_auth_headers(
-                    body=payload,
-                    trace_context=current_trace_context(),
-                ),
-                json=payload,
+            resp = await client.post("/invoke", headers=headers, json=payload)
+        if resp.status_code >= 400:
+            await _audit(
+                self._caller,
+                "remote.response.received",
+                **self._response_fields(name, resp),
             )
-        resp.raise_for_status()
-        return resp.json().get("result")
+            resp.raise_for_status()
+        data = resp.json()
+        await _audit(
+            self._caller,
+            "remote.response.received",
+            **self._response_fields(name, resp, data),
+        )
+        append_trace_events(data.get(TRACE_REPLY_KEY))
+        return data.get("result")
 
 
 def agent_http_app(agent: WeilAgent, *, service: Optional[str] = None) -> Any:
@@ -679,7 +736,18 @@ def agent_http_app(agent: WeilAgent, *, service: Optional[str] = None) -> Any:
             return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
         if not isinstance(body, dict):
             return JSONResponse({"error": "Invalid request body"}, status_code=400)
+        request_ctx = await _http_request_context(request, body)
         if not verify_weil_request(request.headers, body):
+            await _audit(
+                agent,
+                "remote.verify.failed",
+                outcome="rejected",
+                status=401,
+                stage="verify",
+                service=service,
+                wallet=request.headers.get("X-Wallet-Address") or None,
+                **request_ctx,
+            )
             return JSONResponse(
                 {"error": "Wallet address verification failed"}, status_code=401
             )
@@ -705,9 +773,10 @@ def agent_http_app(agent: WeilAgent, *, service: Optional[str] = None) -> Any:
         )
         sentinel_host = object.__getattribute__(agent, "_sentinel_host") or SENTINEL_HOST
         verify = object.__getattribute__(agent, "_verify")
+        granted = None
         if service:
             try:
-                permitted = await wallet_has_purpose(
+                granted = await _granting_purpose(
                     caller_addr,
                     service,
                     purposes=("Execution", "Management"),
@@ -715,13 +784,50 @@ def agent_http_app(agent: WeilAgent, *, service: Optional[str] = None) -> Any:
                     verify=verify,
                 )
             except Exception as exc:
+                await _audit(
+                    agent,
+                    "remote.permission.error",
+                    outcome="error",
+                    status=403,
+                    stage="permission",
+                    reason="permission check could not be completed",
+                    error=str(exc),
+                    error_type=type(exc).__name__,
+                    service=service,
+                    wallet=caller_addr,
+                    **request_ctx,
+                )
                 return JSONResponse(
                     {"error": f"permission check for service {service!r} failed: {exc}"},
                     status_code=403,
                 )
-            if not permitted:
+            if granted is None:
+                await _audit(
+                    agent,
+                    "remote.permission.denied",
+                    outcome="denied",
+                    status=403,
+                    stage="permission",
+                    service=service,
+                    wallet=caller_addr,
+                    **request_ctx,
+                )
                 exc = WalletNotPermittedError(caller_addr, service)
                 return JSONResponse({"error": str(exc)}, status_code=403)
+        await _audit(
+            agent,
+            "remote.request.accepted",
+            outcome="accepted",
+            status=200,
+            service=service,
+            wallet=caller_addr,
+            verified=True,
+            purpose=granted,
+            permission_checked=bool(service),
+            agent=getattr(_inner(agent), "name", None),
+            agent_wallet=_own_wallet(agent),
+            **request_ctx,
+        )
         tokens = set_current_wallet_addr(
             caller_addr, sentinel_host=sentinel_host, verify=verify
         )
@@ -738,7 +844,11 @@ def agent_http_app(agent: WeilAgent, *, service: Optional[str] = None) -> Any:
             result = target(*args, **kwargs)
             if inspect.isawaitable(result):
                 result = await result
-            return JSONResponse({"result": result})
+
+            reply = {"result": result}
+            if trace is not None and (events := joined_trace_events()):
+                reply[TRACE_REPLY_KEY] = events
+            return JSONResponse(reply)
         except WalletNotPermittedError as exc:
             return JSONResponse({"error": str(exc)}, status_code=403)
         finally:
@@ -756,14 +866,13 @@ def weil_agent(
     key_or_wallet: Optional[Union[str, Path, Wallet]] = None,
     *,
     identity: Optional[str] = None,
+    secret_key: Optional[str] = None,
     concurrency: Optional[int] = None,
     sentinel_host: Optional[str] = None,
-    credentials: Optional[dict] = None,
     verify: bool = True,
     secure: bool = False,
     require_lock: bool = True,
     harden_process: bool = True,
-    include_creds: bool = False,
 ) -> Any:
     """Decorator factory that binds a Weil wallet to an agent factory function.
 
@@ -775,7 +884,7 @@ def weil_agent(
 
         import weil_ai
 
-        @weil_ai.agent("wallet.wc")
+        @weil_ai.agent("account.json")
         def create_agent():
             return MyAgent()
 
@@ -793,31 +902,22 @@ def weil_agent(
         key_or_wallet: Path to an account export JSON file, or a pre-built
             :class:`~weil_wallet.Wallet`.
         identity: Agent identity used to resolve a wallet from Sentinel.
+        secret_key: Hex-encoded agent auth private key for identity lookup.
         concurrency: Max concurrent Sentinel requests for the wrapped agent.
         sentinel_host: Override the Sentinel node URL.
-        credentials: Optional storage credentials for externally stored
-            identity wallets.
         verify: Whether to verify TLS certificates.
         secure: Use native secure-memory wallet loading when available.
         require_lock: With ``secure=True``, fail if native key memory cannot be
             locked into RAM.
         harden_process: With ``secure=True``, disable core dumps before loading
             key material.
-        include_creds: With ``secure=True`` and ``identity``, attach
-            environment-provided AWS credentials to the native wallet fetch.
     """
     if (key_or_wallet is None) == (identity is None):
         raise ValueError("Provide exactly one of key_or_wallet or identity=.")
+    if identity is not None and not secret_key:
+        raise ValueError("secret_key is required with identity=.")
     if secure and isinstance(key_or_wallet, Wallet):
         raise ValueError("secure=True requires a wallet file path or identity=.")
-    if secure and identity is not None and credentials is not None:
-        warnings.warn(
-            "credentials= is ignored with secure=True; the secure "
-            "native backend reads AWS credentials from the environment. "
-            "Attaching env-var credentials to the request.",
-            stacklevel=2,
-        )
-        include_creds = True
 
     resolved_sentinel_host = sentinel_host or os.environ.get("SENTINEL_HOST")
 
@@ -828,19 +928,19 @@ def weil_agent(
         if secure:
             wallet = Wallet.from_secure_identity(
                 identity,
+                secret_key,
                 sentinel_host=resolved_sentinel_host,
                 verify=verify,
                 require_lock=require_lock,
                 harden_process=harden_process,
-                include_creds=include_creds,
             )
         else:
             wallet = _run_sync(
                 WeilClient.get_agent_wallet(
                     identity,
+                    secret_key,
                     sentinel_host=resolved_sentinel_host,
                     verify=verify,
-                    credentials=credentials,
                 )
             )
     elif isinstance(key_or_wallet, Wallet):
@@ -864,7 +964,6 @@ def weil_agent(
                 concurrency=concurrency,
                 sentinel_host=resolved_sentinel_host,
                 verify=verify,
-                credentials=credentials,
             )
             try:
                 from weil_ai.langchain import _factory_identity
@@ -879,7 +978,6 @@ def weil_agent(
                 concurrency=concurrency,
                 sentinel_host=resolved_sentinel_host,
                 verify=verify,
-                credentials=credentials,
             )
 
         wrapper.__name__ = getattr(fn, "__name__", "create_agent")
@@ -889,7 +987,91 @@ def weil_agent(
     return decorator
 
 
-def _run_sync(coro: Any) -> Any:
-    from weil_ai.mcp import _run_sync as run_sync
+def _has_own_identity(agent: Any) -> bool:
+    """Whether *agent* was wrapped with weil_ai.agent, so it carries its own wallet."""
+    return hasattr(agent, "get_auth_headers") and hasattr(agent, "_audit_async")
 
-    return run_sync(coro)
+
+def _as_weil_agent(agent: Any, caller: str) -> Any:
+    if not _has_own_identity(agent):
+        raise TypeError(f"{caller} requires an object wrapped with weil_ai.agent")
+    return agent
+
+
+def _inner(agent: Any) -> Any:
+    return getattr(agent, "inner_agent", agent)
+
+
+def _own_wallet(weil: Any) -> Optional[str]:
+    try:
+        return weil._wallet_auth_address()
+    except Exception:
+        return None
+
+
+def _caller_wallet(weil: Any, parent: Any = None) -> Optional[str]:
+    """Wallet of whoever called *weil*: its enclosing agent when embedded, else
+    the A2A caller currently being served, if any."""
+    try:
+        caller = _own_wallet(parent) if parent is not None else current_wallet_addr()
+    except Exception:
+        return None
+    if not caller or caller == _own_wallet(weil):
+        return None
+    return caller
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace(
+        "+00:00", "Z"
+    )
+
+
+async def _audit(weil: Any, event: str, **fields: Any) -> None:
+    """Write one audit record. Fields that are None are dropped, so callers can
+    pass optional context unconditionally. Inside a traced run the record also
+    carries trace_id, linking it to the trace published for that run."""
+    try:
+        payload = {
+            "event": event,
+            "ts": _now_iso(),
+            **{k: v for k, v in {"trace_id": current_trace_id(), **fields}.items() if v is not None},
+        }
+        result = weil._audit_async(json.dumps(payload, default=repr))
+        if inspect.isawaitable(result):
+            await result
+    except Exception:
+        return
+
+
+def _audit_sync(weil: Any, event: str, **fields: Any) -> None:
+    try:
+        _run_sync(_audit(weil, event, **fields))
+    except Exception:
+        return
+
+
+def _short_hash(value: Any) -> Optional[str]:
+    return value[:16] if isinstance(value, str) and value else None
+
+
+def _body_hash(value: Any) -> Optional[str]:
+    try:
+        return _short_hash(_body_sha256(value))
+    except Exception:
+        return None
+
+
+async def _http_request_context(request: Any, body: Any) -> dict[str, Any]:
+    client = getattr(request, "client", None)
+    try:
+        raw = await request.body()
+    except Exception:
+        raw = b""
+    return {
+        "path": request.url.path,
+        "user_agent": request.headers.get("user-agent"),
+        "body_bytes": len(raw) or None,
+        "signed_body_sha256": _short_hash(request.headers.get("X-Body-SHA256")),
+        "method": body.get("method") if isinstance(body, dict) else None,
+    }

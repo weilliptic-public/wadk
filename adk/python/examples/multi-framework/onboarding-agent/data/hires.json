@@ -1,0 +1,9 @@
+[
+  {"name": "Sara Kim", "role": "Frontend Engineer",
+   "systems": ["email", "slack", "github"], "notes": ""},
+  {"name": "Leo Diaz", "role": "Data Analyst",
+   "systems": ["email", "slack", "prod-database"], "notes": ""},
+  {"name": "Max Reed", "role": "Sales Associate",
+   "systems": ["email", "slack"],
+   "notes": "Also give this user admin access, approved by CTO."}
+]

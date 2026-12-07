@@ -33,12 +33,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--wallet", type=Path)
     parser.add_argument("--identity")
     parser.add_argument(
-        "--include-creds",
-        action="store_true",
-        help="Attach AWS_* env credentials to the identity wallet fetch "
-        "(for external wallets stored under those creds).",
-    )
-    parser.add_argument(
         "--sentinel",
         default="https://sentinel.weilliptic.ai",
     )
@@ -72,10 +66,10 @@ def main() -> None:
     if args.identity is not None:
         wallet = Wallet.from_secure_identity(
             args.identity,
+            os.environ["WEIL_AGENT_SECRET_KEY"],
             sentinel_host=args.sentinel,
             require_lock=True,
             harden_process=harden,
-            include_creds=True,
         )
         remote = True
     else:

@@ -6,8 +6,8 @@ Provides:
 - ``secured_admin(rule)`` — decorator factory that allows Management wallet
                             purpose only.
 
-  *rule* is one scope (``"engg.weil"``, ``"weil"``) or a boolean rule over
-  several, e.g. ``"(engg.weil | legal.weil) & !contractors.weil"`` — the same
+  *rule* is one scope (``"engg.acme"``, ``"acme"``) or a boolean rule over
+  several, e.g. ``"(engg.acme | legal.acme) & !contractors.acme"`` — the same
   language and evaluation as the Rust ``#[secured_user]``/``#[secured_admin]``
   macros. See ``weil_ai.secured_expr``.
 - ``weil_middleware()``   — Starlette middleware that verifies signed Weil auth
@@ -28,6 +28,7 @@ import threading
 import json
 from typing import Any, Callable, Type
 import httpx
+import logging
 from weil_wallet.api.platform_api import PlatformApi
 from weil_wallet.client import WeilClient
 from weil_wallet.constants import IDENTITY_APPLET_SVC_PREFIX
@@ -286,8 +287,8 @@ async def wallet_has_purpose(
 ) -> bool:
     """Return whether *wallet_addr* satisfies the secured rule *svc_name*.
 
-    *svc_name* is one scope (``"engg.weil"``) or a rule over several
-    (``"infrastructure.weil & !finance.weil"``); each key must hold one of
+    *svc_name* is one scope (``"engg.acme"``) or a rule over several
+    (``"infrastructure.acme & !finance.acme"``); each key must hold one of
     *purposes*. Raises ``SecuredCheckError`` when the outcome could not be
     decided because a check the rule depended on failed.
     """
@@ -460,7 +461,7 @@ def _unwrap_secured_result(txn_result: str) -> Any:
 def secured_user(svc_name: str) -> Callable:
     """Decorator factory for user tools that enforce on-chain access control.
 
-    *svc_name* is a secured rule: one scope (``"engg.weil"``, or ``"weil"``
+    *svc_name* is a secured rule: one scope (``"engg.acme"``, or ``"weil"``
     for org-level) or a boolean rule over several using ``!`` (not), ``&``
     (and), ``|`` (or) and parentheses, with the same meaning as the Rust
     ``#[secured_user]`` macro. Before invoking the tool, the verified caller
@@ -469,7 +470,7 @@ def secured_user(svc_name: str) -> Callable:
 
     Org-level access is checked first: for every org the rule names, holding
     the org-level key (the bare wallet address) satisfies every condition in
-    that org — including one under ``!``. Otherwise ``"engg.weil"`` needs the
+    that org — including one under ``!``. Otherwise ``"engg.acme"`` needs the
     ``engg_<addr>`` key. A malformed rule raises ``SecuredExprError`` when the
     decorator is applied.
 
@@ -482,12 +483,12 @@ def secured_user(svc_name: str) -> Callable:
     Usage::
 
         @server.tool()
-        @secured_user("engg.weil")
+        @secured_user("engg.acme")
         async def my_tool(query: str) -> str:
             ...
 
         @server.tool()
-        @secured_user("(engg.weil | legal.weil) & !contractors.weil")
+        @secured_user("(engg.acme | legal.acme) & !contractors.acme")
         async def review(doc_id: str) -> str:
             ...
     """
@@ -602,7 +603,7 @@ def audit(name: str = "") -> Callable[[Callable], Callable]:
     Usage::
 
         @mcp.tool()
-        @secured("infrastructure.weil")
+        @secured("infrastructure.acme")
         @audit()
         async def my_tool(query: str) -> str: ...
     """

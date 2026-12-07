@@ -45,11 +45,11 @@ class MyAgent:
 
 
 # step 1
-@weil_ai.agent(identity=os.environ["WEIL_IDENTITY"], verify=True)
+@weil_ai.agent(identity=os.environ["WEIL_IDENTITY"], secret_key=os.environ["WEIL_AGENT_SECRET_KEY"], verify=True)
 def create_agent():
     return MyAgent()
 
-@weil_ai.agent(identity=os.environ["WEIL_IDENTITY_2"], verify=True)
+@weil_ai.agent(identity=os.environ["WEIL_IDENTITY_2"], secret_key=os.environ["WEIL_AGENT_SECRET_KEY_2"], verify=True)
 def create_agent2():
     return MyAgent()
 

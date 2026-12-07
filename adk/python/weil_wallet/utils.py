@@ -13,6 +13,7 @@ import time
 from typing import Any
 
 from coincurve import PublicKey as Secp256k1PublicKey
+from coincurve import PrivateKey, ecdsa
 
 
 def hash_sha256(buf: bytes) -> bytes:
@@ -53,3 +54,23 @@ def value_to_sorted_dict(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise TypeError(f"expected dict, got {type(value).__name__}")
     return dict(sorted(value.items()))
+
+
+def sign_challenge(secret_key: str, identity: str, challenge: str) -> str:
+    fields = (b"WEIL-GETID-V1", identity.encode(), challenge.encode())
+    message = b"".join(len(field).to_bytes(4, "big") + field for field in fields)
+    key = PrivateKey(bytes.fromhex(secret_key.strip()))
+    return ecdsa.serialize_compact(ecdsa.der_to_cdata(key.sign(message))).hex()
+
+
+def parse_challenge(response: Any) -> str:
+    try:
+        result = response.json()
+    except ValueError as exc:
+        raise RuntimeError("agent wallet challenge failed: non-JSON response") from exc
+    if not response.is_success:
+        raise RuntimeError(f"agent wallet challenge failed: HTTP {response.status_code}: {result}")
+    challenge = result.get("challenge") if isinstance(result, dict) else None
+    if not isinstance(challenge, str) or not challenge:
+        raise RuntimeError("agent wallet challenge response missing challenge")
+    return challenge

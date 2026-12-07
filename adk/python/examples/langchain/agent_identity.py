@@ -70,15 +70,11 @@ class MyAgent:
 
         return response.content or ""
 
-# Put your S3 Credentials here
-creds = {
-  "access_key_id": os.environ["AWS_ACCESS_KEY_ID"],
-  "secret_access_key": os.environ["AWS_SECRET_ACCESS_KEY"],
-  "region": os.environ["AWS_REGION"],
-  "bucket_name": os.environ["AWS_BUCKET_NAME"],
-}
-
-@weil_ai.agent(identity=os.environ["WEIL_IDENTITY"], credentials=creds, verify=True)
+@weil_ai.agent(
+    identity=os.environ["WEIL_IDENTITY"],
+    secret_key=os.environ["WEIL_AGENT_SECRET_KEY"],
+    verify=True,
+)
 def create_agent():
     return MyAgent()
 

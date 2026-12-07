@@ -9,6 +9,7 @@ not interrupt the agent workflow.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import contextvars
 import inspect
@@ -37,12 +38,13 @@ class TraceState:
     trace_id: str
     root: str
     trace: list[str] = field(default_factory=list)
-    last_node_id: Optional[str] = None
     node_roots: dict[str, str] = field(default_factory=dict)
     last_child_by_parent: dict[str, str] = field(default_factory=dict)
     contract_id: Optional[ContractId] = None
     initialized: bool = False
     last_error: Optional[str] = None
+    # Serializes this trace's contract writes: concurrent writes can lose events.
+    write_lock: Optional[asyncio.Lock] = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -60,6 +62,9 @@ class TraceHandle:
     handle_token: Optional[contextvars.Token] = None
     parent_token: Optional[contextvars.Token] = None
     publish_on_finish: bool = True
+    # True once release_trace_context() cleared the ContextVars; the handle can
+    # still be finished later, from any context, to publish the trace.
+    released: bool = False
 
 
 _CURRENT_TRACE: contextvars.ContextVar[Optional[TraceState]] = contextvars.ContextVar(
@@ -74,6 +79,8 @@ _CURRENT_PARENT_ID: contextvars.ContextVar[Optional[str]] = contextvars.ContextV
     "weil_ai_current_trace_parent_id",
     default=None,
 )
+
+TRACE_REPLY_KEY = "weil_trace"
 
 
 def begin_trace(owner: Any, root: Any) -> TraceHandle:
@@ -135,19 +142,31 @@ def current_handle() -> Optional[TraceHandle]:
     return _CURRENT_HANDLE.get()
 
 
+def current_state() -> Optional[TraceState]:
+    """Return the active trace state for the current context, if any."""
+    return _CURRENT_TRACE.get()
+
+
 def current_trace_id() -> Optional[str]:
     """Return the active trace's id, or None outside a traced run."""
     state = _CURRENT_TRACE.get()
     return state.trace_id if state is not None else None
 
 
-def current_trace_context() -> Optional[dict[str, str]]:
-    """Return the signed propagation context for outbound remote calls."""
-    state = _CURRENT_TRACE.get()
+def current_trace_context(
+    state: Optional[TraceState] = None, parent_id: Optional[str] = None
+) -> Optional[dict[str, str]]:
+    """Return the signed propagation context for outbound remote calls.
+
+    Pass ``state`` (and the exact ``parent_id``) when the call runs in an async
+    task that did not inherit the trace ContextVars.
+    """
+    if state is None:
+        state = _CURRENT_TRACE.get()
+        parent_id = current_parent_id()
     if state is None:
         return None
     context = {"trace_id": state.trace_id}
-    parent_id = current_parent_id()
     if parent_id is not None:
         context["parent_id"] = parent_id
     return context
@@ -176,6 +195,16 @@ def attach_trace_context(
         root=serialize_root(root),
         initialized=True,
     )
+    return resume_trace(owner, state, parent_id)
+
+
+def resume_trace(owner: Any, state: TraceState, parent_id: Any = None) -> TraceHandle:
+    """Make an existing trace active in the current context, without owning it.
+
+    Used by a run that continues a trace begun elsewhere, such as a remote
+    callee or a sub-agent ADK starts in a fresh context. Finishing the handle
+    only clears this context; the trace's creator publishes it.
+    """
     handle = TraceHandle(
         owner=owner,
         token=_CURRENT_TRACE.set(state),
@@ -198,16 +227,6 @@ def current_parent_id() -> Optional[str]:
     return state.last_child_by_parent.get(_parent_key(parent_id), parent_id)
 
 
-def set_trace_parent(parent_id: Optional[str]) -> contextvars.Token:
-    """Set the parent node id for subsequently recorded events."""
-    return _CURRENT_PARENT_ID.set(parent_id)
-
-
-def reset_trace_parent(token: contextvars.Token) -> None:
-    """Restore the parent node id saved by :func:`set_trace_parent`."""
-    _CURRENT_PARENT_ID.reset(token)
-
-
 @contextlib.contextmanager
 def trace_parent(parent_id: Optional[str]) -> Iterator[None]:
     """Temporarily attach new trace nodes to ``parent_id`` in this context.
@@ -216,25 +235,29 @@ def trace_parent(parent_id: Optional[str]) -> Iterator[None]:
     Async tasks created inside this context inherit the parent id, so parallel
     work naturally records sibling nodes under the same parent.
     """
-    token = set_trace_parent(parent_id)
+    token = _CURRENT_PARENT_ID.set(parent_id)
     try:
         yield
     finally:
-        reset_trace_parent(token)
+        _CURRENT_PARENT_ID.reset(token)
 
 
-async def finish_trace(handle: TraceHandle) -> Optional[TransactionResult]:
+async def finish_trace(
+    handle: TraceHandle, state: Optional[TraceState] = None
+) -> Optional[TransactionResult]:
     """Publish the active trace and clear context-local state.
 
     Inactive handles, missing state, and traces that failed to initialize are
-    ignored. The context variables are reset even if publishing fails.
+    ignored. The context variables are reset even if publishing fails. Pass
+    ``state`` when finishing from a context other than the one that began the
+    trace, e.g. after ADK transferred control to a sub-agent.
     """
-    if not handle.active or handle.token is None:
+    if not handle.active or (handle.token is None and not handle.released):
         if handle.parent_token is not None:
-            _CURRENT_PARENT_ID.reset(handle.parent_token)
+            _reset(_CURRENT_PARENT_ID, handle.parent_token)
             handle.parent_token = None
         return None
-    state = _CURRENT_TRACE.get()
+    state = state or _CURRENT_TRACE.get()
     try:
         if state is None:
             return None
@@ -245,12 +268,34 @@ async def finish_trace(handle: TraceHandle) -> Optional[TransactionResult]:
         return await _finish_initialized_trace(handle.owner, state)
     finally:
         handle.active = False
-        if handle.handle_token is not None:
-            _CURRENT_HANDLE.reset(handle.handle_token)
-        if handle.parent_token is not None:
-            _CURRENT_PARENT_ID.reset(handle.parent_token)
-            handle.parent_token = None
-        _CURRENT_TRACE.reset(handle.token)
+        release_trace_context(handle)
+
+
+def release_trace_context(handle: TraceHandle) -> None:
+    """Clear the handle's ContextVars in the current context, keeping it publishable.
+
+    Ends the scope a tool call opened with :func:`resume_trace`, so work after
+    the tool no longer attaches to the tool's node; also the cleanup half of
+    :func:`finish_trace`. Publishing stays with whoever owns the trace.
+    """
+    if handle.released:
+        return
+    handle.released = True
+    if handle.handle_token is not None:
+        _reset(_CURRENT_HANDLE, handle.handle_token)
+    if handle.parent_token is not None:
+        _reset(_CURRENT_PARENT_ID, handle.parent_token)
+        handle.parent_token = None
+    if handle.token is not None:
+        _reset(_CURRENT_TRACE, handle.token)
+
+
+def _reset(var: contextvars.ContextVar, token: contextvars.Token) -> None:
+    """Reset ``var``, tolerating a token created in another context."""
+    try:
+        var.reset(token)
+    except ValueError:
+        pass
 
 
 def finish_trace_sync(handle: TraceHandle) -> Optional[TransactionResult]:
@@ -275,12 +320,7 @@ def finish_trace_sync(handle: TraceHandle) -> Optional[TransactionResult]:
         return _run_sync(_finish_initialized_trace(handle.owner, state))
     finally:
         handle.active = False
-        if handle.handle_token is not None:
-            _CURRENT_HANDLE.reset(handle.handle_token)
-        if handle.parent_token is not None:
-            _CURRENT_PARENT_ID.reset(handle.parent_token)
-            handle.parent_token = None
-        _CURRENT_TRACE.reset(handle.token)
+        release_trace_context(handle)
 
 
 async def arecord_tool_call(
@@ -310,7 +350,7 @@ async def arecord_tool_call(
     state.trace.append(event)
     if not state.initialized:
         return
-    handle = current_handle()
+    handle = _CURRENT_HANDLE.get()
     if handle is None:
         return
     try:
@@ -347,7 +387,7 @@ def record_tool_call(
     state.trace.append(event)
     if not state.initialized:
         return
-    handle = current_handle()
+    handle = _CURRENT_HANDLE.get()
     if handle is None:
         return
     try:
@@ -438,7 +478,6 @@ def _advance_trace_parent(state: TraceState, event: str) -> None:
         return
     parent_id = parsed.get("parent_id") if isinstance(parsed, dict) else None
     state.last_child_by_parent[_parent_key(parent_id)] = str(node_id)
-    state.last_node_id = str(node_id)
     _CURRENT_PARENT_ID.set(str(node_id))
 
 
@@ -474,6 +513,7 @@ def initialize_trace_sync(owner: Any, state: TraceState) -> None:
     """Synchronous bridge for :func:`initialize_trace`."""
 
     _run_sync(initialize_trace(owner, state))
+
 
 async def build_trace(
     owner: Any,
@@ -528,6 +568,15 @@ async def index_trace(owner: Any, state: TraceState) -> TransactionResult:
     )
 
 
+def local_trace_payload(state: TraceState) -> dict[str, Any]:
+    """Return the completed trace from local in-memory state."""
+    return {
+        "trace_id": state.trace_id,
+        "root": state.root,
+        "trace": [contract_trace_event(event) for event in state.trace],
+    }
+
+
 async def publish_trace(owner: Any, trace: Any) -> TransactionResult:
     """Publish a completed trace to the organization audit stream."""
     client = owner._get_client()
@@ -548,26 +597,12 @@ async def publish_trace(owner: Any, trace: Any) -> TransactionResult:
 
 
 async def _finish_initialized_trace(owner: Any, state: TraceState) -> TransactionResult:
-    trace = await get_trace(owner, state)
+    trace = local_trace_payload(state)
     try:
         await index_trace(owner, state)
     except Exception as exc:
         state.last_error = f"{type(exc).__name__}: {exc}"
     return await publish_trace(owner, trace)
-
-
-async def submit_trace(owner: Any, state: TraceState) -> Optional[TransactionResult]:
-    """Initialize a trace and append events already present in ``state``.
-
-    This is a compatibility helper for callers that build ``TraceState.trace``
-    before initializing the contract-backed trace. Returns the last build
-    result, or None when there are no events.
-    """
-    await initialize_trace(owner, state)
-    result = None
-    for event in state.trace:
-        result = await build_trace(owner, state, event)
-    return result
 
 
 async def _execute_tracer(
@@ -587,13 +622,40 @@ async def _execute_tracer(
     )
 
 
+def joined_trace_events() -> Optional[list[str]]:
+    """Events recorded by a run that joined a remote caller's trace."""
+    handle, state = _CURRENT_HANDLE.get(), _CURRENT_TRACE.get()
+    if handle is None or state is None or handle.publish_on_finish:
+        return None
+    return state.trace
+
+
+def append_trace_events(events: Any, state: Optional[TraceState] = None) -> None:
+    """Merge returned events into the trace, skipping exact replays.
+
+    Defaults to the active trace; pass ``state`` from outside its context.
+    """
+    state = state or _CURRENT_TRACE.get()
+    if state is None or not events:
+        return
+    if isinstance(events, str):
+        events = [events]
+    if not isinstance(events, list):
+        return
+    seen = set(state.trace)
+    for event in events:
+        if isinstance(event, str) and event and event not in seen:
+            state.trace.append(event)
+            seen.add(event)
+
+
 async def _tracer_contract_id(owner: Any, state: TraceState) -> ContractId:
     if state.contract_id is not None:
         return state.contract_id
     client = owner._get_client()
     state.contract_id = await WeilClient.get_applet_id_for_name(
         client._http_client,
-        f"weilchain::weil",
+        "weilchain::weil",
         wallet_address=client.wallet_addr(),
     )
     return state.contract_id

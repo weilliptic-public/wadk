@@ -3,12 +3,11 @@
 
 Required environment:
     WEIL_IDENTITY
+    WEIL_AGENT_SECRET_KEY
 
-Optional external-storage environment:
-    AWS_ACCESS_KEY_ID
-    AWS_SECRET_ACCESS_KEY
-    AWS_REGION
-    AWS_BUCKET_NAME
+Optional environment:
+    SENTINEL_HOST          Defaults to the production Sentinel endpoint.
+
 """
 
 from __future__ import annotations
@@ -29,8 +28,12 @@ class MyAgent:
 
 @weil_ai.agent(
     identity=os.environ["WEIL_IDENTITY"],
+    secret_key=os.environ["WEIL_AGENT_SECRET_KEY"],
+    # Point this at a compatible Sentinel endpoint for a non-default environment.
     sentinel_host=os.environ.get("SENTINEL_HOST", "https://sentinel.weilliptic.ai"),
+    # These options keep wallet key material in protected native memory.
     secure=True,
+    # Require memory locking and process hardening instead of silently skipping them.
     require_lock=True,
     harden_process=True,
 )
@@ -44,6 +47,5 @@ if __name__ == "__main__":
         print("secure memory:", agent.weil_wallet.security_status())
         print("organization:", agent.weil_wallet.org)
         print(agent.run("hello"))
-        print("auth headers:", agent.get_auth_headers())
     finally:
         agent.weil_wallet.close()

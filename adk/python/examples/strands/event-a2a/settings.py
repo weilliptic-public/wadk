@@ -20,14 +20,18 @@ def _setting(name: str, value: str) -> str:
 WEIL_VENUES_IDENTITY = _setting("WEIL_VENUES_IDENTITY", "")
 WEIL_CATERING_IDENTITY = _setting("WEIL_CATERING_IDENTITY", "")
 WEIL_PLANNER_IDENTITY = _setting("WEIL_PLANNER_IDENTITY", "")
+WEIL_VENUES_SECRET_KEY = _setting("WEIL_VENUES_SECRET_KEY", "")
+WEIL_CATERING_SECRET_KEY = _setting("WEIL_CATERING_SECRET_KEY", "")
+WEIL_PLANNER_SECRET_KEY = _setting("WEIL_PLANNER_SECRET_KEY", "")
 
 # The service each server gates callers on, and its @secured tools check.
 WEIL_VENUES_SERVICE = _setting("WEIL_VENUES_SERVICE", "engg.acme")
 WEIL_CATERING_SERVICE = _setting("WEIL_CATERING_SERVICE", "engg.acme")
 
 # The Sentinel every agent talks to: wallets, permission checks, audit, traces,
-# memory. TLS certificates are not verified (the agents pass verify=False).
+# memory. Set VERIFY_SENTINEL_TLS=false only for a local self-signed certificate.
 SENTINEL_HOST = _setting("SENTINEL_HOST", "https://sentinel.weilliptic.ai")
+VERIFY_SENTINEL_TLS = os.environ.get("VERIFY_SENTINEL_TLS", "true").lower() != "false"
 
 # The model every agent uses.
 OPENAI_API_KEY = _setting("OPENAI_API_KEY", "")

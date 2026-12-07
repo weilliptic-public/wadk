@@ -21,7 +21,7 @@ identity = "weil_xxx"
 
 agent = weil_ai.WeilAgent(
     None,
-    identity=identity,
+    identity=identity, secret_key=os.environ["WEIL_AGENT_SECRET_KEY"],
     sentinel_host="https://sentinel.weilliptic.ai",
     verify=True,
 )

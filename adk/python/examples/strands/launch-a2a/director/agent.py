@@ -59,8 +59,9 @@ def approve_headline(headline: str) -> str:
 
 @weil_ai.agent(
     identity=settings.required("WEIL_COMPLIANCE_IDENTITY"),
+    secret_key=settings.required("WEIL_COMPLIANCE_SECRET_KEY"),
     sentinel_host=settings.SENTINEL_HOST,
-    verify=False,
+    verify=settings.VERIFY_SENTINEL_TLS,
 )
 def create_compliance_agent():
     return Agent(
@@ -82,8 +83,9 @@ def create_compliance_agent():
 
 @weil_ai.agent(
     identity=settings.required("WEIL_DIRECTOR_IDENTITY"),
+    secret_key=settings.required("WEIL_DIRECTOR_SECRET_KEY"),
     sentinel_host=settings.SENTINEL_HOST,
-    verify=False,
+    verify=settings.VERIFY_SENTINEL_TLS,
 )
 def create_director_agent():
     # Remote agents. Made inside this factory, so the director's wallet signs

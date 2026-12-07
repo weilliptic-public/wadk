@@ -80,7 +80,7 @@ def install_graph_trace_logger() -> None:
     weil_tracer.build_trace = logging_build_trace
 
 
-@weil_ai.agent(identity=IDENTITY, verify=False)
+@weil_ai.agent(identity=IDENTITY, secret_key=os.environ["WEIL_AGENT_SECRET_KEY"], verify=VERIFY_SENTINEL_TLS)
 def create_order_agent():
     model = ChatOpenAI(
         model=MODEL,

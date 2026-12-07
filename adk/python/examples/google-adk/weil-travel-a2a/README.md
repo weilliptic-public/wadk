@@ -6,14 +6,14 @@ with a Weil identity.
 The serving agents call:
 
 ```python
-weil_agent.setup_secure_a2a(service="travel::flights")
+weil_agent.setup_secure_a2a(service="engg.acme")
 a2a_app = weil_agent.to_secure_a2a(host="127.0.0.1", port=8001)
 ```
 
 Tools can be guarded with the same `@secured_user(...)` decorator used by MCP:
 
 ```python
-@weil_ai.secured_user("engg.weil")
+@weil_ai.secured_user("engg.acme")
 def search_flights(origin: str, destination: str, date: str) -> str:
     ...
 ```
@@ -23,6 +23,7 @@ The planner calls:
 ```python
 weil_root_agent.setup_secure_a2a()
 root_agent = weil_root_agent.inner_agent
+app = weil_root_agent.app()  # `adk web` loads `app` first; it traces the run
 ```
 
 `setup_secure_a2a()` patches `RemoteA2aAgent` sub-agents with outbound A2A
@@ -35,6 +36,10 @@ permission for the configured service, stores the verified caller wallet in
 context for `@secured_user(...)` tools, and audits accepted or rejected calls.
 
 ## Running it
+
+Set `WEIL_PLANNER_SECRET_KEY`, `WEIL_FLIGHT_SECRET_KEY`, and
+`WEIL_HOTEL_SECRET_KEY` to the auth secret keys for the corresponding agent
+identities.
 
 See [SETUP.md](SETUP.md) for the full prerequisites: Python version, the two
 required `google-adk` extras, agent-registry keys, the model key, and the

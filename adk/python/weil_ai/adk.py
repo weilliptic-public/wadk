@@ -5,13 +5,25 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import logging
 import time
 import uuid
-from datetime import datetime, timezone
+from dataclasses import dataclass, field
+from functools import wraps
 from typing import Any, Optional
 
 from weil_wallet.errors import WalletNotPermittedError
 
+from .agents.weil import (
+    _as_weil_agent,
+    _audit,
+    _caller_wallet,
+    _has_own_identity,
+    _inner,
+    _now_iso,
+    _own_wallet,
+    _short_hash,
+)
 from .auth import (
     MAX_TIMESTAMP_AGE_SECONDS,
     _body_sha256,
@@ -21,23 +33,19 @@ from .auth import (
 )
 from .mcp import (
     _secured_tool_info,
-    current_wallet_addr,
     reset_current_wallet_addr,
     set_current_wallet_addr,
     _granting_purpose,
 )
+from . import tracer
 from .memory import append_unique_tools, make_adk_pensieve_tools
 from .tracer import (
+    TRACE_REPLY_KEY,
+    append_trace_events,
     attach_trace_context,
-    arecord_tool_call,
-    begin_trace,
-    current_parent_id,
     current_trace_context,
-    current_trace_id,
-    extract_prompt,
     finish_trace,
-    reset_trace_parent,
-    set_trace_parent,
+    joined_trace_events,
 )
 from .usage import adk_token_usage, adk_usage_metadata
 
@@ -71,7 +79,7 @@ def setup_secure_a2a(
     records use that agent's wallet; ``caller_wallet`` records who invoked it.
     """
 
-    weil_agent = _as_weil_agent(agent)
+    weil_agent = _as_weil_agent(agent, "setup_secure_a2a()")
     inner = _inner(agent)
     config = {
         "service": service,
@@ -125,7 +133,7 @@ def secure_a2a_app(
 ) -> Any:
     """Add inbound Weil verification middleware to a Starlette A2A app."""
 
-    weil_agent = _as_weil_agent(agent)
+    weil_agent = _as_weil_agent(agent, "setup_secure_a2a()")
     config = _secure_config(_inner(agent))
     resolved_service = service or config.get("service")
     verify_signature = config.get("verify_signature", True)
@@ -144,6 +152,8 @@ def to_secure_a2a(agent: Any, **kwargs: Any) -> Any:
     """Convert a Weil-wrapped ADK agent to A2A and secure the resulting app."""
 
     try:
+        from google.adk.a2a.executor.a2a_agent_executor import A2aAgentExecutor
+        from google.adk.a2a.executor.config import A2aAgentExecutorConfig, ExecuteInterceptor
         from google.adk.a2a.utils.agent_to_a2a import to_a2a
     except ImportError as exc:
         raise ImportError(
@@ -152,8 +162,261 @@ def to_secure_a2a(agent: Any, **kwargs: Any) -> Any:
 
     if not _secure_config(_inner(agent)):
         setup_secure_a2a(agent)
+    custom_factory = kwargs.get("agent_executor_factory")
+    # ADK builds its own Runner unless given one; the trace plugin must be on it.
+    if kwargs.get("runner") is None:
+        kwargs["runner"] = _runner_for(make_app(agent))
+
+    def create_executor(runner: Any) -> Any:
+        if custom_factory is None:
+            return A2aAgentExecutor(
+                runner=runner,
+                config=A2aAgentExecutorConfig(
+                    execute_interceptors=[ExecuteInterceptor(after_agent=_add_trace_reply)]
+                ),
+            )
+
+        executor = custom_factory(runner)
+        if not isinstance(executor, A2aAgentExecutor):
+            return executor
+        # ADK has no public API for adding a hook to an already created executor.
+        config = executor._config
+        hooks = config.execute_interceptors or []
+        if not any(hook.after_agent is _add_trace_reply for hook in hooks):
+            # ADK runs after_agent hooks in reverse order. Attach the trace last.
+            config.execute_interceptors = [
+                ExecuteInterceptor(after_agent=_add_trace_reply),
+                *hooks,
+            ]
+        return executor
+
+    kwargs["agent_executor_factory"] = create_executor
     app = to_a2a(_inner(agent), **kwargs)
     return secure_a2a_app(app, agent)
+
+
+def make_app(agent: Any) -> Any:
+    """An ADK ``App`` for a Weil-wrapped agent, with the Weil trace plugin attached.
+
+    ADK reports when a run ends only to Runner plugins, so tracing needs this
+    plugin on the Runner. Use the result with ``adk run`` / ``adk web`` (expose
+    it as ``app`` in the agent module) or ``Runner(app=app, ...)``.
+    ``to_secure_a2a`` does this itself; a Runner you pass to it needs the
+    plugin added yourself.
+    """
+    from google.adk.apps import App
+
+    weil_agent = _as_weil_agent(agent, "make_app()")
+    inner = _inner(agent)
+    if not _secure_config(inner):
+        setup_secure_a2a(agent)
+    return App(name=inner.name, root_agent=inner, plugins=[WeilTracePlugin(weil_agent)])
+
+
+def _runner_for(app: Any) -> Any:
+    """The Runner ADK's ``to_a2a`` would have built, around *app*."""
+    from google.adk.auth.credential_service.in_memory_credential_service import (
+        InMemoryCredentialService,
+    )
+    from google.adk.runners import InMemoryRunner
+
+    runner = InMemoryRunner(app=app)
+    runner.credential_service = InMemoryCredentialService()
+    return runner
+
+
+# --- Run-level tracing -------------------------------------------------------
+# One ADK ``Runner.run_async`` call is one trace. The plugin records every agent
+# run and tool call as it happens and publishes the trace once from ADK's run-level
+# hooks, which fire for any topology (tools, AgentTool, local/remote sub_agents,
+# transfers, workflow agents); agent-level callbacks do not (ADK skips
+# ``after_agent_callback`` for an agent that transferred). Parents come from ADK's
+# own ids, not ContextVars; ContextVars are set only around a tool call so
+# frameworks running inside it nest under that tool. The outermost run owns the
+# trace and publishes it; runs inside an existing trace join it. Tracing is
+# best-effort and never reaches the agent.
+
+try:
+    from google.adk.plugins.base_plugin import BasePlugin as _BasePlugin
+except ImportError:  # google-adk is optional; the plugin is only built with it
+    _BasePlugin = object
+
+_TRACE_PLUGIN = "weil_trace"
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class _TraceRun:
+    """One invocation's bookkeeping. Runs of one trace share ``state``."""
+
+    state: tracer.TraceState
+    owns: bool
+    prompt: Optional[str]
+    # Parent of the invocation's root agent (None for the trace owner).
+    anchor: Optional[str]
+    # Running agent name -> its latest node, which its next child follows.
+    last: dict[str, str] = field(default_factory=dict)
+    # function_call_id -> (node_id, parent_id, context handle, tool name, args).
+    tools: dict[str, tuple] = field(default_factory=dict)
+    # The transfer_to_agent node whose target agent has not started yet.
+    transfer: Optional[str] = None
+    # (task, callback) that finishes the run if its task is cancelled.
+    watch: Optional[tuple] = None
+
+
+_RUNS: dict[str, _TraceRun] = {}
+
+
+def _trace_safe(hook: Any) -> Any:
+    """Tracing must never break the run, and ADK raises plugin errors into it."""
+
+    @wraps(hook)
+    async def wrapper(*args: Any, **kwargs: Any) -> None:
+        try:
+            await hook(*args, **kwargs)
+        except Exception as exc:
+            log.warning("weil trace failed: %s: %s", type(exc).__name__, exc)
+
+    return wrapper
+
+
+class WeilTracePlugin(_BasePlugin):
+    """Records an ADK run as a Weil trace and publishes it when the run ends.
+
+    Args:
+        owner: The Weil agent whose wallet writes and publishes the trace.
+    """
+
+    def __init__(self, owner: Any) -> None:
+        super().__init__(name=_TRACE_PLUGIN)
+        self._owner = owner
+
+    @_trace_safe
+    async def before_run_callback(self, *, invocation_context: Any) -> None:
+        parts = getattr(invocation_context.user_content, "parts", None) or []
+        prompt = "\n".join(p.text for p in parts if p.text) or None
+        joined = tracer.current_state()
+        if joined is not None:
+            anchor = (tracer.current_trace_context() or {}).get("parent_id")
+            run = _TraceRun(joined, False, prompt, anchor)
+        else:
+            state = tracer.TraceState(
+                trace_id=str(uuid.uuid4()), root=prompt or invocation_context.invocation_id
+            )
+            try:
+                await tracer.initialize_trace(self._owner, state)
+            except Exception as exc:
+                state.last_error = f"{type(exc).__name__}: {exc}"
+            run = _TraceRun(state, True, prompt, None)
+        _RUNS[invocation_context.invocation_id] = run
+        # ADK skips after_run and on_run_error when the run is cancelled (a client
+        # disconnect), so finish the run when its task ends instead.
+        if task := asyncio.current_task():
+            finish = lambda _: asyncio.ensure_future(
+                self.after_run_callback(invocation_context=invocation_context)
+            )
+            task.add_done_callback(finish)
+            run.watch = (task, finish)
+
+    @_trace_safe
+    async def after_run_callback(self, *, invocation_context: Any) -> None:
+        run = _RUNS.pop(invocation_context.invocation_id, None)
+        if run is None:
+            return
+        if run.watch:
+            run.watch[0].remove_done_callback(run.watch[1])
+        for _, _, handle, _, _ in run.tools.values():  # tools that never reported back
+            tracer.release_trace_context(handle)
+        if run.owns:
+            await tracer._finish_initialized_trace(self._owner, run.state)
+
+    async def on_run_error_callback(self, *, invocation_context: Any, error: Exception) -> None:
+        await self.after_run_callback(invocation_context=invocation_context)
+
+    @_trace_safe
+    async def before_agent_callback(self, *, agent: Any, callback_context: Any) -> None:
+        run = _RUNS.get(callback_context.invocation_id)
+        if run is None:
+            return
+        if run.transfer is not None:
+            parent_id, run.transfer = run.transfer, None
+        else:
+            parent_id = run.last.get(getattr(agent.parent_agent, "name", None), run.anchor)
+        node_id = str(uuid.uuid4())
+        content = {"agent": agent.name, "root": run.prompt}
+        await self._emit(
+            run,
+            tracer.serialize_trace_node("subtrace", content, event_id=node_id, parent_id=parent_id),
+        )
+        run.last[agent.name] = node_id
+
+    @_trace_safe
+    async def after_agent_callback(self, *, agent: Any, callback_context: Any) -> None:
+        run = _RUNS.get(callback_context.invocation_id)
+        node_id = run.last.pop(agent.name, None) if run else None
+        parent = getattr(agent.parent_agent, "name", None)
+        if node_id is not None and parent in run.last:
+            run.last[parent] = node_id
+
+    @_trace_safe
+    async def before_tool_callback(
+        self, *, tool: Any, tool_args: dict[str, Any], tool_context: Any
+    ) -> None:
+        run = _RUNS.get(tool_context.invocation_id)
+        if run is None:
+            return
+        node_id = str(uuid.uuid4())
+        # Anything running inside the tool (a nested runner, another framework,
+        # a remote Weil call) attaches under this tool's node.
+        handle = tracer.resume_trace(self._owner, run.state, node_id)
+        parent_id = run.last.get(tool_context.agent_name, run.anchor)
+        call = (node_id, parent_id, handle, tool.name, tool_args)
+        run.tools[tool_context.function_call_id] = call
+
+    @_trace_safe
+    async def after_tool_callback(
+        self, *, tool: Any, tool_args: dict[str, Any], tool_context: Any, result: Any
+    ) -> None:
+        run = _RUNS.get(tool_context.invocation_id)
+        opened = run.tools.pop(tool_context.function_call_id, None) if run else None
+        if opened is None:
+            return
+        node_id, parent_id, handle, name, args = opened
+        tracer.release_trace_context(handle)
+        args = {
+            **(args or {}),
+            "_weil": {"framework": "adk", "tool_call_id": tool_context.function_call_id},
+        }
+        event = tracer.serialize_tool_call(
+            name, args, result, event_id=node_id, parent_id=parent_id
+        )
+        await self._emit(run, event)
+        run.last[tool_context.agent_name] = node_id
+        if tool_context.actions.transfer_to_agent:
+            run.transfer = node_id
+
+    async def on_tool_error_callback(
+        self, *, tool: Any, tool_args: dict[str, Any], tool_context: Any, error: Exception
+    ) -> None:
+        await self.after_tool_callback(
+            tool=tool,
+            tool_args=tool_args,
+            tool_context=tool_context,
+            result={"error": f"{type(error).__name__}: {error}"},
+        )
+
+    async def _emit(self, run: _TraceRun, event: str) -> None:
+        """Record an event in memory and, once the trace exists, on the contract."""
+        state = run.state
+        state.trace.append(event)
+        if not state.initialized:
+            return
+        state.write_lock = state.write_lock or asyncio.Lock()
+        async with state.write_lock:
+            try:
+                await tracer.build_trace(self._owner, state, event)
+            except Exception as exc:
+                state.last_error = f"{type(exc).__name__}: {exc}"
 
 
 def _install_pensieve_tools(owner: Any, agent: Any) -> None:
@@ -361,10 +624,14 @@ def _patch_remote_agent(*, owner: Any, remote_agent: Any, audit: bool) -> None:
 
     async def before_request(ctx: Any, a2a_request: Any, parameters: Any) -> tuple[Any, Any]:
         request_payload = _model_to_data(a2a_request)
-        headers = await owner.aget_auth_headers(
-            body=request_payload,
-            trace_context=current_trace_context(),
+        run = _RUNS.get(ctx.invocation_id)
+        # The remote run attaches under the calling agent's own node.
+        trace_context = (
+            current_trace_context(run.state, run.last.get(ctx.agent.name) or run.anchor)
+            if run
+            else current_trace_context()
         )
+        headers = await owner.aget_auth_headers(body=request_payload, trace_context=trace_context)
         _add_request_headers(parameters, headers)
         if audit:
             await _audit(
@@ -379,22 +646,29 @@ def _patch_remote_agent(*, owner: Any, remote_agent: Any, audit: bool) -> None:
         return a2a_request, parameters
 
     async def after_request(ctx: Any, a2a_response: Any, event: Any) -> Any:
-        # ADK calls this for every streamed event; record only the final one.
-        task = a2a_response[0] if isinstance(a2a_response, tuple) else a2a_response
-        payload = _model_to_data(task)
+        is_task_response = isinstance(a2a_response, tuple)
+        response, update = a2a_response if is_task_response else (a2a_response, None)
+        # The accumulated task can carry metadata from earlier stream updates.
+        reply = update if update is not None else response
+        metadata = _model_to_data(getattr(reply, "metadata", None)) or {}
+        run = _RUNS.get(ctx.invocation_id)
+        append_trace_events(metadata.get(TRACE_REPLY_KEY), run.state if run else None)
+        # ADK calls this for every streamed event; act only on the final one.
+        payload = _model_to_data(response)
         status = payload.get("status") if isinstance(payload, dict) else None
-        state = _task_state(status.get("state") if isinstance(status, dict) else None)
-        if audit and (state in _FINAL_TASK_STATES or (state is None and not isinstance(a2a_response, tuple))):
-            await _audit(
-                owner,
-                "a2a.response.received",
-                direction="inbound",
-                wallet=_own_wallet(owner),
-                task_state=state,
-                task_id=payload.get("id") if isinstance(payload, dict) else None,
-                response_sha256=_short_hash(_safe_body_hash(payload)),
-                **target,
-            )
+        task_state = _task_state(status.get("state") if isinstance(status, dict) else None)
+        if task_state in _FINAL_TASK_STATES or (task_state is None and not is_task_response):
+            if audit:
+                await _audit(
+                    owner,
+                    "a2a.response.received",
+                    direction="inbound",
+                    wallet=_own_wallet(owner),
+                    task_state=task_state,
+                    task_id=payload.get("id") if isinstance(payload, dict) else None,
+                    response_sha256=_short_hash(_safe_body_hash(payload)),
+                    **target,
+                )
         return event
 
     interceptor = RequestInterceptor(before_request=before_request, after_request=after_request)
@@ -437,20 +711,13 @@ def _compose_agent_callbacks(
         parent=parent,
         tool_usage_by_call_id=tool_usage_by_call_id,
     )
-    if not audit:
-        return
-
     before = getattr(inner, "before_agent_callback", None)
     after = getattr(inner, "after_agent_callback", None)
-    trace_handles: dict[Any, Any] = {}
 
     async def before_wrapper(*args: Any, **kwargs: Any) -> Any:
         ctx = _first_context(args, kwargs)
-        run_id = _callback_run_key(ctx)
-        trace = begin_trace(weil_agent, _trace_root(ctx))
-        trace_handles[run_id] = trace
-        usage_handles[run_id] = []
-        _set_trace_handle(ctx, trace)
+        usage_handles[_callback_run_key(ctx)] = []
+        _warn_if_untraced(ctx)
         if audit:
             await _audit(
                 weil_agent,
@@ -469,29 +736,21 @@ def _compose_agent_callbacks(
         ctx = _first_context(args, kwargs)
         run_id = _callback_run_key(ctx)
         usages = usage_handles.pop(run_id, None) or []
-        try:
-            result = await _maybe_call(after, *args, **kwargs)
-            if audit:
-                await _audit(
-                    weil_agent,
-                    "adk.agent.after",
-                    agent=getattr(inner, "name", ""),
-                    agent_type=type(inner).__name__,
-                    service=service,
-                    wallet=_own_wallet(weil_agent),
-                    caller_wallet=_caller_wallet(weil_agent, parent),
-                    usage_metadata=[usage for usage, _ in usages] or None,
-                )
-                for _, token_usage in usages:
-                    await _record_token_usage(weil_agent, token_usage)
-            return result
-        finally:
-            trace = trace_handles.pop(run_id, None) or _get_trace_handle(ctx)
-            if trace is not None:
-                try:
-                    await finish_trace(trace)
-                except Exception:
-                    pass
+        result = await _maybe_call(after, *args, **kwargs)
+        if audit:
+            await _audit(
+                weil_agent,
+                "adk.agent.after",
+                agent=getattr(inner, "name", ""),
+                agent_type=type(inner).__name__,
+                service=service,
+                wallet=_own_wallet(weil_agent),
+                caller_wallet=_caller_wallet(weil_agent, parent),
+                usage_metadata=[usage for usage, _ in usages] or None,
+            )
+            for _, token_usage in usages:
+                await _record_token_usage(weil_agent, token_usage)
+        return result
 
     _set_callback(inner, "before_agent_callback", before_wrapper)
     _set_callback(inner, "after_agent_callback", after_wrapper)
@@ -505,17 +764,15 @@ def _compose_tool_callbacks(
     parent: Any = None,
     tool_usage_by_call_id: Optional[dict[str, Any]] = None,
 ) -> None:
-    """Run @secured tools as *weil_agent* and audit them with their arguments.
+    """Run @secured tools as *weil_agent* and audit every tool call.
 
     Every tool call is charged the token usage of the model response that
-    requested it (once per response). Tools guarded by
-    ``@secured_user``/``@secured_admin`` and agents exposed as tools
-    (``AgentTool``, or ``mode='single_turn'``/``'task'`` sub-agents that ADK
-    wraps automatically) are also audited; other tools get no audit record and
-    otherwise pass straight through to any callbacks already installed. Agent
-    tools are audited by metadata only
-    (their request and reply may carry user content), and do not swap the
-    wallet ContextVar: the sub-agent's own tools authorize as that sub-agent.
+    requested it (once per response) and gets an audit record with its
+    arguments and response. Tools guarded by ``@secured_user``/``@secured_admin``
+    and agents exposed as tools (``AgentTool``, or ``mode='single_turn'``/
+    ``'task'`` sub-agents that ADK wraps automatically) also carry their
+    secured/agent metadata. Agent tools do not swap the wallet ContextVar: the
+    sub-agent's own tools authorize as that sub-agent.
 
     A secured tool runs with the acting agent's wallet in the ContextVar. The
     token returned when it is set is kept until ADK's matching after-tool
@@ -530,97 +787,57 @@ def _compose_tool_callbacks(
     usage_by_call_id = tool_usage_by_call_id if tool_usage_by_call_id is not None else {}
     # Pair each before-tool context token with its after-tool callback.
     tokens: dict[Any, Any] = {}
-    tool_trace_contexts: dict[Any, tuple[str, Optional[str], Any]] = {}
 
     async def before_tool_wrapper(*args: Any, **kwargs: Any) -> Any:
         tool, tool_args, tool_context = _tool_callback_args(args, kwargs)
-        event_id = str(uuid.uuid4())
-        parent_id = current_parent_id()
-        parent_token = set_trace_parent(event_id)
-        _store_tool_trace_context(
-            tool_trace_contexts,
-            tool,
-            tool_context,
-            event_id,
-            parent_id,
-            parent_token,
-        )
         secured = _secured_tool_info(tool)
-        try:
-            if secured is None and audit and (agent_info := _agent_tool_info(tool)):
-                await _audit(
-                    weil_agent,
-                    "adk.tool.before",
-                    **_tool_context(weil_agent, inner, tool, tool_context, agent_info, parent),
-                )
-            if secured is not None:
-                if audit:
-                    await _audit(
-                        weil_agent,
-                        "adk.tool.before",
-                        **_tool_context(weil_agent, inner, tool, tool_context, secured, parent),
-                        args=tool_args,
-                    )
-                tokens[tool_context.function_call_id] = set_current_wallet_addr(
-                    _own_wallet(weil_agent),
-                    mode="adk",
-                    sentinel_host=weil_agent._sentinel_host,
-                    verify=weil_agent._verify,
-                )
-            return await _maybe_call(before, *args, **kwargs)
-        except Exception:
-            _restore_tool_trace_context(tool_trace_contexts, tool, tool_context)
-            raise
+        if audit:
+            agent_info = _agent_tool_info(tool) if secured is None else None
+            await _audit(
+                weil_agent,
+                "adk.tool.before",
+                **_tool_context(
+                    weil_agent, inner, tool, tool_context, secured or agent_info, parent
+                ),
+                args=tool_args,
+            )
+        if secured is not None:
+            tokens[tool_context.function_call_id] = set_current_wallet_addr(
+                _own_wallet(weil_agent),
+                mode="adk",
+                sentinel_host=weil_agent._sentinel_host,
+                verify=weil_agent._verify,
+            )
+        return await _maybe_call(before, *args, **kwargs)
 
     async def after_tool_wrapper(*args: Any, **kwargs: Any) -> Any:
-        tool, tool_args, tool_context = _tool_callback_args(args, kwargs)
-        trace_ctx = _pop_tool_trace_context(tool_trace_contexts, tool, tool_context)
-        event_id, parent_id, parent_token = trace_ctx or (
-            str(uuid.uuid4()),
-            current_parent_id(),
-            None,
-        )
-        restored = False
+        tool, _, tool_context = _tool_callback_args(args, kwargs)
         try:
             result = await _maybe_call(after, *args, **kwargs)
-            if parent_token is not None:
-                _reset_trace_parent_token(parent_token)
-                restored = True
-            response = kwargs.get("tool_response", args[3] if len(args) > 3 else None)
-            final_response = result if result is not None else response
-            await arecord_tool_call(
-                getattr(tool, "name", None),
-                _tool_args_with_metadata(tool_args, _tool_call_id(tool_context)),
-                final_response,
-                event_id=event_id,
-                parent_id=parent_id,
-            )
             if audit:
+                response = kwargs.get("tool_response", args[3] if len(args) > 3 else None)
+                final_response = result if result is not None else response
                 # Every tool call is charged the usage of the model response
-                # that requested it; only secured and agent tools also get an
-                # audit record.
+                # that requested it and gets an audit record.
                 usage_metadata, token_usage = _claim_model_usage(
                     usage_by_call_id, _tool_call_id(tool_context)
                 )
                 secured = _secured_tool_info(tool)
                 agent_info = _agent_tool_info(tool) if secured is None else None
-                if secured is not None or agent_info is not None:
-                    await _audit(
-                        weil_agent,
-                        "adk.tool.after",
-                        **_tool_context(
-                            weil_agent, inner, tool, tool_context, secured or agent_info, parent
-                        ),
-                        # A user after-callback may replace the tool result; record
-                        # what the model actually receives. Agent tools: metadata only.
-                        response=final_response if secured is not None else None,
-                        usage_metadata=usage_metadata,
-                    )
+                await _audit(
+                    weil_agent,
+                    "adk.tool.after",
+                    **_tool_context(
+                        weil_agent, inner, tool, tool_context, secured or agent_info, parent
+                    ),
+                    # A user after-callback may replace the tool result; record
+                    # what the model actually receives.
+                    response=final_response,
+                    usage_metadata=usage_metadata,
+                )
                 await _record_token_usage(weil_agent, token_usage)
             return result
         finally:
-            if parent_token is not None and not restored:
-                _reset_trace_parent_token(parent_token)
             if caller_tokens := tokens.pop(tool_context.function_call_id, None):
                 reset_current_wallet_addr(caller_tokens)
 
@@ -738,136 +955,44 @@ def _tool_call_id(tool_context: Any) -> Optional[str]:
     return None
 
 
-def _tool_args_with_metadata(args: Any, framework_call_id: Optional[str]) -> Any:
-    if not framework_call_id:
-        return args
-    if isinstance(args, dict):
-        return {
-            **args,
-            "_weil": {
-                "framework": "adk",
-                "tool_call_id": framework_call_id,
-            },
-        }
-    return {
-        "value": args,
-        "_weil": {
-            "framework": "adk",
-            "tool_call_id": framework_call_id,
-        },
-    }
+_untraced_warned = False
 
 
-def _tool_trace_key(tool: Any, tool_context: Any) -> Any:
-    call_id = _tool_call_id(tool_context)
-    if call_id:
-        return ("call", call_id)
-    return ("context", id(tool_context), getattr(tool, "name", None))
-
-
-def _store_tool_trace_context(
-    contexts: dict[Any, tuple[str, Optional[str], Any]],
-    tool: Any,
-    tool_context: Any,
-    event_id: str,
-    parent_id: Optional[str],
-    parent_token: Any,
-) -> None:
-    ctx = (event_id, parent_id, parent_token)
-    contexts[_tool_trace_key(tool, tool_context)] = ctx
-    if tool_context is None:
+def _warn_if_untraced(ctx: Any) -> None:
+    """Warn once when a run has no WeilTracePlugin, since it then records no trace."""
+    global _untraced_warned
+    if _untraced_warned:
         return
-    try:
-        setattr(tool_context, "_weil_trace_context", ctx)
-    except Exception:
-        return
+    manager = getattr(getattr(ctx, "_invocation_context", None), "plugin_manager", None)
+    if manager is not None and manager.get_plugin(_TRACE_PLUGIN) is None:
+        _untraced_warned = True
+        log.warning(
+            "weil_ai: this ADK run is not traced. Run it with weil_agent.app() "
+            "(or to_secure_a2a) so the Weil trace plugin is attached."
+        )
 
 
-def _pop_tool_trace_context(
-    contexts: dict[Any, tuple[str, Optional[str], Any]],
-    tool: Any,
-    tool_context: Any,
-) -> Optional[tuple[str, Optional[str], Any]]:
-    key = _tool_trace_key(tool, tool_context)
-    ctx = contexts.pop(key, None)
-    if ctx is None and tool_context is not None:
-        ctx = getattr(tool_context, "_weil_trace_context", None)
-    if tool_context is not None:
-        try:
-            delattr(tool_context, "_weil_trace_context")
-        except Exception:
-            pass
-    return ctx
-
-
-def _restore_tool_trace_context(
-    contexts: dict[Any, tuple[str, Optional[str], Any]],
-    tool: Any,
-    tool_context: Any,
-) -> None:
-    ctx = _pop_tool_trace_context(contexts, tool, tool_context)
-    if ctx is not None:
-        _reset_trace_parent_token(ctx[2])
-
-
-def _reset_trace_parent_token(token: Any) -> None:
-    try:
-        reset_trace_parent(token)
-    except ValueError:
-        # ADK may call before/after hooks in different contextvars contexts.
-        # The token's original context is already gone, so there is nothing
-        # useful left to restore here.
-        pass
-
-
-def _trace_root(ctx: Any) -> Any:
-    """Choose the root value used to initialize an ADK run trace.
-
-    Prefer user prompt text when it can be extracted from the callback context;
-    otherwise fall back to ADK invocation metadata, then to the context type.
-    """
-    prompt = extract_prompt(ctx)
-    if prompt:
-        return prompt
-    invocation = _invocation_context(ctx)
-    return invocation or {"type": type(ctx).__name__ if ctx is not None else "unknown"}
-
-
-def _set_trace_handle(ctx: Any, trace: Any) -> None:
-    """Attach the active trace handle to an ADK callback context.
-
-    ADK passes context objects between before/after callbacks, so storing the
-    handle there lets the after callback finish the same trace even when
-    contextvars are not enough to identify it.
-    """
-    if ctx is None or not getattr(trace, "active", False):
-        return
-    try:
-        setattr(ctx, "_weil_trace_handle", trace)
-    except Exception:
-        return
-
-
-def _get_trace_handle(ctx: Any) -> Any:
-    """Return a trace handle previously attached to an ADK context."""
-    if ctx is None:
-        return None
-    return getattr(ctx, "_weil_trace_handle", None)
-
+async def _add_trace_reply(ctx: Any, final_event: Any) -> Any:
+    if callee_events := joined_trace_events():
+        if final_event.metadata is None:
+            final_event.metadata = {}
+        # Snapshot the callee's events so later changes to the trace stay local.
+        final_event.metadata.update({TRACE_REPLY_KEY: callee_events.copy()})
+    return final_event
 
 def _tool_context(
     weil: Any,
     inner: Any,
     tool: Any,
     tool_context: Any,
-    secured: dict[str, str],
+    secured: Optional[dict[str, str]] = None,
     parent: Any = None,
 ) -> dict[str, Any]:
     return {
         "agent": getattr(inner, "name", None) or None,
         "tool": getattr(tool, "name", None),
         "tool_call_id": _tool_call_id(tool_context),
-        **secured,
+        **(secured or {}),
         "wallet": _own_wallet(weil),
         "caller_wallet": _caller_wallet(weil, parent),
     }
@@ -908,23 +1033,6 @@ def _add_request_headers(parameters: Any, headers: dict[str, str]) -> None:
     client_call_context.state = state
 
 
-async def _audit(weil: Any, event: str, **fields: Any) -> None:
-    """Write one audit record. Fields that are None are dropped, so callers can
-    pass optional context unconditionally. Inside a traced run the record also
-    carries trace_id, linking it to the trace published for that run."""
-    try:
-        payload = {
-            "event": event,
-            "ts": _now_iso(),
-            **{k: v for k, v in {"trace_id": current_trace_id(), **fields}.items() if v is not None},
-        }
-        result = weil._audit_async(json.dumps(payload, default=repr))
-        if inspect.isawaitable(result):
-            await result
-    except Exception:
-        return
-
-
 async def _record_token_usage(weil: Any, token_usage: Any) -> None:
     """Send ``(model, TokenUsage, timestamp)`` to ``agent_registry::weil`` on
     the agent's home pod. A no-op when *token_usage* is None; failures are
@@ -952,40 +1060,8 @@ async def _record_token_usage(weil: Any, token_usage: Any) -> None:
 # ----------------------------------------------------------------------
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace(
-        "+00:00", "Z"
-    )
-
-
 def _elapsed_ms(started: float) -> int:
     return int((time.monotonic() - started) * 1000)
-
-
-def _short_hash(value: Any) -> Optional[str]:
-    """First 16 hex chars of a digest -- enough to correlate, a third of the size."""
-    if not isinstance(value, str) or not value:
-        return None
-    return value[:16]
-
-
-def _own_wallet(weil: Any) -> Optional[str]:
-    try:
-        return weil._wallet_auth_address()
-    except Exception:
-        return None
-
-
-def _caller_wallet(weil: Any, parent: Any = None) -> Optional[str]:
-    """Wallet of whoever called *weil*: its enclosing agent when embedded, else
-    the A2A caller currently being served, if any."""
-    try:
-        caller = _own_wallet(parent) if parent is not None else current_wallet_addr()
-    except Exception:
-        return None
-    if not caller or caller == _own_wallet(weil):
-        return None
-    return caller
 
 
 def _serving_agent_context(weil: Any) -> dict[str, Any]:
@@ -1165,21 +1241,6 @@ def _set_callback(obj: Any, name: str, value: Any) -> None:
         if hasattr(obj, "model_copy"):
             updated = obj.model_copy(update={name: value})
             obj.__dict__.update(updated.__dict__)
-
-
-def _has_own_identity(agent: Any) -> bool:
-    """Whether *agent* was wrapped with weil_ai.agent, so it carries its own wallet."""
-    return hasattr(agent, "get_auth_headers") and hasattr(agent, "_audit_async")
-
-
-def _as_weil_agent(agent: Any) -> Any:
-    if not _has_own_identity(agent):
-        raise TypeError("setup_secure_a2a() requires an object wrapped with weil_ai.agent")
-    return agent
-
-
-def _inner(agent: Any) -> Any:
-    return getattr(agent, "inner_agent", agent)
 
 
 def _sub_agents(agent: Any) -> list[Any]:

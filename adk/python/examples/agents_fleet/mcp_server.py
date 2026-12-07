@@ -24,14 +24,14 @@ async def secured_calculator(expression: str) -> str:
 
 
 @mcp.tool(name="web_fetch")
-@secured("infrastructure.weil")
+@secured("infrastructure.acme")
 @audit()
 async def secured_web_fetch(url: str) -> str:
     return tools.web_fetch.invoke({"url": url})
 
 
 @mcp.tool(name="file_search")
-@secured("infrastructure.weil")
+@secured("infrastructure.acme")
 @audit()
 async def secured_file_search(
     directory: str,
@@ -51,21 +51,21 @@ async def secured_system_info() -> str:
 
 
 @mcp.tool(name="process_manager")
-@secured("infrastructure.weil")
+@secured("infrastructure.acme")
 @audit()
 async def secured_process_manager(search: str | None = None) -> str:
     return tools.process_manager.invoke({"search": search})
 
 
 @mcp.tool(name="disk_analyzer")
-@secured("infrastructure.weil")
+@secured("infrastructure.acme")
 @audit()
 async def secured_disk_analyzer(path: str = ".", top_n: int = 10) -> str:
     return tools.disk_analyzer.invoke({"path": path, "top_n": top_n})
 
 
 @mcp.tool()
-@secured("infrastructure.weil")
+@secured("infrastructure.acme")
 @audit()
 async def network_diagnostics(hostname: str) -> str:
     return tools.network_diagnostics.invoke({"hostname": hostname})
@@ -87,7 +87,7 @@ async def port_checker(host: str, port: int, timeout: float = 2.0) -> str:
 
 
 @mcp.tool()
-@secured("infrastructure.weil")
+@secured("infrastructure.acme")
 @audit()
 async def safe_command_execution(command: str) -> str:
     return tools.safe_command_execution.invoke({"command": command})

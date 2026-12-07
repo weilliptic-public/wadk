@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Example: LangChain agent with Weil identity and audit.
-
-- @weil_agent on your agent factory; create_agent(wallet_path="...") to pass the key
-- agent.get_auth_headers() to get signed MCP headers
-- agent.audit(log) to log on-chain
-"""
+"""LangChain agent with Weil audit, tracing, and Pensieve memory tools."""
 
 import json
 import os
@@ -14,53 +9,50 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import weil_ai
-from langchain_core.messages import HumanMessage
+import weil_ai.langchain
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 
-_KEY = Path(__file__).resolve().parents[2] / "wallet.wc"
+WALLET = Path(__file__).resolve().parents[2] / "wallet.wc"
 
 
 @tool
-def calculator(expr: str) -> str:
-    """Evaluate a math expression. Input should be a valid Python expression."""
-    return str(eval(expr))
+def calculator(expression: str) -> str:
+    """Evaluate a simple expression such as `12 * 4`."""
+    parts = expression.split()
+    if len(parts) != 3:
+        return "Use: <number> <operator> <number>"
+    left, operator, right = parts
+    operations = {
+        "+": lambda a, b: a + b,
+        "-": lambda a, b: a - b,
+        "*": lambda a, b: a * b,
+        "/": lambda a, b: a / b,
+    }
+    if operator not in operations:
+        return f"Unsupported operator: {operator}"
+    try:
+        return str(operations[operator](float(left), float(right)))
+    except ValueError:
+        return "Both values must be numbers."
 
 
-class MyAgent:
-    def __init__(self):
-        self.llm = ChatOpenAI(
-            model="gpt-4o-mini",
-            temperature=0,
-            api_key=os.environ["OPENAI_API_KEY"],
-        )
-        self.tools = [calculator]
-        self.llm_with_tools = self.llm.bind_tools(self.tools)
-
-    def run(self, query: str) -> str:
-        messages = [HumanMessage(content=query)]
-        response = self.llm_with_tools.invoke(messages)
-
-        if response.tool_calls:
-            for tc in response.tool_calls:
-                tool_map = {t.name: t for t in self.tools}
-                if tc["name"] in tool_map:
-                    result = tool_map[tc["name"]].invoke(tc["args"])
-                    return result
-        return response.content or ""
-
-
-@weil_ai.agent(_KEY)
+@weil_ai.agent(WALLET)
 def create_agent():
-    return MyAgent()
+    model = ChatOpenAI(
+        model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
+        api_key=os.environ["OPENAI_API_KEY"],
+    )
+    return weil_ai.langchain.create_agent(
+        model=model,
+        tools=[calculator],
+        system_prompt="Use the calculator for arithmetic. Use memory tools when the user asks you to remember or recall a fact.",
+    )
 
 
 if __name__ == "__main__":
     agent = create_agent()
-
-    query = "What is the square root of 16 ?"
-    response = agent.run(query)
-    print(response)
-
-    log = json.dumps({"method": "run", "query": query})
-    agent.audit(log)
+    result = agent.invoke(
+        {"messages": [{"role": "user", "content": "What is 12 * 4?"}]}
+    )
+    print(result["messages"][-1].content)

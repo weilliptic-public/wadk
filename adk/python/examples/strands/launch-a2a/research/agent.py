@@ -50,8 +50,9 @@ def market_snapshot(product: str) -> str:
 
 @weil_ai.agent(
     identity=settings.required("WEIL_RESEARCH_IDENTITY"),
+    secret_key=settings.required("WEIL_RESEARCH_SECRET_KEY"),
     sentinel_host=settings.SENTINEL_HOST,
-    verify=False,
+    verify=settings.VERIFY_SENTINEL_TLS,
 )
 def create_research_agent():
     return Agent(

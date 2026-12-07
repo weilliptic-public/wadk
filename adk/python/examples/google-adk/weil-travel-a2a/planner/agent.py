@@ -1,3 +1,5 @@
+import os
+
 import weil_ai
 from google.adk.agents import Agent
 from google.adk.models.lite_llm import LiteLlm
@@ -7,7 +9,8 @@ from google.adk.agents.remote_a2a_agent import (
 )
 
 
-PLANNER_AGENT_API_KEY = "weil_***"
+PLANNER_AGENT_IDENTITY = os.environ["WEIL_PLANNER_IDENTITY"]
+VERIFY_SENTINEL_TLS = os.environ.get("SENTINEL_TLS_VERIFY", "true").lower() == "true"
 
 
 flight_agent = RemoteA2aAgent(
@@ -24,7 +27,7 @@ hotel_agent = RemoteA2aAgent(
 )
 
 
-@weil_ai.agent(identity=PLANNER_AGENT_API_KEY, verify=False)
+@weil_ai.agent(identity=PLANNER_AGENT_IDENTITY, secret_key=os.environ["WEIL_PLANNER_SECRET_KEY"], verify=VERIFY_SENTINEL_TLS)
 def create_planner_agent():
     return Agent(
         name="travel_planner",
@@ -53,7 +56,7 @@ You MUST delegate hotel-related work to hotel_agent.
 Do not pretend to have searched for flights or hotels yourself.
 """,
         sub_agents=[
-            flight_agent,
+            flight_agent, 
             hotel_agent,
         ],
     )
@@ -64,3 +67,5 @@ weil_root_agent.setup_secure_a2a()
 
 # ADK runners expect the module-level root_agent to be the native ADK object.
 root_agent = weil_root_agent.inner_agent
+# `adk web` / `adk run` load `app` first; it carries the Weil trace plugin.
+app = weil_root_agent.app()

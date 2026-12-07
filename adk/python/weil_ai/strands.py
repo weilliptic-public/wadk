@@ -24,23 +24,43 @@ every request signed by the calling agent's wallet.
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any, Callable, Optional, Union
 
 import httpx
 
 from .adk import (
     WeilA2AMiddleware,
-    _audit,
-    _caller_wallet,
-    _has_own_identity,
     _message_context,
-    _own_wallet,
+    _model_to_data,
     _short_hash,
     _signed_payload_from_http_body,
 )
+from .agents.weil import (
+    _as_weil_agent,
+    _audit,
+    _caller_wallet,
+    _has_own_identity,
+    _inner,
+    _own_wallet,
+)
+from .langchain import _FACTORY_IDENTITY
 from .mcp import _secured_tool_info, reset_current_wallet_addr, set_current_wallet_addr
 from .memory import append_unique_tools, make_strands_pensieve_tools
-from .tracer import arecord_tool_call, begin_trace, finish_trace
+from .tracer import (
+    TRACE_REPLY_KEY,
+    append_trace_events,
+    arecord_tool_call,
+    begin_trace,
+    current_parent_id,
+    current_state,
+    current_trace_context,
+    finish_trace,
+    joined_trace_events,
+    release_trace_context,
+    resume_trace,
+    wrap_async_iterator,
+)
 
 
 # HookOrder.SDK_FIRST / SDK_LAST, kept as numbers so this module imports
@@ -103,8 +123,8 @@ def setup_secure_strands(
     otherwise; remote A2A nodes are signed with this agent's wallet. An agent
     that already has Weil's hooks is left as it is.
     """
-    owner = _as_weil_agent(agent)
-    inner = getattr(owner, "inner_agent", agent)
+    owner = _as_weil_agent(agent, "weil_ai.strands")
+    inner = _inner(owner)
     if pensieve and _is_local_agent(inner) and getattr(inner, _SECURED_FLAG, None) is None:
         _install_pensieve_tools(owner, inner)
     _secure_node(owner, inner, audit=audit, verify=verify)
@@ -140,6 +160,9 @@ class WeilStrandsHooks:
         self._traces: dict[tuple[int, int], Any] = {}
         # Wallet context tokens for @secured tool calls in flight, by toolUseId.
         self._tokens: dict[str, Any] = {}
+        # Trace node of each tool call in flight, by toolUseId:
+        # (node id, parent id, handle of the scope the tool runs in).
+        self._calls: dict[str, tuple[str, Optional[str], Any]] = {}
 
     def register_hooks(self, registry: Any, **kwargs: Any) -> None:
         from strands.hooks import (
@@ -173,6 +196,15 @@ class WeilStrandsHooks:
                     pass
 
     async def before_tool(self, event: Any) -> None:
+        if (state := current_state()) is not None:
+            # Anything the tool starts (a sub-agent, a signed remote call) runs
+            # under this call's node, not under the previous one.
+            node_id = str(uuid.uuid4())
+            self._calls[_tool_use_id(event)] = (
+                node_id,
+                current_parent_id(),
+                resume_trace(self._owner, state, node_id),
+            )
         secured = _secured_tool_info(event.selected_tool)
         if secured is None:
             return
@@ -196,7 +228,16 @@ class WeilStrandsHooks:
         if tokens := self._tokens.pop(_tool_use_id(event), None):
             reset_current_wallet_addr(tokens)
         response = _tool_result(event.result)
-        await arecord_tool_call(event.tool_use.get("name"), event.tool_use.get("input"), response)
+        node_id, parent_id, handle = self._calls.pop(_tool_use_id(event), (None, None, None))
+        if handle is not None:
+            release_trace_context(handle)
+        await arecord_tool_call(
+            event.tool_use.get("name"),
+            event.tool_use.get("input"),
+            response,
+            event_id=node_id,
+            parent_id=parent_id,
+        )
         # A cancelled call has no selected tool; look at the tool it was for.
         secured = _secured_tool_info(event.selected_tool) or _secured_tool_info(
             _lookup_tool(event.agent, event.tool_use.get("name"))
@@ -261,8 +302,27 @@ def _secure_node(
             installed._parent = parent
         _secure_sub_agents(acting, node, audit=audit, verify=verify)
     else:
+        if hasattr(node, "stream_async") and getattr(node, _SECURED_FLAG, None) is None:
+            _trace_run(acting, node)
         for executor in _node_executors(node):
             _secure_child(acting, executor, audit=audit, verify=verify)
+
+
+def _trace_run(owner: Any, node: Any) -> None:
+    """Trace a whole Graph or Swarm run as one trace, not one per node agent.
+
+    ``invoke_async`` and ``__call__`` both run on ``stream_async``. The node
+    agents' own runs join this trace as subtraces.
+    """
+    stream_async = node.stream_async
+
+    async def traced(task: Any, *args: Any, **kwargs: Any) -> Any:
+        events = stream_async(task, *args, **kwargs)
+        async for event in wrap_async_iterator(events, begin_trace(owner, task)):
+            yield event
+
+    node.stream_async = traced
+    setattr(node, _SECURED_FLAG, True)
 
 
 def _secure_sub_agents(acting: Any, agent: Any, *, audit: bool, verify: bool) -> None:
@@ -388,6 +448,26 @@ def _sign_remote_agent(owner: Any, agent: Any, *, audit: bool) -> None:
         agent._client_config = ClientConfig(httpx_client=client)
     else:
         config.httpx_client = client
+    agent.stream_async = _merge_remote_trace(agent.stream_async)
+
+
+def _merge_remote_trace(stream_async: Callable[..., Any]) -> Callable[..., Any]:
+    """Wrap ``A2AAgent.stream_async`` (``invoke_async`` runs on it) so the trace
+    events the remote agent returns are merged into the active trace."""
+
+    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        async for event in stream_async(*args, **kwargs):
+            if event.get("type") == "a2a_stream":
+                reply = event["event"]
+                if isinstance(reply, tuple):
+                    task, update = reply
+                    # Read the current update before any accumulated task metadata.
+                    reply = update if update is not None else task
+                metadata = _model_to_data(getattr(reply, "metadata", None)) or {}
+                append_trace_events(metadata.get(TRACE_REPLY_KEY))
+            yield event
+
+    return wrapper
 
 
 class _SigningTransport(httpx.AsyncBaseTransport):
@@ -432,7 +512,10 @@ class _SigningTransport(httpx.AsyncBaseTransport):
             return await self._send(request)
 
         payload = _signed_payload_from_http_body(await request.aread())
-        headers = await self._owner.aget_auth_headers(body=payload)
+        headers = await self._owner.aget_auth_headers(
+            body=payload,
+            trace_context=current_trace_context(),
+        )
         request.headers.update(headers)
         message = _message_context(payload)
         if self._audit:
@@ -523,6 +606,31 @@ def to_secure_a2a(
             agent_factory=lambda context_id: _secured(factory(), audit=audit).inner_agent,
             **server_kwargs,
         )
+    from a2a.types import TaskState
+
+    # Return the callee's trace events with its result, so the caller can merge
+    # them. Only the AgentExecutor interface is used: execute() gets a fresh event
+    # queue per request, so concurrent requests stay independent. a2a marks every
+    # terminal status update final; an interrupt (input/auth required) is not.
+    executor = server.request_handler.agent_executor
+    execute = executor.execute
+    interrupted = (TaskState.input_required, TaskState.auth_required)
+
+    async def execute_with_trace(context: Any, event_queue: Any) -> None:
+        enqueue_event = event_queue.enqueue_event
+
+        async def enqueue_with_trace(event: Any) -> None:
+            state = getattr(getattr(event, "status", None), "state", None)
+            if (getattr(event, "final", False) or state in interrupted) and (
+                events := joined_trace_events()
+            ):
+                event.metadata = {**(event.metadata or {}), TRACE_REPLY_KEY: events.copy()}
+            await enqueue_event(event)
+
+        event_queue.enqueue_event = enqueue_with_trace
+        await execute(context, event_queue)
+
+    executor.execute = execute_with_trace
     return secure_a2a_app(
         server.to_starlette_app(),
         owner,
@@ -543,7 +651,7 @@ def secure_a2a_app(
     """Add inbound Weil verification middleware to a Starlette A2A app."""
     app.add_middleware(
         WeilA2AMiddleware,
-        agent=_as_weil_agent(agent),
+        agent=_as_weil_agent(agent, "weil_ai.strands"),
         service=service,
         audit=audit,
         verify_signature=verify_signature,
@@ -552,7 +660,7 @@ def secure_a2a_app(
 
 
 def _secured(agent: Any, *, audit: bool) -> Any:
-    owner = _as_weil_agent(agent)
+    owner = _as_weil_agent(agent, "weil_ai.strands")
     if getattr(owner.inner_agent, _SECURED_FLAG, None) is None:
         setup_secure_strands(owner, audit=audit)
     return owner
@@ -620,8 +728,6 @@ def _install_pensieve_tools(owner: Any, agent: Any) -> None:
 
 
 def _current_identity() -> Any:
-    from .langchain import _FACTORY_IDENTITY
-
     owner = _FACTORY_IDENTITY.get()
     if owner is None:
         raise RuntimeError(
@@ -629,9 +735,3 @@ def _current_identity() -> Any:
             "inside a @weil_ai.agent(...) factory, or pass owner=."
         )
     return owner
-
-
-def _as_weil_agent(agent: Any) -> Any:
-    if _has_own_identity(agent):
-        return agent
-    raise TypeError("weil_ai.strands requires an object wrapped with weil_ai.agent")

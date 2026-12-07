@@ -6,13 +6,14 @@ Run:
 
 Fill in the constants below first. The script starts Agent B as a local HTTP
 service, then runs Agent A. Agent A performs local LangChain tool work, calls
-Agent B remotely, then completes the answer. The trace logger prints every
-``add_trace`` and ``build_trace`` call so you can verify both agents append to
-the same trace id.
+Agent B with the async signed ``acall`` method, then completes the answer. The
+trace logger prints every ``add_trace`` and ``build_trace`` call so you can
+verify both agents append to the same trace id.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import socket
@@ -35,13 +36,18 @@ from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 
 
+# Change OPENAI_MODEL to use another model; provide credentials via environment.
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_MODEL = "gpt-5.1"
 
+# Replace these placeholders with registered identities that can call Sentinel.
 PLANNER_WEIL_IDENTITY = "weil_xx"
 FULFILLMENT_WEIL_IDENTITY = "weil_xxx"
-VERIFY_SENTINEL_TLS = False
+# Enable certificate verification for trusted TLS certificates. False is for
+# local/self-signed Sentinel setups only.
+VERIFY_SENTINEL_TLS = True
 
+# Agent B runs locally here; change the host/port to move it elsewhere.
 FULFILLMENT_HOST = "127.0.0.1"
 FULFILLMENT_PORT = 8123
 
@@ -126,14 +132,16 @@ def calculate_local_tax(order_json: str) -> str:
 
 
 @tool
-def ask_fulfillment_agent(order_json: str) -> str:
+async def ask_fulfillment_agent(order_json: str) -> str:
     """Ask the remote fulfillment agent to reserve stock and rate shipping."""
     if REMOTE_FULFILLMENT is None:
         raise RuntimeError("Remote fulfillment agent has not been initialized")
-    return REMOTE_FULFILLMENT.check_fulfillment(order_json)
+    return await REMOTE_FULFILLMENT.acall("check_fulfillment", order_json)
 
 
 def install_trace_logger() -> None:
+    # Wrap the tracer entry points so the shared trace's nodes are visible while
+    # the two agents run. Remove this call in main() for quiet execution.
     original_initialize_trace = weil_tracer.initialize_trace
     original_build_trace = weil_tracer.build_trace
     original_get_trace = weil_tracer.get_trace
@@ -177,7 +185,7 @@ def install_trace_logger() -> None:
 
 
 def create_fulfillment_agent() -> Any:
-    @weil_ai.agent(identity=FULFILLMENT_WEIL_IDENTITY, verify=VERIFY_SENTINEL_TLS)
+    @weil_ai.agent(identity=FULFILLMENT_WEIL_IDENTITY, secret_key=os.environ["WEIL_FULFILLMENT_SECRET_KEY"], verify=VERIFY_SENTINEL_TLS)
     def factory() -> FulfillmentAgent:
         return FulfillmentAgent()
 
@@ -185,7 +193,7 @@ def create_fulfillment_agent() -> Any:
 
 
 def create_planner_agent() -> Any:
-    @weil_ai.agent(identity=PLANNER_WEIL_IDENTITY, verify=VERIFY_SENTINEL_TLS)
+    @weil_ai.agent(identity=PLANNER_WEIL_IDENTITY, secret_key=os.environ["WEIL_PLANNER_SECRET_KEY"], verify=VERIFY_SENTINEL_TLS)
     def factory() -> Any:
         model = ChatOpenAI(
             model=OPENAI_MODEL,
@@ -238,7 +246,7 @@ def assert_port_available() -> None:
             ) from exc
 
 
-def main() -> None:
+async def main() -> None:
     global REMOTE_FULFILLMENT
 
     _require_filled_constants()
@@ -250,6 +258,7 @@ def main() -> None:
     try:
         planner = create_planner_agent()
         REMOTE_FULFILLMENT = planner.remote(
+            # The planner signs requests to this HTTP endpoint with its identity.
             f"http://{FULFILLMENT_HOST}:{FULFILLMENT_PORT}"
         )
         prompt = (
@@ -257,7 +266,9 @@ def main() -> None:
             "tomorrow. Do the local planning first, then use the fulfillment "
             "agent for reservation and shipping."
         )
-        result = planner.invoke({"messages": [{"role": "user", "content": prompt}]})
+        result = await planner.ainvoke(
+            {"messages": [{"role": "user", "content": prompt}]}
+        )
         print("\nFINAL ANSWER")
         print(result["messages"][-1].content)
     finally:
@@ -265,4 +276,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

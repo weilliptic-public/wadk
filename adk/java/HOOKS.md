@@ -52,7 +52,7 @@ returns early before any work is done.
 
 | Type | What it is |
 |---|---|
-| `WeilIdentity` | The agent's wallet. `fromWalletFile(path)` for a local key, or `fromApiKey(key)` for an agent minted by the Agent Registry, which holds no private key locally and signs through Sentinel. `Weil.identity()` loads it from the env file |
+| `WeilIdentity` | The agent's wallet. `fromWalletFile(path)` for a local key, or `fromApiKey(key, secretKey)` for an agent minted by the Agent Registry, which holds no wallet private key locally and signs through Sentinel; `secretKey` is the agent auth key returned with the API key, used only to answer Sentinel's challenge for the wallet. `Weil.identity()` loads it from the env file |
 | `Applet` | Which contract to talk to: `Applet.byId(contractId)`, `Applet.byName("counter::acme")`, or `Applet.systemic("auditor")` |
 | `Call` | One method invocation: `Call.to(Applet.systemic("wusd"), "balance_for").args(Map.of("addr", identity.address())).build()` |
 | `Hook` | A point in a run an action can attach to (§3) |

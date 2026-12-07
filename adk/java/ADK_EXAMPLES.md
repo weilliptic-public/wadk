@@ -8,9 +8,11 @@ examples. Each one audits every step and gates its secured tools.
 
 - Run every command from `java/`.
 - Each command reads an env file, `.env.<name>`. Make one from `.env.example`
-  and fill in `WEIL_AGENT_KEY` (or `WEIL_WALLET_FILE`), `SENTINEL_HOST` and the
-  model: `ANTHROPIC_API_KEY`, or `MODEL_PROVIDER=openai` with `OPENAI_API_KEY`
-  and `OPENAI_MODEL`. The `.env.*` files are git-ignored.
+  and fill in `WEIL_AGENT_KEY` and `WEIL_AGENT_SECRET_KEY` (or `WEIL_WALLET_FILE`),
+  `SENTINEL_HOST` and the model: `ANTHROPIC_API_KEY`, or `MODEL_PROVIDER=openai`
+  with `OPENAI_API_KEY` and `OPENAI_MODEL`. The `.env.*` files are git-ignored.
+- The Sentinel node in `SENTINEL_HOST` must be running and reachable;
+  otherwise a run stops at "cannot load the agent's wallet".
 - Secured tools need the wallet to hold Execution or Management in their
   subgroup (`engg.weil` unless noted); otherwise the model is told "Permission
   denied".

@@ -111,7 +111,7 @@ public final class WeilRemoteAgent extends BaseAgent {
                 return Flowable.error(e.getCause() != null ? e.getCause() : e);
             }
         });
-        return WeilA2A.withOutgoingTrace(send, trace);
+        return WeilA2A.withOutgoingTrace(send, trace, ctx.invocationId());
     }
 
     @Override

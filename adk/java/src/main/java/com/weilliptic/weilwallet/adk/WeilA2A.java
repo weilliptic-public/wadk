@@ -115,10 +115,17 @@ public final class WeilA2A {
     private static final ThreadLocal<Map<String, Object>> OUTGOING_TRACE = new ThreadLocal<>();
 
     /**
+     * The run sending the remote call on this thread, for the reply's trace
+     * steps to be added to: set with {@link #OUTGOING_TRACE}, and never sent.
+     */
+    private static final ThreadLocal<String> OUTGOING_RUN = new ThreadLocal<>();
+
+    /**
      * {@code call}, subscribed with {@code trace} as the trace the remote
      * calls it sends belong to.
      */
-    private static <T> Single<T> withOutgoingTrace(Single<T> call, Map<String, Object> trace) {
+    private static <T> Single<T> withOutgoingTrace(
+        Single<T> call, Map<String, Object> trace, String invocationId) {
         if (trace == null) {
             return call;
         }
@@ -126,23 +133,34 @@ public final class WeilA2A {
             @Override
             protected void subscribeActual(io.reactivex.rxjava3.core.SingleObserver<? super T> observer) {
                 Map<String, Object> previous = OUTGOING_TRACE.get();
+                String previousRun = OUTGOING_RUN.get();
                 OUTGOING_TRACE.set(trace);
+                OUTGOING_RUN.set(invocationId);
                 try {
                     call.subscribe(observer);
                 } finally {
-                    if (previous == null) {
-                        OUTGOING_TRACE.remove();
-                    } else {
-                        OUTGOING_TRACE.set(previous);
-                    }
+                    restore(previous, previousRun);
                 }
             }
         };
     }
 
+    private static void restore(Map<String, Object> previous, String previousRun) {
+        if (previous == null) {
+            OUTGOING_TRACE.remove();
+        } else {
+            OUTGOING_TRACE.set(previous);
+        }
+        if (previousRun == null) {
+            OUTGOING_RUN.remove();
+        } else {
+            OUTGOING_RUN.set(previousRun);
+        }
+    }
+
     /** As {@link #withOutgoingTrace(Single, Map)}, for a remote agent's events. */
     static <T> io.reactivex.rxjava3.core.Flowable<T> withOutgoingTrace(
-        io.reactivex.rxjava3.core.Flowable<T> call, Map<String, Object> trace) {
+        io.reactivex.rxjava3.core.Flowable<T> call, Map<String, Object> trace, String invocationId) {
         if (trace == null) {
             return call;
         }
@@ -150,15 +168,13 @@ public final class WeilA2A {
             @Override
             protected void subscribeActual(org.reactivestreams.Subscriber<? super T> subscriber) {
                 Map<String, Object> previous = OUTGOING_TRACE.get();
+                String previousRun = OUTGOING_RUN.get();
                 OUTGOING_TRACE.set(trace);
+                OUTGOING_RUN.set(invocationId);
                 try {
                     call.subscribe(subscriber);
                 } finally {
-                    if (previous == null) {
-                        OUTGOING_TRACE.remove();
-                    } else {
-                        OUTGOING_TRACE.set(previous);
-                    }
+                    restore(previous, previousRun);
                 }
             }
         };
@@ -274,14 +290,7 @@ public final class WeilA2A {
     public static AgentCard fetchCard(String url) {
         String base = cardBase(url);
         try {
-            // The resolver resolves the card path against the base, which
-            // drops a path the base has, so the base is split: an agent
-            // served under /catalog has its card at /catalog/.well-known/...
-            java.net.URI uri = java.net.URI.create(base);
-            String origin = uri.getScheme() + "://" + uri.getRawAuthority();
-            String cardPath = WeilAgentServer.normalizePath(uri.getRawPath())
-                + WeilAgentServer.AGENT_CARD_PATH;
-            return new A2ACardResolver(new JdkA2AHttpClient(), origin, cardPath).getAgentCard();
+            return new A2ACardResolver(new JdkA2AHttpClient(), base).getAgentCard();
         } catch (Exception e) {
             throw new IllegalStateException(
                 "could not read the A2A agent card at " + base + ": " + e.getMessage(), e);
@@ -310,8 +319,7 @@ public final class WeilA2A {
         try {
             return fetchCard(url);
         } catch (IllegalStateException e) {
-            // The served root ends in a slash; without it a path is not routed.
-            String base = cardBase(url).replaceAll("/+$", "") + "/";
+            String base = cardBase(url);
             System.err.println("[weil-a2a] " + e.getMessage()
                 + "; calling " + base + " anyway, which fails until it is up");
             return new AgentCard.Builder()
@@ -376,11 +384,12 @@ public final class WeilA2A {
                     trace(name() + ": tool call started");
                     // The caller's trace and this call's node, so the remote
                     // agent adds its run to this trace.
+                    String invocationId = toolContext == null ? null
+                        : toolContext.invocationContext().invocationId();
                     Map<String, Object> callerTrace = toolContext == null ? null
                         : com.weilliptic.weilwallet.TraceAction.remoteContext(
-                            toolContext.invocationContext().invocationId(),
-                            toolContext.functionCallId().orElse(null));
-                    return withOutgoingTrace(delegate.runAsync(args, toolContext), callerTrace);
+                            invocationId, toolContext.functionCallId().orElse(null));
+                    return withOutgoingTrace(delegate.runAsync(args, toolContext), callerTrace, invocationId);
                 })
                 // ADK's remote agent waits for its HTTP reply on the thread
                 // that starts it, and by default ADK starts the tools of one
@@ -494,7 +503,31 @@ public final class WeilA2A {
                 throw new IOException("HTTP " + response.status()
                     + (body == null || body.isBlank() ? "" : ": " + body.trim()));
             }
+            addTraceSteps(response.body());
             return response;
+        }
+
+        /**
+         * The trace steps a remote agent sent back with its reply, added to
+         * the calling run's in-memory trace.
+         */
+        private void addTraceSteps(String body) {
+            String run = OUTGOING_RUN.get();
+            if (run == null || body == null || body.isBlank()) {
+                return;
+            }
+            try {
+                JsonNode attached = Utils.OBJECT_MAPPER.readTree(body)
+                    .path("result").path("metadata").path(WeilAgentServer.TRACE_STEPS_METADATA_KEY);
+                if (!attached.path("steps").isArray()) {
+                    return;
+                }
+                List<?> steps = Utils.OBJECT_MAPPER.convertValue(attached.get("steps"), List.class);
+                int added = com.weilliptic.weilwallet.TraceAction.addRemoteSteps(run, steps);
+                trace(added + " trace step(s) from " + url + " added to the trace");
+            } catch (Exception e) {
+                trace("trace steps from " + url + " ignored: " + explain(e));
+            }
         }
 
         private A2AHttpResponse send() throws IOException, InterruptedException {

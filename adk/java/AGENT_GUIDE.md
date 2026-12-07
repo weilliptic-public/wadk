@@ -15,7 +15,7 @@ connects it to other agents, with the example that does each. Paths are under
 | Lock who may call my agent | the service in `toSecureA2a`, or `WEIL_SERVICE` | 3.1 |
 | Call another agent | `Weil.remoteTool(...)` | 4 |
 
-Settings come from the environment: `WEIL_AGENT_KEY` (or `WEIL_WALLET_FILE`)
+Settings come from the environment: `WEIL_AGENT_KEY` and `WEIL_AGENT_SECRET_KEY` (or `WEIL_WALLET_FILE`)
 and `SENTINEL_HOST` for the wallet, the model settings, and optionally
 `WEIL_SERVICE`. The wallet loads in the background, so an agent starts without
 waiting for Sentinel.

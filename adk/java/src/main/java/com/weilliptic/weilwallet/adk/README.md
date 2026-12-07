@@ -31,7 +31,7 @@ does on chain is attributable to it, and nobody else can do it in its name.
 
 An ADK agent becomes a Weil agent with one call, plus an annotation on each
 tool that needs a permission. Everything is read from the env file:
-`WEIL_AGENT_KEY` (or `WEIL_WALLET_FILE`) and `SENTINEL_HOST` for the wallet,
+`WEIL_AGENT_KEY` and `WEIL_AGENT_SECRET_KEY` (or `WEIL_WALLET_FILE`) and `SENTINEL_HOST` for the wallet,
 and, for a served agent, `WEIL_SERVICE` for the subgroup a caller must hold
 Execution or Management in.
 
@@ -77,10 +77,25 @@ ends or the process is stopped (one killed outright loses them). The exit
 prints how they went, e.g. `[weil] records: 46 sent, 0 failed`. The wallet
 starts loading in the background as soon as the plugin is made.
 
+`@WeilSecured` is also checked where no Weil plugin runs: a runner without
+plugins, `AgentTool.create(agent)`, a custom agent calling `tool.runAsync`, a
+tool wrapping a secured one. `SecuredToolGuard` adds the check to the start of
+ADK's `FunctionTool.runAsync` (and `callLive`) when the first `WeilIdentity` is
+made, so agent code does not change. It checks the agent's own wallet, as the
+plugin does (the identity its `WeilAgentServer` was built with, else the env's,
+else the only one made), and skips a call the plugin already passed. Where the
+JVM cannot attach to itself, run with `-javaagent:weil-wallet.jar`; an ADK whose
+`FunctionTool` changed stops the install with an error rather than leaving tools
+unchecked. `WEIL_SECURED_GUARD=off` leaves the check to the plugin alone. It
+only allows or refuses: audit and trace still need the plugin. On JDK 21 the JVM
+prints a one-time warning that an agent was loaded dynamically;
+`-XX:+EnableDynamicAgentLoading` or `-javaagent` hides it.
+
 The same, built by hand, for several wallets or a plugin of another shape:
 
 ```java
-WeilIdentity identity = WeilIdentity.fromApiKey(System.getenv("WEIL_AGENT_KEY"));
+WeilIdentity identity = WeilIdentity.fromApiKey(
+    System.getenv("WEIL_AGENT_KEY"), System.getenv("WEIL_AGENT_SECRET_KEY"));
 
 WeilPlugin plugin = WeilPlugin.builder(identity)
     .withActions(AuditAction.defaults())
@@ -161,7 +176,7 @@ an applet call signed by the agent's wallet:
 | Action | Step | What it does |
 |---|---|---|
 | `AuditAction` | user message, agents, model replies, tools, run end | a record on the auditor applet, fire-and-forget |
-| `TraceAction` | run start, model responses, before and after each tool, run end | one trace per run on `weilchain::weil`: the prompt, then each tool as a node with its arguments, result and parent, so tools called together branch; read back with `get_trace` when the run ends and published to `publisher::<org>`, topic `audits`. In `com.weilliptic.weilwallet`, beside `WeilClient` |
+| `TraceAction` | run start, model responses, before and after each tool, run end | one trace per run on `weilchain::weil`: the prompt, then each tool as a node with its arguments, result and parent, so tools called together branch; kept in memory as it is sent and published from there to `publisher::<org>`, topic `audits`, when the run ends. In `com.weilliptic.weilwallet`, beside `WeilClient` |
 | `PermissionGate` | before each secured tool | checks the local agent's own wallet; refused, the tool does not run and the model gets the reason |
 
 Non-blocking actions can never stop a step. By default a hand-built plugin
@@ -328,8 +343,8 @@ off.
 
 **Run traces.** Every run's trace, kept on `weilchain::weil` as the Python
 SDK's tracer keeps it, is published to the organisation's publisher on topic
-`audits` when the run ends, as `get_trace` returns it from the applet through
-Sentinel: the prompt, then each
+`audits` when the run ends, from the copy the run kept in memory as it sent
+each node, with no `get_trace` to read it back: the prompt, then each
 tool call as a node under the one it follows, so tools called together branch.
 Each node is a `TraceEvent`, `{id, parent_id, event_type, content}`, with
 `content` `{"args", "result", "tool"}` for a tool call. The applet also indexes it, so
@@ -428,6 +443,7 @@ adk/
 ├── PermissionGate.java Execution/Management-purpose gate for tools
 ├── Weil.java           one-call setup: wallet, plugin, gates, serve/chat, from the env
 ├── WeilSecured.java    @WeilSecured: a tool method's service and level
+├── SecuredToolGuard.java  checks @WeilSecured inside ADK's FunctionTool, plugin or not
 ├── StreamAudit.java    tool-call arguments to a WeilStream topic (Python's stream_audit), opt-in
 ├── WeilA2A.java        A2A client: signed RemoteA2AAgent and tools
 ├── WeilAgentServer.java      serves an agent over A2A, signed callers only

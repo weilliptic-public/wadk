@@ -32,11 +32,15 @@ public final class WeilIdentity implements AutoCloseable {
         this.client = Objects.requireNonNull(client, "client");
         this.loader = null;
         this.sentinelHost = sentinelHost;
+        SecuredToolGuard.identityMade(this);
+        SecuredToolGuard.install();
     }
 
     private WeilIdentity(Loader loader, String sentinelHost) {
         this.loader = Objects.requireNonNull(loader, "loader");
         this.sentinelHost = sentinelHost;
+        SecuredToolGuard.identityMade(this);
+        SecuredToolGuard.install();
     }
 
     /**
@@ -63,16 +67,19 @@ public final class WeilIdentity implements AutoCloseable {
     /**
      * Resolve an Agent Registry API key to the agent's identity.
      *
-     * <p>The wallet is masked: no private key is held locally and Sentinel
-     * signs on the agent's behalf.</p>
+     * <p>{@code secretKey} is the agent auth private key, in hex, returned with
+     * the API key: it signs Sentinel's challenge for the wallet and stays in
+     * this process. The wallet is masked: no wallet private key is held
+     * locally and Sentinel signs on the agent's behalf.</p>
      */
-    public static WeilIdentity fromApiKey(String apiKey) throws IOException, InterruptedException {
-        return new WeilIdentity(WeilClient.fromApiKey(apiKey), null);
+    public static WeilIdentity fromApiKey(String apiKey, String secretKey)
+        throws IOException, InterruptedException {
+        return new WeilIdentity(WeilClient.fromIdentity(apiKey, secretKey), null);
     }
 
-    public static WeilIdentity fromApiKey(String apiKey, String sentinelHost)
+    public static WeilIdentity fromApiKey(String apiKey, String secretKey, String sentinelHost)
         throws IOException, InterruptedException {
-        return new WeilIdentity(WeilClient.fromApiKey(apiKey, null, sentinelHost), sentinelHost);
+        return new WeilIdentity(WeilClient.fromIdentity(apiKey, secretKey, sentinelHost), sentinelHost);
     }
 
     /**

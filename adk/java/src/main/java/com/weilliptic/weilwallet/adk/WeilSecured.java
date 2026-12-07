@@ -20,7 +20,8 @@ import java.lang.annotation.Target;
  *
  * <p>Read from the method behind a {@link com.google.adk.tools.FunctionTool}
  * by the plugin {@link Weil} builds (or {@link PermissionGate#annotated}),
- * just before the tool runs. The wallet checked is the local agent's own;
+ * just before the tool runs, and by {@link SecuredToolGuard} inside the tool
+ * itself where no Weil plugin runs. The wallet checked is the local agent's own;
  * on a served agent the A2A caller is checked once, at the server's service
  * gate, not here. Tools with no method to annotate, such
  * as an MCP server's, take an explicit {@link PermissionGate} instead.</p>

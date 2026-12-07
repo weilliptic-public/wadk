@@ -40,6 +40,7 @@ import java.util.List;
  *
  * <pre>
  *   export WEIL_AGENT_KEY=weil_...          # or WEIL_WALLET_FILE
+ *   export WEIL_AGENT_SECRET_KEY=...       # the agent auth secret key returned with it
  *   export ANTHROPIC_API_KEY=sk-ant-...
  *   mvn exec:java -Dexec.mainClass=com.weilliptic.weilwallet.examples.contextcaching.ContextCachingAgent
  * </pre>

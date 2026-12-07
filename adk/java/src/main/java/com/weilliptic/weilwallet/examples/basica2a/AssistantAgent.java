@@ -14,8 +14,8 @@ import java.time.LocalDate;
 import java.util.Map;
 
 /**
- * The calling agent of the basic A2A set, in ADK's dev UI on {@code PORT}
- * (default 8080). It has one tool of its own and reaches two agents
+ * The calling agent of the basic A2A set, in ADK's dev UI at
+ * http://localhost:8080. It has one tool of its own and reaches two agents
  * over A2A, {@link WeatherAgent} and {@link CurrencyAgent}, as the travel
  * planner reaches its flights and hotels agents, in one of two ways:
  *

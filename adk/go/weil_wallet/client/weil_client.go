@@ -2,6 +2,9 @@ package client
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/decred/dcrd/dcrec/secp256k1/v4"
+	"github.com/decred/dcrd/dcrec/secp256k1/v4/ecdsa"
 	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/api"
 	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/nonce"
 	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/transaction"
@@ -20,7 +25,6 @@ import (
 type WeilClient struct {
 	httpClient   *http.Client
 	sentinelHost string
-	creds        *S3Credentials
 	signer       Signer
 
 	wallet       *wallet.Wallet
@@ -67,20 +71,13 @@ func FromWalletFile(path string, opts ...Option) (*WeilClient, error) {
 // /get_agent_wallet. That wallet is masked, so transactions are signed
 // remotely through Sentinel's /sign_payload unless a custom Signer is
 // configured.
-func FromIdentity(ctx context.Context, identity string, opts ...Option) (*WeilClient, error) {
+func FromIdentity(ctx context.Context, identity string, secretKey string, opts ...Option) (*WeilClient, error) {
 	cfg := newConfig(opts)
-	w, err := GetAgentWallet(ctx, identity, opts...)
+	w, err := GetAgentWallet(ctx, identity, secretKey, opts...)
 	if err != nil {
 		return nil, err
 	}
 	return newWeilClient(w, cfg), nil
-}
-
-// FromAPIKey is the former name of FromIdentity.
-//
-// Deprecated: use FromIdentity.
-func FromAPIKey(ctx context.Context, apiKey string, opts ...Option) (*WeilClient, error) {
-	return FromIdentity(ctx, apiKey, opts...)
 }
 
 // NewWeilClient creates a WeilClient that signs with the given wallet.
@@ -92,7 +89,6 @@ func newWeilClient(w *wallet.Wallet, cfg *config) *WeilClient {
 	return &WeilClient{
 		httpClient:   cfg.httpClient,
 		sentinelHost: cfg.sentinelHost,
-		creds:        cfg.creds,
 		signer:       cfg.signer,
 		wallet:       w,
 		nonceTracker: nonce.DefaultNonceTracker(),
@@ -132,16 +128,16 @@ func newSemaphore(n int) chan struct{} {
 // land on a pod that has not caught up with the identity's registration.
 const agentWalletSettle = 15 * time.Second
 
-// lookupAgentWallet calls get_agent_wallet, retrying with backoff — for at
+// lookupAgentWallet runs fetchAgentWallet, retrying with backoff — for at
 // most agentWalletSettle — a network failure, HTTP 429 or 5xx, and the
 // "no persisted wallet found" a lagging pod answers. It is a read, so a
 // retry is always safe; an identity that is truly unknown fails once the
 // budget is spent.
-func lookupAgentWallet(ctx context.Context, cfg *config, body map[string]any) ([]byte, error) {
+func lookupAgentWallet(ctx context.Context, cfg *config, identity, secretKey string) ([]byte, error) {
 	deadline := time.Now().Add(agentWalletSettle)
 	backoff := 250 * time.Millisecond
 	for {
-		raw, err := api.PostJSONRaw(ctx, cfg.httpClient, cfg.sentinelHost, "get_agent_wallet", body)
+		raw, err := fetchAgentWallet(ctx, cfg, identity, secretKey)
 		if err == nil || ctx.Err() != nil || !lookupRetryable(err) || time.Now().Add(backoff).After(deadline) {
 			return raw, err
 		}
@@ -154,6 +150,33 @@ func lookupAgentWallet(ctx context.Context, cfg *config, body map[string]any) ([
 	}
 }
 
+// fetchAgentWallet makes one attempt: it asks Sentinel for a challenge, signs
+// it with secretKey and exchanges the signature for the wallet. Each attempt
+// needs a fresh challenge, so a retry must start over from here.
+func fetchAgentWallet(ctx context.Context, cfg *config, identity, secretKey string) ([]byte, error) {
+	var resp struct {
+		Challenge string `json:"challenge"`
+	}
+	req := map[string]string{"identity": identity}
+	if err := api.PostJSON(ctx, cfg.httpClient, cfg.sentinelHost, "get_agent_wallet_challenge", req, &resp); err != nil {
+		return nil, err
+	}
+	if resp.Challenge == "" {
+		return nil, errors.New("agent wallet challenge response missing challenge")
+	}
+	signature, err := signChallenge(secretKey, identity, resp.Challenge)
+	if err != nil {
+		return nil, err
+	}
+	body := map[string]any{
+		"identity":  identity,
+		"challenge": resp.Challenge,
+		"signature": signature,
+		"unmasked":  false,
+	}
+	return api.PostJSONRaw(ctx, cfg.httpClient, cfg.sentinelHost, "get_agent_wallet", body)
+}
+
 func lookupRetryable(err error) bool {
 	var httpErr *api.HTTPError
 	if errors.As(err, &httpErr) && strings.Contains(httpErr.Body, "no persisted wallet found") {
@@ -164,17 +187,10 @@ func lookupRetryable(err error) bool {
 
 // GetAgentWallet resolves an Agent Registry identity to its masked wallet via
 // Sentinel's /get_agent_wallet.
-func GetAgentWallet(ctx context.Context, identity string, opts ...Option) (*wallet.Wallet, error) {
+func GetAgentWallet(ctx context.Context, identity string, secretKey string, opts ...Option) (*wallet.Wallet, error) {
 	cfg := newConfig(opts)
-	body := map[string]any{
-		"identity": identity,
-		"unmasked": false,
-	}
-	if cfg.creds != nil {
-		body["credentials"] = cfg.creds
-	}
 
-	raw, err := lookupAgentWallet(ctx, cfg, body)
+	raw, err := lookupAgentWallet(ctx, cfg, identity, secretKey)
 	var httpErr *api.HTTPError
 	if errors.As(err, &httpErr) {
 		// Only the message: the body may carry wallet material.
@@ -197,6 +213,38 @@ func GetAgentWallet(ctx context.Context, identity string, opts ...Option) (*wall
 		return nil, fmt.Errorf("agent wallet lookup: %w", err)
 	}
 	return w, nil
+}
+
+// challengeDomain separates agent-wallet challenge signatures from any other
+// use of the same key.
+const challengeDomain = "WEIL-GETID-V1"
+
+// signChallenge signs a Sentinel challenge for identity with the agent's
+// hex-encoded secp256k1 secret key, returning the hex R||S signature.
+func signChallenge(secretKey, identity, challenge string) (string, error) {
+	keyBytes, err := hex.DecodeString(strings.TrimSpace(secretKey))
+	var scalar secp256k1.ModNScalar
+	// SetByteSlice reports an overflow of the curve order.
+	if err != nil || len(keyBytes) != 32 || scalar.SetByteSlice(keyBytes) || scalar.IsZero() {
+		return "", errors.New("invalid agent authentication secret key")
+	}
+
+	// The signed payload is each field prefixed with its length as a
+	// big-endian uint32.
+	var msg []byte
+	for _, field := range [...]string{challengeDomain, identity, challenge} {
+		msg = binary.BigEndian.AppendUint32(msg, uint32(len(field)))
+		msg = append(msg, field...)
+	}
+	digest := sha256.Sum256(msg)
+	sig := ecdsa.Sign(secp256k1.NewPrivateKey(&scalar), digest[:])
+
+	// Sentinel expects 64 bytes: 32 bytes for R followed by 32 bytes for S.
+	var compact [64]byte
+	r, s := sig.R(), sig.S()
+	r.PutBytesUnchecked(compact[:32])
+	s.PutBytesUnchecked(compact[32:])
+	return hex.EncodeToString(compact[:]), nil
 }
 
 // parseAgentWalletResponse extracts the wallet file from a /get_agent_wallet
@@ -350,7 +398,6 @@ func (w *WeilClient) signerFor(account *wallet.Account) (Signer, error) {
 		HTTPClient:   w.httpClient,
 		SentinelHost: w.sentinelHost,
 		Wallet:       source,
-		Credentials:  w.creds,
 	}, nil
 }
 

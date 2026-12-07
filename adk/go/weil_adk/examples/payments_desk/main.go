@@ -16,7 +16,7 @@
 // that call applets directly, and a NonBlocking audit trail for every agent.
 //
 // Each agent acts under its own identity (devnet.Agent), set per agent by
-// WEIL_IDENTITY_<KEY> (an Agent Registry identity) or WEIL_WALLET_<KEY> (a
+// WEIL_IDENTITY_<KEY> (an Agent Registry identity, with its WEIL_SECRET_KEY_<KEY>) or WEIL_WALLET_<KEY> (a
 // wallet.wc file), else ~/.weilliptic/agents/<name>.wc, created on first use:
 //
 //	agent                    identity    <KEY>

@@ -13,15 +13,15 @@
 // (devnet.Agent):
 //
 //	WEIL_IDENTITY_SHOP_ASSISTANT  its Agent Registry identity (weil_...), or
+//	WEIL_SECRET_KEY_SHOP_ASSISTANT  the matching agent authentication secret key
 //	WEIL_WALLET_SHOP_ASSISTANT    a wallet.wc file
 //	                              (neither: ~/.weilliptic/agents/shop-assistant.wc,
 //	                              created on first use)
 //
 // orders-mcp serves lookup_order to shop-assistant with Execution (or
 // Management) in engg.weil, and refund_order only with Management there.
-// Sentinel is WEIL_SENTINEL_HOST (default https://sentinel.weilliptic.ai;
-// set WEIL_SENTINEL_HOST=https://sentinel-local.weilliptic.ai for the local
-// platform); its TLS certificate is verified except for a local platform.
+// Sentinel is WEIL_SENTINEL_HOST (default https://sentinel.weilliptic.ai);
+// its TLS certificate is verified except for a local platform.
 package main
 
 import (
@@ -60,7 +60,7 @@ func main() {
 	ctx := context.Background()
 
 	// ── 1. Identity: load the agent's wallet ──────────────────────────────
-	// WEIL_IDENTITY_SHOP_ASSISTANT, WEIL_WALLET_SHOP_ASSISTANT, else
+	// WEIL_IDENTITY_SHOP_ASSISTANT (with WEIL_SECRET_KEY_SHOP_ASSISTANT), WEIL_WALLET_SHOP_ASSISTANT, else
 	// ~/.weilliptic/agents/shop-assistant.wc.
 	shopID, err := devnet.Agent(ctx, "shop-assistant")
 	if err != nil {

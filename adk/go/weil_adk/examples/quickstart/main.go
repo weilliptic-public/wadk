@@ -18,6 +18,7 @@
 // The one agent, "assistant", acts under identity quickstart-agent:
 //
 //	WEIL_IDENTITY_QUICKSTART_AGENT  its Agent Registry identity (weil_...), or
+//	WEIL_SECRET_KEY_QUICKSTART_AGENT  the matching agent authentication secret key
 //	WEIL_WALLET_QUICKSTART_AGENT    a wallet.wc file, e.g.
 //	                                WEIL_WALLET_QUICKSTART_AGENT=~/.weilliptic/wallet.wc
 //	                                (neither: ~/.weilliptic/agents/quickstart-agent.wc,
@@ -59,7 +60,7 @@ func main() {
 	ctx := context.Background()
 
 	// ── 1. Load the agent's identity ────────────────────────────────────
-	// WEIL_IDENTITY_QUICKSTART_AGENT or WEIL_WALLET_QUICKSTART_AGENT; only a
+	// WEIL_IDENTITY_QUICKSTART_AGENT (with WEIL_SECRET_KEY_QUICKSTART_AGENT) or WEIL_WALLET_QUICKSTART_AGENT; only a
 	// local platform's self-signed certificate is accepted unverified.
 	id, err := devnet.Agent(ctx, "quickstart-agent")
 	if err != nil {

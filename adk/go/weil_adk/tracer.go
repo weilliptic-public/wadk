@@ -40,9 +40,8 @@ type TraceConfig struct {
 	Topic string
 	// When, if set, filters the tool calls recorded.
 	When func(ev *Event) bool
-	// SettleTimeout bounds how long the end of a run re-reads get_trace
-	// until it holds every recorded event: a read can briefly trail the
-	// writes before it. Default 15s.
+	// Deprecated: unused. The end of a run publishes the trace it kept in
+	// memory, and no longer reads it back with get_trace.
 	SettleTimeout time.Duration
 }
 
@@ -54,10 +53,9 @@ type TraceConfig struct {
 //   - after each tool call, build_trace(trace_id, event), where event is a
 //     TraceNode of type "tool_call" whose content is the JSON {"args",
 //     "result", "tool"}, with the result the model receives;
-//   - when the run ends, get_trace(trace_id), then index_trace(trace_id), and
-//     the trace that get_trace returns is published to Topic. get_trace is
-//     re-read (up to SettleTimeout) until it holds every recorded event, as
-//     a read can trail the writes before it.
+//   - when the run ends, index_trace(trace_id), then the trace the run kept
+//     in memory as it sent its nodes, {"trace_id", "root", "trace": [nodes]},
+//     is published to Topic, with no get_trace to read it back.
 //
 // The nodes form a graph, as in the Python SDK: each tool call's parent is
 // the node recorded last on its ADK branch, so calls made one after another
@@ -73,7 +71,9 @@ type TraceConfig struct {
 // request, and a traced run serving it (SecureA2A, AgentHTTPHandler) adds a
 // "subtrace" node {"root": request} under the caller's node and records its
 // tool calls beneath it, in the caller's trace, which only the caller
-// creates, indexes and publishes.
+// creates, indexes and publishes. The served run hands its nodes back with
+// its reply (TraceStepsMetadataKey), and the caller adds them to the copy it
+// publishes, so that copy holds every agent's nodes, however deep.
 //
 // Every call is signed by the identity resolved for the run's root agent (or
 // the fallback identity) when the run starts. add_trace and build_trace are
@@ -92,9 +92,6 @@ func WithTracing(cfg TraceConfig) PluginOption {
 	if cfg.Applet.IsZero() {
 		cfg.Applet = Tracer
 	}
-	if cfg.SettleTimeout <= 0 {
-		cfg.SettleTimeout = 15 * time.Second
-	}
 	return func(o *pluginOptions) { o.tracing = &cfg }
 }
 
@@ -107,8 +104,10 @@ type traceRun struct {
 	publisher Applet
 	// broken is set once add_trace fails; later calls are skipped.
 	broken atomic.Bool
-	// built counts the events build_trace stored.
-	built atomic.Int64
+	// steps is every node of the trace, in the order made: this run's own,
+	// and those remote agents sent back with their replies. It is what the
+	// run publishes, or, for a served run, hands back to its caller.
+	steps traceSteps
 
 	mu sync.Mutex
 	// tips is the last node recorded on each ADK branch, keyed by the
@@ -130,6 +129,9 @@ type traceRef struct {
 	// attached is set for a run serving a remote call that carried the
 	// caller's trace context (see beginAttached): sub is set too.
 	attached bool
+	// sink, for an attached run, collects its nodes for the reply to the
+	// caller (nil when the server does not send them back).
+	sink *traceSteps
 }
 
 // traceSlot is a tool call's node: its ID and its parent's ("" for none).
@@ -323,13 +325,20 @@ func (t *tracer) begin(ev *Event) {
 }
 
 // beginSub records a sub-agent run (NewAgentTool) into the calling run's
-// trace: a "subtrace" node {"root": request} under the tool call's node, the
-// parent of the sub-run's tool calls. A sub-run whose request is the calling
-// run's own root adds no node; its calls go under the tool call's node.
+// trace: a "subtrace" node {"agent", "root": request, "wallet"} under the
+// tool call's node, the parent of the sub-run's tool calls. A sub-run whose
+// request is the calling run's own root adds no node, nor does one whose
+// agent is a remote agent: it only forwards the request, and the remote
+// agent's run adds the subtrace, on its own server. Either way the sub-run's
+// calls go under the tool call's node.
 func (t *tracer) beginSub(ev *Event, at *agentToolRun, parent *traceRef) {
 	run := parent.run
 	root := traceRoot(ev.UserContent)
 	ref := &traceRef{t: t, run: run, prefix: uuid.NewString() + ":", sub: true}
+	var remote bool
+	if ev.InvocationContext != nil {
+		remote = isRemoteAgent(ev.InvocationContext.Agent())
+	}
 
 	run.mu.Lock()
 	slot, ok := run.slots[at.functionCallID]
@@ -341,8 +350,8 @@ func (t *tracer) beginSub(ev *Event, at *agentToolRun, parent *traceRef) {
 	}
 	tip := slot.id
 	var node *TraceNode
-	if root != run.root {
-		n, err := newTraceNode(uuid.NewString(), slot.id, "subtrace", map[string]any{"root": root})
+	if root != run.root && !remote {
+		n, err := newTraceNode(uuid.NewString(), slot.id, "subtrace", t.subtraceContent(ev, root, nil))
 		if err != nil {
 			run.mu.Unlock()
 			t.report(ev, fmt.Errorf("encode subtrace: %w", err))
@@ -363,8 +372,8 @@ func (t *tracer) beginSub(ev *Event, at *agentToolRun, parent *traceRef) {
 // beginAttached records a run serving a remote call (SecureA2A,
 // AgentHTTPHandler) whose caller signed its trace context into the caller's
 // trace, as the Python SDK's attach_trace_context does: a "subtrace" node
-// {"root": request} under the caller's node, the parent of the run's tool
-// calls. The run borrows the trace: it never creates, indexes or publishes
+// {"agent", "root": request, "wallet"} under the caller's node, the parent of
+// the run's tool calls. The run borrows the trace: it never creates, indexes or publishes
 // it; the caller's run does.
 func (t *tracer) beginAttached(ev *Event, tc *client.TraceContext) {
 	id, err := t.p.resolveIdentity(nil, ev)
@@ -378,7 +387,7 @@ func (t *tracer) beginAttached(ev *Event, tc *client.TraceContext) {
 	tip := tc.ParentID
 	var node *TraceNode
 	if root := traceRoot(ev.UserContent); root != "" {
-		n, err := newTraceNode(uuid.NewString(), tc.ParentID, "subtrace", map[string]any{"root": root})
+		n, err := newTraceNode(uuid.NewString(), tc.ParentID, "subtrace", t.subtraceContent(ev, root, id))
 		if err != nil {
 			t.report(ev, fmt.Errorf("encode subtrace: %w", err))
 			return
@@ -386,11 +395,32 @@ func (t *tracer) beginAttached(ev *Event, tc *client.TraceContext) {
 		node, tip = &n, n.ID
 	}
 	run.tips[""] = tip
+	ref.sink = traceStepsFrom(ev.Context())
 	t.runs.Store(ev.InvocationID, ref)
 	runTraces.Store(ev.InvocationID, ref)
 	if node != nil {
 		t.build(ev, run, *node)
 	}
+}
+
+// subtraceContent is a subtrace node's content: the request the run started
+// from, and who runs it — the agent's name and the wallet it acts as (id, or
+// the identity resolved for ev) — as the Java and Python SDKs record it: the
+// tracer applet does not record who wrote a node.
+func (t *tracer) subtraceContent(ev *Event, root string, id *Identity) map[string]any {
+	content := map[string]any{"root": root}
+	if ev.AgentName != "" {
+		content["agent"] = ev.AgentName
+	}
+	if id == nil {
+		id, _ = t.p.resolveIdentity(nil, ev)
+	}
+	if id != nil {
+		if wallet := id.Address(); wallet != "" {
+			content["wallet"] = wallet
+		}
+	}
+	return content
 }
 
 // plan reserves a node for each tool call in a model response, under the
@@ -460,9 +490,10 @@ func (t *tracer) record(ev *Event, result map[string]any) {
 	t.build(ev, run, event)
 }
 
-// build appends event to the run's trace with build_trace, submitted without
-// waiting for it to run.
+// build appends event to the run's trace: to the copy kept in memory, and
+// with build_trace, submitted without waiting for it to run.
 func (t *tracer) build(ev *Event, run *traceRun, event TraceNode) {
+	run.steps.add(event)
 	args := pyArgs(struct {
 		TraceID string    `json:"trace_id"`
 		Event   TraceNode `json:"event"`
@@ -471,25 +502,26 @@ func (t *tracer) build(ev *Event, run *traceRun, event TraceNode) {
 		if run.broken.Load() {
 			return nil
 		}
-		if _, err := t.invoke(ctx, run, Call{Applet: run.tracer, Method: "build_trace", Args: args, FireAndForget: true}); err != nil {
-			return err
-		}
-		run.built.Add(1)
-		return nil
+		_, err := t.invoke(ctx, run, Call{Applet: run.tracer, Method: "build_trace", Args: args, FireAndForget: true})
+		return err
 	})
 }
 
-// finish fetches the run's trace, indexes it and publishes it, and returns a
-// channel closed once that is done (or has failed). A sub-run's subtrace is
-// part of the calling run's trace, which that run finishes. A run attached
-// to a remote caller's trace only waits for its own calls to be submitted,
-// so they land before its reply lets the caller finish the trace.
+// finish indexes the run's trace and publishes the copy kept in memory, and
+// returns a channel closed once that is done (or has failed). A sub-run's
+// subtrace is part of the calling run's trace, which that run finishes. A run
+// attached to a remote caller's trace hands its nodes to the reply (its
+// sink), and waits for its own calls to be submitted, so they land on the
+// tracer applet before its reply lets the caller finish the trace.
 func (t *tracer) finish(ev *Event) <-chan struct{} {
 	done := make(chan struct{})
 	v, ok := t.runs.LoadAndDelete(ev.InvocationID)
 	runTraces.Delete(ev.InvocationID)
 	if ok && v.(*traceRef).attached {
 		ref := v.(*traceRef)
+		if ref.sink != nil {
+			ref.sink.add(ref.run.steps.list()...)
+		}
 		go func() {
 			defer close(done)
 			ref.sync(context.WithoutCancel(ev.Context()))
@@ -506,26 +538,22 @@ func (t *tracer) finish(ev *Event) <-chan struct{} {
 	report.Identity = run.identity
 	if !t.submit(ev, run, func(ctx context.Context) error {
 		defer close(done)
-		if run.broken.Load() {
-			return nil
-		}
-		trace, err := t.settledTrace(ctx, &report, run)
-		if err != nil {
-			return err
-		}
-		// A trace is indexed only once complete. Indexing failing does not
-		// keep it from being published. It waits to run, as the publish
-		// does: a non-blocking submit can be lost after it is accepted.
-		if _, err := t.invoke(ctx, run, Call{Applet: run.tracer, Method: "index_trace",
-			Args: pyArgs(traceIDArgs{run.id})}); err != nil {
-			t.report(&report, err)
+		// Indexing failing does not keep the trace from being published. It
+		// waits to run, as the publish does: a non-blocking submit can be
+		// lost after it is accepted. A trace whose add_trace failed is not
+		// on the applet to index, but its copy is still published.
+		if !run.broken.Load() {
+			if _, err := t.invoke(ctx, run, Call{Applet: run.tracer, Method: "index_trace",
+				Args: pyArgs(traceIDArgs{run.id})}); err != nil {
+				t.report(&report, err)
+			}
 		}
 		if run.publisher.IsZero() {
 			return ErrTraceNeedsOrg
 		}
-		// The trace as get_trace returned it, re-encoded as Python's
-		// json.dumps does: its keys in the applet's order.
-		payload, err := client.PythonDumps(trace, false)
+		// The copy kept in memory, encoded as Python's json.dumps of its
+		// local_trace_payload, keys in the same order.
+		payload, err := client.PythonDumpsValue(localTrace{TraceID: run.id, Root: run.root, Trace: run.steps.list()}, false)
 		if err != nil {
 			return fmt.Errorf("encode trace: %w", err)
 		}
@@ -544,66 +572,20 @@ func (t *tracer) finish(ev *Event) <-chan struct{} {
 	return done
 }
 
-// settledTrace reads the run's trace until it holds every event build_trace
-// stored, or SettleTimeout passes; then it returns the last read and an
-// incomplete trace is reported, not dropped. An applet error is retried the
-// same way: straight after add_trace, a read may not see the trace at all
-// ("Trace not found").
-func (t *tracer) settledTrace(ctx context.Context, ev *Event, run *traceRun) (json.RawMessage, error) {
-	want := run.built.Load()
-	deadline := time.Now().Add(t.cfg.SettleTimeout)
-	backoff := 250 * time.Millisecond
-	for {
-		res, err := t.invoke(ctx, run, Call{Applet: run.tracer, Method: "get_trace",
-			Args: pyArgs(traceIDArgs{run.id})})
-		var appletErr *transaction.AppletError
-		if errors.As(err, &appletErr) && !time.Now().Add(backoff).After(deadline) {
-			time.Sleep(backoff)
-			backoff = min(backoff*2, 2*time.Second)
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		var trace json.RawMessage
-		if err := res.Decode(&trace); err != nil {
-			return nil, fmt.Errorf("get_trace: %w", err)
-		}
-		var decoded any
-		_ = json.Unmarshal(trace, &decoded)
-		got := traceLen(decoded)
-		if got < 0 || got >= want {
-			return trace, nil
-		}
-		if time.Now().Add(backoff).After(deadline) {
-			t.report(ev, fmt.Errorf("trace %s published with %d of %d events: get_trace did not catch up in %s", run.id, got, want, t.cfg.SettleTimeout))
-			return trace, nil
-		}
-		time.Sleep(backoff)
-		backoff = min(backoff*2, 2*time.Second)
-	}
-}
-
-// traceLen counts the events in a get_trace result, or returns -1 if it has
-// no "trace" list (so an unknown shape is published as is).
-func traceLen(trace any) int64 {
-	m, ok := trace.(map[string]any)
-	if !ok {
-		return -1
-	}
-	list, ok := m["trace"].([]any)
-	if !ok {
-		return -1
-	}
-	return int64(len(list))
+// localTrace is the trace a run publishes: its root and every node, as the
+// Python SDK's local_trace_payload.
+type localTrace struct {
+	TraceID string      `json:"trace_id"`
+	Root    string      `json:"root"`
+	Trace   []TraceNode `json:"trace"`
 }
 
 func (t *tracer) invoke(ctx context.Context, run *traceRun, call Call) (*Result, error) {
 	// Trace calls are resent until accepted, like audit entries, so a
 	// congested platform delays a trace rather than breaking it. Each is
 	// safe to resend: the tracer applet stores an event id once and never
-	// lets add_trace replace a stored trace; get_trace and index_trace only
-	// read; a resent publish carries the same transaction ID.
+	// lets add_trace replace a stored trace; index_trace only reads; a
+	// resent publish carries the same transaction ID.
 	call.Retry = client.DurableRetry
 	return t.p.opts.dispatcher.invoke(ctx, run.identity, call)
 }

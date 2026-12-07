@@ -17,14 +17,6 @@ const DefaultTimeout = 60 * time.Second
 // more wait their turn.
 const DefaultConcurrency = 64
 
-// S3Credentials point Sentinel at a caller-owned bucket holding agent wallets.
-type S3Credentials struct {
-	AccessKeyID     string `json:"access_key_id"`
-	SecretAccessKey string `json:"secret_access_key"`
-	BucketName      string `json:"bucket_name"`
-	Region          string `json:"region"`
-}
-
 // Option configures a WeilClient.
 type Option func(*config)
 
@@ -33,7 +25,6 @@ type config struct {
 	httpClient         *http.Client
 	timeout            time.Duration
 	insecureSkipVerify bool
-	creds              *S3Credentials
 	signer             Signer
 	concurrency        int
 }
@@ -83,13 +74,6 @@ func WithConcurrency(n int) Option {
 // development against Sentinels with self-signed certificates.
 func WithInsecureSkipVerify() Option {
 	return func(c *config) { c.insecureSkipVerify = true }
-}
-
-// WithS3Credentials supplies credentials for a caller-owned wallet bucket.
-// They are sent to Sentinel when resolving and remote-signing for API-key
-// wallets.
-func WithS3Credentials(creds *S3Credentials) Option {
-	return func(c *config) { c.creds = creds }
 }
 
 // WithSigner replaces the built-in signer selection (local when the account

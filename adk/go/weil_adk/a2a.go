@@ -268,8 +268,22 @@ func NewA2A(id *Identity, cfg remoteagent.A2AConfig, opts ...A2AOption) (agent.A
 			return nil, nil
 		})
 
+	// The run sending each message, by message ID, whose copy of the trace
+	// takes the nodes the remote agent sends back with its reply.
+	stepTargets := &sync.Map{}
+	cfg.BeforeRequestCallbacks = append(slices.Clone(cfg.BeforeRequestCallbacks),
+		func(ctx agent.Context, req *a2a.SendMessageRequest) (*session.Event, error) {
+			if req != nil && req.Message != nil {
+				if target := traceStepsTarget(ctx); target != nil {
+					stepTargets.Store(req.Message.ID, target)
+				}
+			}
+			return nil, nil
+		})
+
 	transport := &client.AuthTransport{Client: id.client}
-	interceptors := []a2aclient.CallInterceptor{emptyPartFilter{}, traceInterceptor{contexts: traceContexts}}
+	interceptors := []a2aclient.CallInterceptor{emptyPartFilter{}, traceInterceptor{contexts: traceContexts},
+		traceStepsInterceptor{targets: stepTargets}}
 	if !o.noAudit {
 		// The trace of the run sending each message, by message ID, for the
 		// records of its request and reply.
@@ -353,6 +367,68 @@ func (ti traceInterceptor) Before(ctx context.Context, req *a2aclient.Request) (
 		}
 	}
 	return ctx, nil, nil
+}
+
+// traceStepsInterceptor adds the trace nodes a remote agent sends back with
+// its reply (TraceStepsMetadataKey) to the copy of the trace kept by the run
+// that sent the message: on a streamed reply, from every event that has
+// them; nodes already added are skipped.
+type traceStepsInterceptor struct {
+	a2aclient.PassthroughInterceptor
+	targets *sync.Map // message ID → *traceSteps
+}
+
+type traceStepsTargetKey struct{}
+
+func (ti traceStepsInterceptor) Before(ctx context.Context, req *a2aclient.Request) (context.Context, any, error) {
+	if p, ok := req.Payload.(*a2a.SendMessageRequest); ok && p != nil && p.Message != nil {
+		if target, ok := ti.targets.LoadAndDelete(p.Message.ID); ok {
+			ctx = context.WithValue(ctx, traceStepsTargetKey{}, target.(*traceSteps))
+		}
+	}
+	return ctx, nil, nil
+}
+
+func (ti traceStepsInterceptor) After(ctx context.Context, resp *a2aclient.Response) error {
+	target, ok := ctx.Value(traceStepsTargetKey{}).(*traceSteps)
+	if !ok || resp.Err != nil || resp.Payload == nil {
+		return nil
+	}
+	var holders []map[string]any
+	switch v := resp.Payload.(type) {
+	case *a2a.Task:
+		holders = append(holders, v.Metadata)
+		if v.Status.Message != nil {
+			holders = append(holders, v.Status.Message.Metadata)
+		}
+	case *a2a.TaskStatusUpdateEvent:
+		holders = append(holders, v.Metadata)
+		if v.Status.Message != nil {
+			holders = append(holders, v.Status.Message.Metadata)
+		}
+	case *a2a.Message:
+		holders = append(holders, v.Metadata)
+	}
+	for _, metadata := range holders {
+		if steps, ok := metadata[TraceStepsMetadataKey]; ok {
+			addRemoteSteps(target, jsonValue(steps))
+		}
+	}
+	return nil
+}
+
+// jsonValue is v as JSON decodes it (maps, slices, strings...), so a value
+// built in-process reads the same as one received over the wire.
+func jsonValue(v any) any {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var out any
+	if json.Unmarshal(raw, &out) != nil {
+		return nil
+	}
+	return out
 }
 
 // responseAudit writes one a2a.response.received record per message sent,
@@ -874,10 +950,31 @@ func NewExecutor(cfg adka2a.ExecutorConfig, opts ...A2AOption) (*adka2a.Executor
 		if _, ok := secured.CallerFromContext(ctx); !ok {
 			return nil, errors.New("weiladk: request has no verified caller: serve the executor behind weiladk.SecureA2A")
 		}
+		// Collects the nodes the run makes in its caller's trace, if the
+		// caller signed one, for the reply.
+		ctx, _ = withTraceSteps(ctx)
 		if next != nil {
 			return next(ctx, execCtx)
 		}
 		return ctx, nil
+	}
+	// The run has ended (its trace finished) when the task resolves: its
+	// nodes go back with the final status event, which the task's metadata
+	// takes too, for the caller's copy of the trace.
+	after := cfg.AfterExecuteCallback
+	cfg.AfterExecuteCallback = func(ctx adka2a.ExecutorContext, final *a2a.TaskStatusUpdateEvent, err error) error {
+		if final != nil {
+			if steps := traceStepsReply(traceStepsFrom(ctx).listOrNil()); steps != nil {
+				if final.Metadata == nil {
+					final.Metadata = map[string]any{}
+				}
+				final.Metadata[TraceStepsMetadataKey] = steps
+			}
+		}
+		if after != nil {
+			return after(ctx, final, err)
+		}
+		return nil
 	}
 
 	// setup_secure_a2a on the served agent: agent and tool audits and run
@@ -916,12 +1013,22 @@ func AgentAuditAction(service string) Action {
 	}
 }
 
+// isRemoteAgent reports whether a is an A2A remote agent (NewA2A, or
+// remoteagent.NewA2A), whose runs happen on its own server.
+func isRemoteAgent(a agent.Agent) bool {
+	if a == nil {
+		return false
+	}
+	_, remote := remoteIdentities.Load(a)
+	return remote || agentType(a) == "RemoteA2aAgent"
+}
+
 // agentAuditFields are the adk.agent.before / adk.agent.after record of the
 // agent run ev reports, or false for a remote A2A agent, which its own
 // server audits.
 func agentAuditFields(ev *Event, service string) (string, map[string]any, bool) {
 	a := actingAgent(ev.Context())
-	if _, remote := remoteIdentities.Load(a); remote || agentType(a) == "RemoteA2aAgent" {
+	if isRemoteAgent(a) {
 		return "", nil, false
 	}
 	event := "adk.agent.before"

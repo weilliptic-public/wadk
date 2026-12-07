@@ -49,8 +49,10 @@ type invokeRequest struct {
 // secured.Require and secured.CallerFromContext find it, checked against
 // id's Sentinel. When the caller signed its trace context (RemoteAgent.Call
 // from a traced run), the method records into that trace: RecordToolCall,
-// and any traced ADK run it starts with its context, as a subtrace. Of opts
-// only WithService and WithMaxAge apply.
+// and any traced ADK run it starts with its context, as a subtrace; the
+// reply then also carries those nodes under TraceStepsMetadataKey, which
+// RemoteAgent.Call adds to the caller's copy of the trace. Of opts only
+// WithService and WithMaxAge apply.
 func AgentHTTPHandler(id *Identity, methods map[string]AgentMethod, opts ...A2AOption) http.Handler {
 	o := newA2AOptions(opts)
 	checker := secured.NewChecker(secured.UsingSentinel(id.client.Sentinel()), secured.PublishVerdictsAs(id.client))
@@ -120,7 +122,15 @@ func AgentHTTPHandler(id *Identity, methods map[string]AgentMethod, opts ...A2AO
 		case err != nil:
 			writePlain(w, http.StatusInternalServerError, "Internal Server Error")
 		default:
-			writeJSON(w, http.StatusOK, map[string]any{"result": result})
+			reply := map[string]any{"result": result}
+			// The nodes recorded in the caller's trace, for the copy the
+			// caller publishes.
+			if trace != nil {
+				if steps := traceStepsReply(trace.steps.list()); steps != nil {
+					reply[TraceStepsMetadataKey] = steps
+				}
+			}
+			writeJSON(w, http.StatusOK, reply)
 		}
 	})
 	return mux
@@ -161,7 +171,8 @@ func (i *Identity) Remote(baseURL string) *RemoteAgent {
 // its result. A non-2xx reply is an error carrying the status and body, as
 // Python's raise_for_status. Called from a traced run (a tool's context), it
 // signs the run's trace context (TraceContextOf), so the served agent's runs
-// record into that trace.
+// record into that trace, and adds the nodes they made, sent back with the
+// reply, to the run's copy of the trace.
 func (r *RemoteAgent) Call(ctx context.Context, method string, args []any, kwargs map[string]any) (any, error) {
 	if args == nil {
 		args = []any{}
@@ -198,9 +209,13 @@ func (r *RemoteAgent) Call(ctx context.Context, method string, args []any, kwarg
 	}
 	var out struct {
 		Result any `json:"result"`
+		Steps  any `json:"weil_trace_steps"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, err
 	}
+	// The nodes the served agent made in this trace join the copy the
+	// calling run publishes.
+	addRemoteSteps(traceStepsTarget(ctx), out.Steps)
 	return out.Result, nil
 }

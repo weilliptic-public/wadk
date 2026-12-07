@@ -16,8 +16,9 @@
 // Client environment (Python hard-codes these; they are never in code here):
 //
 //	WEIL_IDENTITY_SECURED_AUDIT_STARTER_CLIENT  the client agent's Agent Registry identity, or
+//	WEIL_SECRET_KEY_SECURED_AUDIT_STARTER_CLIENT its agent authentication secret key
 //	WEIL_WALLET_SECURED_AUDIT_STARTER_CLIENT    a wallet.wc file instead
-//	WEIL_SENTINEL_HOST (or SENTINEL_HOST)       Sentinel base URL for client and server (default: the dev platform)
+//	WEIL_SENTINEL_HOST (or SENTINEL_HOST)       Sentinel base URL for client and server (default: https://sentinel.weilliptic.ai)
 //	OPENAI_API_KEY                              OpenAI key; OPENAI_BASE_URL for another endpoint
 //	OPENAI_MODEL                                model (default gpt-4o-mini)
 //
@@ -232,7 +233,7 @@ func agentWallet(ctx context.Context, name string, opts ...client.Option) (*clie
 	)
 	switch {
 	case os.Getenv("WEIL_IDENTITY_"+key) != "":
-		c, err = client.FromIdentity(ctx, os.Getenv("WEIL_IDENTITY_"+key), opts...)
+		c, err = client.FromIdentity(ctx, os.Getenv("WEIL_IDENTITY_"+key), os.Getenv("WEIL_SECRET_KEY_"+key), opts...)
 	case os.Getenv("WEIL_WALLET_"+key) != "":
 		c, err = client.FromWalletFile(os.Getenv("WEIL_WALLET_"+key), opts...)
 	default:

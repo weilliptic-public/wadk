@@ -38,19 +38,12 @@ func FromWalletFile(path string, opts ...client.Option) (*Identity, error) {
 // Python's @weil_ai.agent(identity=...). Its wallet is masked, so calls are
 // signed remotely by Sentinel unless a custom signer is configured with
 // client.WithSigner.
-func FromIdentity(ctx context.Context, identity string, opts ...client.Option) (*Identity, error) {
-	c, err := client.FromIdentity(ctx, identity, opts...)
+func FromIdentity(ctx context.Context, identity string, secretKey string, opts ...client.Option) (*Identity, error) {
+	c, err := client.FromIdentity(ctx, identity, secretKey, opts...)
 	if err != nil {
 		return nil, err
 	}
 	return NewIdentity(c), nil
-}
-
-// FromAPIKey is the former name of FromIdentity.
-//
-// Deprecated: use FromIdentity.
-func FromAPIKey(ctx context.Context, apiKey string, opts ...client.Option) (*Identity, error) {
-	return FromIdentity(ctx, apiKey, opts...)
 }
 
 // Client returns the underlying weil_wallet client.

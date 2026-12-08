@@ -1,14 +1,35 @@
 use proc_macro2::Literal;
 use quote::{format_ident, quote};
-use syn::{Error, Fields, ItemStruct, LitStr};
+use syn::{Error, Expr, Fields, ItemStruct, Lit};
 
 pub fn impl_event_macro(
     attr: proc_macro::TokenStream,
     input: ItemStruct,
 ) -> proc_macro::TokenStream {
-    let publisher_address = match syn::parse::<LitStr>(attr) {
+    let publisher_address = match syn::parse::<Expr>(attr) {
         Ok(address) => address,
         Err(err) => return err.to_compile_error().into(),
+    };
+    let literal_address =
+        matches!(&publisher_address, Expr::Lit(expr) if matches!(expr.lit, Lit::Str(_)));
+
+    // A generated method cannot capture a local variable from the scope where
+    // the struct is declared. For expressions, accept the address at construction
+    // time; the local emit! macro evaluates the attribute at its call site.
+    let (address_constant, address_parameter, address_value, emit_address) = if literal_address {
+        (
+            quote! { pub const PUBLISHER_ADDRESS: &'static str = #publisher_address; },
+            quote! {},
+            quote! { Self::PUBLISHER_ADDRESS.to_string() },
+            quote! {},
+        )
+    } else {
+        (
+            quote! {},
+            quote! { __weil_publisher_address: impl ::std::convert::Into<::std::string::String>, },
+            quote! { __weil_publisher_address.into() },
+            quote! { (#publisher_address).to_string(), },
+        )
     };
 
     if !input.generics.params.is_empty() || input.generics.where_clause.is_some() {
@@ -62,9 +83,11 @@ pub fn impl_event_macro(
 
         impl #ident {
             pub const TOPIC: &'static str = #topic;
-            pub const PUBLISHER_ADDRESS: &'static str = #publisher_address;
+            #address_constant
 
-            pub fn new(#(#field_names: #field_types),*) -> ::std::result::Result<Self, ::std::string::String> {
+            pub fn new(#address_parameter #(#field_names: #field_types),*) -> ::std::result::Result<Self, ::std::string::String> {
+                let __weil_publisher_address: ::std::string::String = #address_value;
+
                 #[derive(::serde::Serialize)]
                 struct CreateTopicArgs {
                     topic: ::std::string::String,
@@ -81,14 +104,14 @@ pub fn impl_event_macro(
                     .map_err(|err| err.to_string())?;
 
                 let _ = ::weil_rs::runtime::Runtime::call_contract::<()>(
-                    Self::PUBLISHER_ADDRESS.to_string(),
+                    __weil_publisher_address.clone(),
                     "create_topic".to_string(),
                     Some(create_topic_payload),
                 );
 
                 Ok(Self {
                     #(#field_names,)*
-                    publisher_address: Self::PUBLISHER_ADDRESS.to_string(),
+                    publisher_address: __weil_publisher_address,
                 })
             }
 
@@ -133,7 +156,7 @@ pub fn impl_event_macro(
 
         macro_rules! emit {
             ($event:ident($($field:ident $(: $value:expr)?),* $(,)?)) => {{
-                match $event::new($(emit!(@value $field $($value)?)),*) {
+                match $event::new(#emit_address $(emit!(@value $field $($value)?)),*) {
                     Ok(event) => event.emit(),
                     Err(err) => Err(err),
                 }

@@ -109,15 +109,6 @@ struct WalletExternalAccountEntry {
     active_org: Option<usize>,
 }
 
-/// External S3 credentials for caller-owned buckets.
-#[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct S3Credentials {
-    access_key_id: String,
-    secret_access_key: String,
-    bucket_name: String,
-    region: String,
-}
-
 // ── SelectedAccount ───────────────────────────────────────────────────────────
 
 /// Identifies which account in the wallet is currently active.
@@ -364,10 +355,11 @@ impl Wallet {
     /// then parses and constructs the wallet.
     pub async fn from_identity(
         identity: &str,
-        credentials: Option<S3Credentials>,
+        secret_key: &str,
         sentinel_host: Option<String>,
     ) -> anyhow::Result<Self> {
-        let wallet_json = Self::get_agent_wallet(identity, credentials, false, sentinel_host).await?;
+        let wallet_json =
+            Self::get_agent_wallet(identity, secret_key, false, sentinel_host).await?;
         let wf: Value = serde_json::from_str(&wallet_json)
             .map_err(|e| anyhow::anyhow!("failed to parse wallet JSON from sentinel: {}", e))?;
 
@@ -458,25 +450,28 @@ impl Wallet {
 
     /// Fetch the wallet JSON for an agent identity from sentinel.
     ///
-    /// POSTs `{ "identity": ..., "credentials": ... }` to `/get_agent_wallet`.
-    /// The endpoint returns either a JSON string (the wallet file contents) or
-    /// an error object. Non-JSON responses are treated as error messages.
+    /// Requests a signed challenge, signs it with the agent auth private key,
+    /// then POSTs `{ identity, challenge, signature, unmasked }` to
+    /// `/get_agent_wallet`. The endpoint returns either a JSON string (the
+    /// wallet file contents) or an error object. Non-JSON responses are treated
+    /// as error messages.
     async fn get_agent_wallet(
         identity: &str,
-        credentials: Option<S3Credentials>,
+        secret_key: &str,
         unmasked: bool,
         sentinel_host: Option<String>,
     ) -> anyhow::Result<String> {
-        let mut payload = serde_json::json!({ "identity": identity });
-        if let Some(c) = credentials {
-            payload["credentials"] = serde_json::to_value(c)?;
-        }
-        payload["unmasked"] = serde_json::to_value(unmasked)?;
-
         let sentinel_host = sentinel_host.unwrap_or_else(|| SENTINEL_HOST.to_string());
-        let url = format!("{}/get_agent_wallet", sentinel_host);
-
         let client = reqwest::Client::builder().build()?;
+        let challenge = Self::get_agent_wallet_challenge(identity, &sentinel_host, &client).await?;
+        let signature = Self::sign_agent_wallet_challenge(secret_key, identity, &challenge)?;
+        let payload = serde_json::json!({
+            "identity": identity,
+            "challenge": challenge,
+            "signature": signature,
+            "unmasked": unmasked,
+        });
+        let url = format!("{}/get_agent_wallet", sentinel_host);
 
         let resp = client
             .post(&url)
@@ -493,7 +488,9 @@ impl Wallet {
 
         let result: Value = match serde_json::from_str(&body) {
             Ok(v) => v,
-            Err(_) if body.trim().is_empty() => anyhow::bail!("agent wallet not found for identity"),
+            Err(_) if body.trim().is_empty() => {
+                anyhow::bail!("agent wallet not found for identity")
+            }
             Err(_) => anyhow::bail!("agent wallet lookup failed: {}", body.trim()),
         };
 
@@ -517,6 +514,78 @@ impl Wallet {
         }
 
         Ok(wallet_json)
+    }
+
+    /// Requests a fresh challenge bound to an agent identity.
+    ///
+    /// The challenge is short-lived and must be signed before the wallet lookup
+    /// request. It prevents replay of a previously observed signature.
+    async fn get_agent_wallet_challenge(
+        identity: &str,
+        sentinel_host: &str,
+        client: &reqwest::Client,
+    ) -> anyhow::Result<String> {
+        let url = format!("{}/get_agent_wallet_challenge", sentinel_host);
+        let resp = client
+            .post(&url)
+            .json(&serde_json::json!({ "identity": identity }))
+            .send()
+            .await
+            .map_err(|e| anyhow::anyhow!("agent wallet challenge request failed: {}", e))?;
+
+        let status = resp.status();
+        let body = resp.text().await.map_err(|e| {
+            anyhow::anyhow!("failed to read agent wallet challenge response: {}", e)
+        })?;
+
+        let result: Value = serde_json::from_str(&body)
+            .map_err(|_| anyhow::anyhow!("agent wallet challenge failed: {}", body.trim()))?;
+        if !status.is_success() {
+            anyhow::bail!("agent wallet challenge failed: HTTP {} {}", status, result);
+        }
+
+        result
+            .get("challenge")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| anyhow::anyhow!("agent wallet challenge response missing challenge"))
+    }
+
+    /// Signs the Sentinel wallet-recovery challenge with the agent auth key.
+    ///
+    /// The signed message is domain-separated as
+    /// `WEIL-GETID-V1 || identity || challenge`, using length-prefixed fields.
+    /// This prevents the signature from being replayed for another identity or
+    /// another protocol that accepts raw challenge signatures.
+    fn sign_agent_wallet_challenge(
+        secret_key: &str,
+        identity: &str,
+        challenge: &str,
+    ) -> anyhow::Result<String> {
+        let secret_bytes = hex::decode(secret_key.trim())
+            .map_err(|e| anyhow::anyhow!("invalid agent auth secret key hex: {}", e))?;
+        let secret_key = SecretKey::parse_slice(&secret_bytes)
+            .map_err(|e| anyhow::anyhow!("invalid agent auth secret key: {}", e))?;
+        let signed_message =
+            Self::encode_fields(&[b"WEIL-GETID-V1", identity.as_bytes(), challenge.as_bytes()]);
+        let digest = hash_sha256(&signed_message);
+        let msg = Message::parse_slice(&digest)?;
+        let (sig, _) = libsecp256k1::sign(&msg, &secret_key);
+        Ok(hex::encode(sig.serialize()))
+    }
+
+    /// Encodes variable-length fields as 4-byte big-endian length plus bytes.
+    ///
+    /// This mirrors Sentinel's challenge-signature encoding so the same digest
+    /// is verified server-side.
+    fn encode_fields(fields: &[&[u8]]) -> Vec<u8> {
+        let total_len = fields.iter().map(|field| 4 + field.len()).sum();
+        let mut encoded = Vec::with_capacity(total_len);
+        for field in fields {
+            encoded.extend_from_slice(&(field.len() as u32).to_be_bytes());
+            encoded.extend_from_slice(field);
+        }
+        encoded
     }
     // ── Account management ────────────────────────────────────────────────────
 
@@ -595,14 +664,13 @@ impl Wallet {
     /// Signs a canonical JSON payload via Sentinel's `/sign_payload` endpoint.
     ///
     /// Used by agent identity wallets, which hold no local secret key. Sends the
-    /// payload, the masked wallet file, and optional S3 credentials; returns
-    /// the hex signature. Errors if the wallet was not created from an identity,
-    /// or on a non-2xx / signature-less response.
+    /// payload and the masked wallet file; returns the hex signature. Errors if
+    /// the wallet was not created from an identity, or on a non-2xx /
+    /// signature-less response.
     pub(crate) async fn remote_sign(
         &self,
         buf: &Value,
         sentinel_host: &str,
-        credentials: Option<S3Credentials>,
         client: &reqwest::Client,
     ) -> anyhow::Result<String> {
         let url = format!("{}/sign_payload", sentinel_host);
@@ -610,7 +678,7 @@ impl Wallet {
             .wallet_file
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("remote signing requires an agent identity wallet"))?;
-        let body = serde_json::json!({ "payload": buf, "wallet": wallet_file, "credentials": credentials });
+        let body = serde_json::json!({ "payload": buf, "wallet": wallet_file });
 
         let resp = client.post(&url).json(&body).send().await?;
         if !resp.status().is_success() {

@@ -768,106 +768,309 @@ pub enum SecuredPurpose {
     Management,
 }
 
+/// A boolean expression over literal `"group.subgroup"` candidates — the
+/// parsed form of `#[secured_user]`/`#[secured_admin]`'s attribute tokens.
+/// Precedence matches Rust's own `!`/`&&`/`||`: `!` binds tightest, then
+/// `&`, then `|`, so `!x1 | x2 & x3` parses as `(!x1) | (x2 & x3)`; `&`/`|`
+/// are left-associative and parentheses override. See
+/// [`impl_smart_contract_secured_macro`] for what each shape means.
+pub enum SecuredExpr {
+    Atom(String),
+    Not(Box<SecuredExpr>),
+    And(Box<SecuredExpr>, Box<SecuredExpr>),
+    Or(Box<SecuredExpr>, Box<SecuredExpr>),
+}
+
+impl syn::parse::Parse for SecuredExpr {
+    fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
+        parse_secured_or(input)
+    }
+}
+
+fn parse_secured_or(input: syn::parse::ParseStream) -> syn::Result<SecuredExpr> {
+    let mut lhs = parse_secured_and(input)?;
+    while input.peek(Token![|]) {
+        input.parse::<Token![|]>()?;
+        let rhs = parse_secured_and(input)?;
+        lhs = SecuredExpr::Or(Box::new(lhs), Box::new(rhs));
+    }
+    Ok(lhs)
+}
+
+fn parse_secured_and(input: syn::parse::ParseStream) -> syn::Result<SecuredExpr> {
+    let mut lhs = parse_secured_atom(input)?;
+    while input.peek(Token![&]) {
+        input.parse::<Token![&]>()?;
+        let rhs = parse_secured_atom(input)?;
+        lhs = SecuredExpr::And(Box::new(lhs), Box::new(rhs));
+    }
+    Ok(lhs)
+}
+
+fn parse_secured_atom(input: syn::parse::ParseStream) -> syn::Result<SecuredExpr> {
+    if input.peek(Token![!]) {
+        input.parse::<Token![!]>()?;
+        Ok(SecuredExpr::Not(Box::new(parse_secured_atom(input)?)))
+    } else if input.peek(syn::token::Paren) {
+        let content;
+        syn::parenthesized!(content in input);
+        let inner = parse_secured_or(&content)?;
+        if !content.is_empty() {
+            return Err(content.error("unexpected token after expression"));
+        }
+        Ok(inner)
+    } else {
+        Ok(SecuredExpr::Atom(input.parse::<syn::LitStr>()?.value()))
+    }
+}
+
+fn split_secured_literal(literal: &str) -> (String, String) {
+    let items: Vec<&str> = literal.split('.').collect();
+    let group = items.last().copied().unwrap_or_default().to_string();
+    let sub_group = if items.len() > 1 {
+        items[..items.len() - 1].join("_")
+    } else {
+        String::new()
+    };
+
+    (group, sub_group)
+}
+
+fn collect_secured_groups(expr: &SecuredExpr, groups: &mut std::collections::BTreeSet<String>) {
+    match expr {
+        SecuredExpr::Atom(literal) => {
+            groups.insert(split_secured_literal(literal).0);
+        }
+        SecuredExpr::Not(inner) => collect_secured_groups(inner, groups),
+        SecuredExpr::And(lhs, rhs) | SecuredExpr::Or(lhs, rhs) => {
+            collect_secured_groups(lhs, groups);
+            collect_secured_groups(rhs, groups);
+        }
+    }
+}
+
+/// Splits one `"group.subgroup"` literal into `(group, sub_group)`, and
+/// emits a call to the shared `__secured_check` closure `build_secured_method`
+/// defines — last segment is `group`, the rest joined by `_` is `sub_group`;
+/// no `.` means org-level. Each call yields a three-valued
+/// `weil_rs::secured::SecuredOutcome`, and `Not`/`And`/`Or` nodes combine
+/// them with `secured_not`/`secured_and`/`secured_or`. The right operand of
+/// `And`/`Or` is passed as a closure, so a candidate on the losing side of an
+/// already-decided `&`/`|` is never even queried.
+fn gen_secured_expr(expr: &SecuredExpr) -> TokenStream {
+    match expr {
+        SecuredExpr::Atom(literal) => {
+            let (group, sub_group) = split_secured_literal(literal);
+            quote! { __secured_check(#group, #sub_group) }
+        }
+        SecuredExpr::Not(inner) => {
+            let inner = gen_secured_expr(inner);
+            quote! { weil_rs::secured::secured_not(#inner) }
+        }
+        SecuredExpr::And(lhs, rhs) => {
+            let lhs = gen_secured_expr(lhs);
+            let rhs = gen_secured_expr(rhs);
+            quote! { weil_rs::secured::secured_and(#lhs, || #rhs) }
+        }
+        SecuredExpr::Or(lhs, rhs) => {
+            let lhs = gen_secured_expr(lhs);
+            let rhs = gen_secured_expr(rhs);
+            quote! { weil_rs::secured::secured_or(#lhs, || #rhs) }
+        }
+    }
+}
+
 /// Shared by both [`impl_smart_contract_secured_macro`] (metadata mode) and
-/// [`impl_smart_contract_tenancy_macro`] (parameter mode): given `group`/
-/// `sub_group` already resolved by the caller into `group_sub_group_prelude`,
-/// resolves `identity::<group>`, checks `key_has_purpose` against the
-/// qualified key, and enforces `purpose`. Identical regardless of how
-/// `group`/`sub_group` were derived.
+/// [`impl_smart_contract_tenancy_macro`] (parameter mode). Defines one
+/// `__secured_check(group, sub_group) -> SecuredOutcome` closure — resolves
+/// `identity::<group>`, checks `key_has_purpose` against the qualified key,
+/// folding in the bare-key fallback for a subgrouped candidate — then
+/// evaluates `ok_expr` (built from calls to it, combined with
+/// `weil_rs::secured::{secured_and, secured_or, secured_not}`) and grants
+/// access only when it comes out `Some(true)`.
+///
+/// The caller's org-level key is checked first, once per org in
+/// `root_groups`. When that check passes, access is granted right away and
+/// `ok_expr` is not evaluated. Parameter mode passes no `root_groups`, so
+/// this never applies to it.
+///
+/// A candidate that cannot be checked (bad org name, no key manager, a
+/// failed cross-contract call) is *unknown* (`None`), not `false`. That
+/// still never blocks access through an `|`-alternative that is fine, and
+/// it keeps `!` fail-closed: negating an unknown stays unknown, so a broken
+/// lookup can never be what grants access.
+///
+/// `prelude` runs before the closure is defined, for whatever local
+/// variables `ok_expr` needs beyond the closure itself (parameter mode uses
+/// it to resolve the caller's one runtime candidate; metadata mode doesn't
+/// need it).
 fn build_secured_method(
     purpose: SecuredPurpose,
-    group_sub_group_prelude: TokenStream,
+    prelude: TokenStream,
+    root_groups: Vec<String>,
+    ok_expr: TokenStream,
     smart_contract_method: ImplItemFn,
 ) -> proc_macro::TokenStream {
     let mut curr_block = smart_contract_method.block.clone();
 
     let purpose_check: TokenStream = match purpose {
         SecuredPurpose::Execution => quote! {
-            if !__secured_has_exec_purpose && !__secured_has_manager_purpose {
+            if !__secured_ok {
                 return Err("sender address not authorized".to_string());
             }
         },
         SecuredPurpose::Management => quote! {
-            if !__secured_has_manager_purpose {
+            if !__secured_ok {
                 return Err("sender address not authorized: Management required".to_string());
             }
         },
     };
 
+    // What one candidate's own Execution/Management results mean for this
+    // method's required purpose — Management counts as a superset of
+    // Execution (see `SecuredPurpose`'s own doc comment). Management is only
+    // queried when Execution alone has not already granted it.
+    let purpose_result_expr: TokenStream = match purpose {
+        SecuredPurpose::Execution => quote! {
+            weil_rs::secured::secured_or(
+                holds(weil_contracts::key_management::KeyPurpose::Execution),
+                || holds(weil_contracts::key_management::KeyPurpose::Management),
+            )
+        },
+        SecuredPurpose::Management => quote! {
+            holds(weil_contracts::key_management::KeyPurpose::Management)
+        },
+    };
+
+    let root_groups = root_groups.iter().map(|group| quote! { #group });
+
     let stream = quote! {
         {
-            #group_sub_group_prelude
+            #prelude
 
-            let identity_contract_name = format!("identity::{}", group);
-            let identity_addr = weil_rs::runtime::Runtime::contract_id_for_name(&identity_contract_name).map_err(|err| err.to_string())?;
+            let __secured_origin_addr = weil_rs::runtime::Runtime::origin();
 
-            #[derive(Serialize)]
-            struct IdentityArgs {
-                key: String,
-            }
+            let __secured_check_key = |group: &str, key: String| -> weil_rs::secured::SecuredOutcome {
+                let identity_contract_name = format!("identity::{}", group);
+                let identity_addr = match weil_rs::runtime::Runtime::contract_id_for_name(&identity_contract_name) {
+                    Ok(addr) => addr,
+                    Err(err) => {
+                        weil_rs::runtime::Runtime::debug_log(&format!(
+                            "secured: candidate group '{}' did not resolve, treating as unknown: {}",
+                            group, err
+                        ));
+                        return None;
+                    }
+                };
 
-            let identity_args = serde_json::to_string(&IdentityArgs {
-                key: "key_management_addr".to_string(),
-            })
-            .unwrap();
+                #[derive(Serialize)]
+                struct IdentityArgs {
+                    key: String,
+                }
 
-            let key_manager_addr = weil_rs::runtime::Runtime::call_contract::<Option<String>>(
-                identity_addr,
-                "get_data".to_string(),
-                Some(identity_args),
-            )
-            .map_err(|err| err.to_string())?;
+                let identity_args = serde_json::to_string(&IdentityArgs {
+                    key: "key_management_addr".to_string(),
+                })
+                .unwrap();
 
-            let Some(key_manager_addr) = key_manager_addr else {
-                return Err("key manager address not found".to_string());
+                let key_manager_addr = match weil_rs::runtime::Runtime::call_contract::<Option<String>>(
+                    identity_addr,
+                    "get_data".to_string(),
+                    Some(identity_args),
+                ) {
+                    Ok(Some(addr)) => addr,
+                    Ok(None) => {
+                        weil_rs::runtime::Runtime::debug_log(&format!(
+                            "secured: candidate group '{}' has no key manager, treating as unknown",
+                            group
+                        ));
+                        return None;
+                    }
+                    Err(err) => {
+                        weil_rs::runtime::Runtime::debug_log(&format!(
+                            "secured: candidate group '{}' key manager lookup failed, treating as unknown: {}",
+                            group, err
+                        ));
+                        return None;
+                    }
+                };
+
+                #[derive(Serialize)]
+                struct KeyPurposeArgs {
+                    key: String,
+                    purpose: weil_contracts::key_management::KeyPurpose,
+                }
+
+                // `None` when the call itself failed.
+                let check_purpose = |purpose: weil_contracts::key_management::KeyPurpose| -> weil_rs::secured::SecuredOutcome {
+                    let args = KeyPurposeArgs { key: key.clone(), purpose };
+
+                    match weil_rs::runtime::Runtime::call_contract::<bool>(
+                        key_manager_addr.clone(),
+                        "key_has_purpose".to_string(),
+                        Some(serde_json::to_string(&args).unwrap()),
+                    ) {
+                        Ok(result) => Some(result),
+                        Err(err) => {
+                            weil_rs::runtime::Runtime::debug_log(&format!(
+                                "secured: candidate group '{}' purpose check failed, treating as unknown: {}",
+                                group, err
+                            ));
+                            None
+                        }
+                    }
+                };
+
+                let holds = |purpose: weil_contracts::key_management::KeyPurpose| -> weil_rs::secured::SecuredOutcome {
+                    check_purpose(purpose)
+                };
+
+                #purpose_result_expr
             };
 
-            let addr = weil_rs::runtime::Runtime::origin();
+            let __secured_root_groups: &[&str] = &[#(#root_groups),*];
+            let __secured_root_outcomes: Vec<(&str, weil_rs::secured::SecuredOutcome)> =
+                __secured_root_groups
+                    .iter()
+                    .map(|group| {
+                        (
+                            *group,
+                            __secured_check_key(group, __secured_origin_addr.clone()),
+                        )
+                    })
+                    .collect();
 
-            let qualified_key = if sub_group.is_empty() {
-                addr.clone()
-            } else {
-                format!("{}_{}", sub_group, addr)
+            let __secured_root_outcome = |group: &str| -> Option<weil_rs::secured::SecuredOutcome> {
+                __secured_root_outcomes
+                    .iter()
+                    .find(|(root_group, _)| *root_group == group)
+                    .map(|(_, outcome)| *outcome)
             };
 
-            #[derive(Serialize)]
-            struct KeyPurposeArgs {
-                key: String,
-                purpose: weil_contracts::key_management::KeyPurpose,
-            }
+            let __secured_check = |group: &str, sub_group: &str| -> weil_rs::secured::SecuredOutcome {
+                let root_outcome = __secured_root_outcome(group)
+                    .unwrap_or_else(|| __secured_check_key(group, __secured_origin_addr.clone()));
 
-            let mut check_purpose = |key: String, purpose: weil_contracts::key_management::KeyPurpose| {
-                let args = KeyPurposeArgs { key, purpose };
+                if sub_group.is_empty() {
+                    return root_outcome;
+                }
 
-                weil_rs::runtime::Runtime::call_contract::<bool>(
-                    key_manager_addr.clone(),
-                    "key_has_purpose".to_string(),
-                    Some(serde_json::to_string(&args).unwrap()),
-                )
-                .map_err(|err| err.to_string())
+                weil_rs::secured::secured_or(root_outcome, || {
+                    __secured_check_key(
+                        group,
+                        format!("{}_{}", sub_group, __secured_origin_addr),
+                    )
+                })
             };
 
-            let mut __secured_has_exec_purpose = check_purpose(
-                qualified_key.clone(),
-                weil_contracts::key_management::KeyPurpose::Execution,
-            )?;
-            if !sub_group.is_empty() && !__secured_has_exec_purpose {
-                __secured_has_exec_purpose = check_purpose(
-                    addr.clone(),
-                    weil_contracts::key_management::KeyPurpose::Execution,
-                )?;
-            }
+            // A caller whose org-level check passed is allowed without
+            // evaluating the expression (`||` never runs `#ok_expr` then).
+            let __secured_org_level_pass: bool = !__secured_root_outcomes.is_empty()
+                && __secured_root_outcomes
+                    .iter()
+                    .all(|(_, outcome)| *outcome == Some(true));
 
-            let mut __secured_has_manager_purpose = check_purpose(
-                qualified_key,
-                weil_contracts::key_management::KeyPurpose::Management,
-            )?;
-            if !sub_group.is_empty() && !__secured_has_manager_purpose {
-                __secured_has_manager_purpose = check_purpose(
-                    addr,
-                    weil_contracts::key_management::KeyPurpose::Management,
-                )?;
-            }
+            let __secured_ok: bool = __secured_org_level_pass || #ok_expr == Some(true);
 
             #purpose_check
         }
@@ -885,30 +1088,23 @@ fn build_secured_method(
     .into()
 }
 
-/// Metadata mode: `group`/`sub_group` fixed at compile time from `literal`,
-/// split on `.` (last segment is `group`, the rest joined by `_` is
-/// `sub_group`; no `.` means org-level). See [`impl_smart_contract_tenancy_macro`]
-/// for the multi-tenant parameter-mode equivalent — the two never apply to
-/// the same method.
+/// Metadata mode: `expr` is a compile-time boolean expression over literal
+/// `"group.subgroup"` candidates (`&`/`|`/parens — see [`SecuredExpr`]),
+/// each split the same way as before (last segment is `group`, the rest
+/// joined by `_` is `sub_group`; no `.` means org-level). See
+/// [`build_secured_method`] for how it's evaluated, and
+/// [`impl_smart_contract_tenancy_macro`] for the multi-tenant
+/// parameter-mode equivalent — the two never apply to the same method.
 pub fn impl_smart_contract_secured_macro(
     purpose: SecuredPurpose,
-    literal: String,
+    expr: SecuredExpr,
     smart_contract_method: ImplItemFn,
 ) -> proc_macro::TokenStream {
-    let items: Vec<&str> = literal.split('.').collect();
-    let group = items.last().copied().unwrap_or_default().to_string();
-    let sub_group = if items.len() > 1 {
-        items[..items.len() - 1].join("_")
-    } else {
-        String::new()
-    };
-
-    let group_sub_group_prelude = quote! {
-        let group: String = #group.to_string();
-        let sub_group: String = #sub_group.to_string();
-    };
-
-    build_secured_method(purpose, group_sub_group_prelude, smart_contract_method)
+    let mut root_groups = std::collections::BTreeSet::new();
+    collect_secured_groups(&expr, &mut root_groups);
+    let root_groups: Vec<String> = root_groups.into_iter().collect();
+    let ok_expr = gen_secured_expr(&expr);
+    build_secured_method(purpose, quote! {}, root_groups, ok_expr, smart_contract_method)
 }
 
 /// Parameter mode: `group` resolved from this call's own `SecuredOrg`
@@ -986,8 +1182,9 @@ pub fn impl_smart_contract_tenancy_macro(
         }
     };
 
-    let group_sub_group_prelude = quote! {
-        let (group, sub_group): (String, String) = {
+    let prelude = quote! {
+        // Always exactly one candidate — the caller's own signed claim.
+        let (__secured_group, __secured_sub_group): (String, String) = {
             let __secured_ctx = match weil_rs::runtime::Runtime::org() {
                 Some(ctx) => ctx,
                 None => return Err(
@@ -1003,8 +1200,9 @@ pub fn impl_smart_contract_tenancy_macro(
             #resolve
         };
     };
+    let ok_expr = quote! { __secured_check(&__secured_group, &__secured_sub_group) };
 
-    build_secured_method(purpose, group_sub_group_prelude, smart_contract_method)
+    build_secured_method(purpose, prelude, vec![], ok_expr, smart_contract_method)
 }
 
 fn type_is_bytestream(ty: &Type) -> bool {
@@ -1181,4 +1379,73 @@ pub fn impl_smart_contract_constructor_macro(
         #smart_contract_constructor
     }
     .into()
+}
+
+#[cfg(test)]
+mod secured_expr_tests {
+    use super::SecuredExpr;
+
+    /// Renders the parse tree fully parenthesized, so each test pins down
+    /// exactly how precedence and associativity grouped the operands.
+    fn render(expr: &SecuredExpr) -> String {
+        match expr {
+            SecuredExpr::Atom(literal) => literal.clone(),
+            SecuredExpr::Not(inner) => format!("!{}", render(inner)),
+            SecuredExpr::And(lhs, rhs) => format!("({} & {})", render(lhs), render(rhs)),
+            SecuredExpr::Or(lhs, rhs) => format!("({} | {})", render(lhs), render(rhs)),
+        }
+    }
+
+    fn parse(src: &str) -> String {
+        render(&syn::parse_str::<SecuredExpr>(src).unwrap())
+    }
+
+    #[test]
+    fn and_binds_tighter_than_or() {
+        assert_eq!(parse(r#""a" & "b" | "c""#), "((a & b) | c)");
+        assert_eq!(parse(r#""a" | "b" & "c""#), "(a | (b & c))");
+        assert_eq!(parse(r#""a" & "b" | "c" & "d""#), "((a & b) | (c & d))");
+    }
+
+    #[test]
+    fn operators_are_left_associative() {
+        assert_eq!(parse(r#""a" & "b" & "c""#), "((a & b) & c)");
+        assert_eq!(parse(r#""a" | "b" | "c""#), "((a | b) | c)");
+    }
+
+    #[test]
+    fn parentheses_override_precedence() {
+        assert_eq!(parse(r#""a" & ("b" | "c")"#), "(a & (b | c))");
+        assert_eq!(parse(r#"("a" | "b") & "c""#), "((a | b) & c)");
+    }
+
+    #[test]
+    fn not_binds_tightest() {
+        assert_eq!(parse(r#"!"a""#), "!a");
+        assert_eq!(parse(r#"!"a" & "b""#), "(!a & b)");
+        assert_eq!(parse(r#""a" & !"b""#), "(a & !b)");
+        assert_eq!(parse(r#"!"a" | "b" & !"c""#), "(!a | (b & !c))");
+        assert_eq!(parse(r#"!("a" | "b")"#), "!(a | b)");
+        assert_eq!(parse(r#"!("a" & "b") | "c""#), "(!(a & b) | c)");
+        assert_eq!(parse(r#"!!"a""#), "!!a");
+        assert_eq!(parse(r#"!(!"a")"#), "!!a");
+    }
+
+    #[test]
+    fn rejects_malformed_expressions() {
+        for src in [
+            r#""a" |"#,
+            r#""a" "b""#,
+            r#""a" || "b""#,
+            r#"("a" | "b") "c""#,
+            "a",
+            "!",
+            r#""a" !"#,
+            r#""a" ! "b""#,
+            r#"! & "a""#,
+            r#"!= "a""#,
+        ] {
+            assert!(syn::parse_str::<SecuredExpr>(src).is_err(), "{src} should not parse");
+        }
+    }
 }

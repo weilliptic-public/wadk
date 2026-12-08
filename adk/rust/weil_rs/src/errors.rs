@@ -167,6 +167,9 @@ pub enum WeilError {
 
     #[error("stream error: {0}")]
     ByteStreamError(String),
+
+    #[error("error occured while processing the request: {0}")]
+    GenericError(String),
 }
 
 impl WeilError {

@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.Supplier;
 
 import static net.bytebuddy.matcher.ElementMatchers.named;
 import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
@@ -34,11 +35,19 @@ import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
  *
  * <p>Installed when the first {@link WeilIdentity} is made, by adding a check
  * at the start of {@code FunctionTool.runAsync} and {@code callLive} as the
- * JVM runs them. Where the JVM refuses to attach to itself, start it with
- * {@code -javaagent:weil-wallet.jar} instead. An ADK whose {@code FunctionTool}
- * no longer has those methods stops the install with an error, rather than
- * leaving secured tools unchecked. {@code WEIL_SECURED_GUARD=off} turns it
- * off, leaving the check to the plugin alone.</p>
+ * JVM runs them: through the instrumentation {@code -javaagent:weil-wallet.jar}
+ * hands over, else by attaching to this JVM, which needs a JDK (a JRE without
+ * {@code jdk.attach} cannot). {@code WEIL_SECURED_GUARD} says what happens
+ * when it cannot be installed, because the JVM cannot attach to itself or
+ * ADK's {@code FunctionTool} is not what this SDK expects:</p>
+ *
+ * <ul>
+ *   <li>unset (or any other value): one warning, and the agent runs on, with
+ *       {@code @WeilSecured} checked only where the Weil plugin runs;</li>
+ *   <li>{@code required}: the agent does not start, so no secured tool can
+ *       run unchecked;</li>
+ *   <li>{@code off}: the guard is not installed at all.</li>
+ * </ul>
  *
  * <p>The wallet checked is the local agent's own, as {@link PermissionGate}
  * checks: the identity its {@link WeilAgentServer} was built with, else the
@@ -49,7 +58,11 @@ import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
  */
 public final class SecuredToolGuard {
 
-    /** Set to {@code off} to leave the check to the Weil plugin alone. */
+    /**
+     * {@code off} leaves the check to the Weil plugin alone; {@code required}
+     * refuses to start when the guard cannot be installed; unset, it warns and
+     * runs on.
+     */
     public static final String SWITCH_ENV = "WEIL_SECURED_GUARD";
 
     private static final String PROBE_SERVICE = "probe.weil-secured-guard";
@@ -59,6 +72,11 @@ public final class SecuredToolGuard {
     private static volatile Instrumentation instrumentation;
     private static volatile boolean active;
     private static boolean switchedOff;
+    /** Why the guard could not be installed, once it tried and could not; else null. */
+    private static String unavailable;
+
+    /** Attaches to this JVM for its instrumentation; replaced in tests. */
+    static volatile Supplier<Instrumentation> attach = ByteBuddyAgent::install;
     private static final ThreadLocal<Boolean> PROBING = ThreadLocal.withInitial(() -> false);
 
     private static final Map<String, Boolean> APPROVED = Collections.synchronizedMap(
@@ -102,60 +120,96 @@ public final class SecuredToolGuard {
     }
 
     /**
-     * Add the check to {@link FunctionTool}, once.
+     * {@code "on"}, {@code "off"} ({@code WEIL_SECURED_GUARD=off}),
+     * {@code "unavailable: <why>"} when it could not be installed, or
+     * {@code "not started"} before the first {@link WeilIdentity}.
+     */
+    public static synchronized String status() {
+        if (active) {
+            return "on";
+        }
+        if (switchedOff) {
+            return "off";
+        }
+        return unavailable != null ? "unavailable: " + unavailable : "not started";
+    }
+
+    /**
+     * Add the check to {@link FunctionTool}, once: tried when the first
+     * {@link WeilIdentity} is made, and not again whatever came of it.
      *
-     * @throws IllegalStateException it could not be added and was not turned off
+     * @throws IllegalStateException it could not be added and
+     *     {@code WEIL_SECURED_GUARD=required}
      */
     public static synchronized void install() {
-        if (active || switchedOff) {
+        if (active || switchedOff || unavailable != null) {
             return;
         }
-        if ("off".equalsIgnoreCase(String.valueOf(System.getenv(SWITCH_ENV)).trim())) {
+        String mode = String.valueOf(System.getenv(SWITCH_ENV)).trim();
+        if ("off".equalsIgnoreCase(mode)) {
             switchedOff = true;
             System.err.println("[weil] " + SWITCH_ENV + "=off: @WeilSecured tools are checked"
                 + " only where the Weil plugin runs");
             return;
         }
+        try {
+            addCheck();
+            active = true;
+        } catch (IllegalStateException e) {
+            if ("required".equalsIgnoreCase(mode)) {
+                throw new IllegalStateException("[weil] " + SWITCH_ENV + "=required, but "
+                    + e.getMessage() + ". Start Java with -javaagent:<path to weil-wallet.jar>"
+                    + " or on a JDK.", e);
+            }
+            unavailable = e.getMessage();
+            System.err.println("[weil] @WeilSecured is checked only where the Weil plugin runs: "
+                + unavailable + ". To check it everywhere, start Java with"
+                + " -javaagent:<path to weil-wallet.jar> or on a JDK; " + SWITCH_ENV
+                + "=off silences this, " + SWITCH_ENV + "=required refuses to start instead.");
+        }
+    }
+
+    /** Hook the check into {@link FunctionTool}, or say why it cannot be. */
+    private static void addCheck() {
         requireHookPoints();
         Instrumentation inst = instrumentation;
         try {
             if (inst == null) {
-                inst = ByteBuddyAgent.install();
+                inst = attach.get();
                 instrumentation = inst;
             }
         } catch (RuntimeException | LinkageError e) {
-            throw new IllegalStateException("[weil] cannot check @WeilSecured inside ADK tools:"
-                + " this JVM refused to attach to itself (" + e.getMessage() + "). Start it with"
-                + " -javaagent:<path to weil-wallet.jar>, or set " + SWITCH_ENV + "=off to"
-                + " check only where the Weil plugin runs.", e);
+            throw new IllegalStateException(
+                "this JVM cannot attach to itself (" + e.getMessage() + ")", e);
         }
         List<Throwable> errors = Collections.synchronizedList(new java.util.ArrayList<>());
-        new AgentBuilder.Default()
-            .disableClassFormatChanges()
-            .with(AgentBuilder.RedefinitionStrategy.RETRANSFORMATION)
-            .with(AgentBuilder.TypeStrategy.Default.REDEFINE)
-            .with(new AgentBuilder.Listener.Adapter() {
-                @Override
-                public void onError(String typeName, ClassLoader loader, JavaModule module,
-                    boolean loaded, Throwable error) {
-                    errors.add(error);
-                }
-            })
-            .type(named(FunctionTool.class.getName()))
-            .transform((builder, type, loader, module, domain) -> builder
-                .visit(Advice.to(RunAsyncCheck.class).on(named("runAsync")
-                    .and(takesArguments(2)).and(takesArgument(1, ToolContext.class))))
-                .visit(Advice.to(CallLiveCheck.class).on(named("callLive")
-                    .and(takesArguments(3)).and(takesArgument(1, ToolContext.class)))))
-            .installOn(inst);
-        if (!errors.isEmpty() || !probe()) {
-            throw new IllegalStateException("[weil] cannot check @WeilSecured inside ADK tools:"
-                + " ADK's FunctionTool did not take the check"
-                + (errors.isEmpty() ? "" : " (" + errors.get(0) + ")")
-                + ". Use the ADK version this SDK is built with, or set " + SWITCH_ENV
-                + "=off to check only where the Weil plugin runs.");
+        try {
+            new AgentBuilder.Default()
+                .disableClassFormatChanges()
+                .with(AgentBuilder.RedefinitionStrategy.RETRANSFORMATION)
+                .with(AgentBuilder.TypeStrategy.Default.REDEFINE)
+                .with(new AgentBuilder.Listener.Adapter() {
+                    @Override
+                    public void onError(String typeName, ClassLoader loader, JavaModule module,
+                        boolean loaded, Throwable error) {
+                        errors.add(error);
+                    }
+                })
+                .type(named(FunctionTool.class.getName()))
+                .transform((builder, type, loader, module, domain) -> builder
+                    .visit(Advice.to(RunAsyncCheck.class).on(named("runAsync")
+                        .and(takesArguments(2)).and(takesArgument(1, ToolContext.class))))
+                    .visit(Advice.to(CallLiveCheck.class).on(named("callLive")
+                        .and(takesArguments(3)).and(takesArgument(1, ToolContext.class)))))
+                .installOn(inst);
+        } catch (RuntimeException | LinkageError e) {
+            errors.add(e);
         }
-        active = true;
+        if (!errors.isEmpty() || !probe()) {
+            throw new IllegalStateException("ADK's FunctionTool did not take the check"
+                + (errors.isEmpty() ? "" : " (" + errors.get(0) + ")")
+                + "; use the ADK version this SDK is built with");
+        }
     }
 
     /** The ADK methods the check goes into, as this SDK expects them. */
@@ -169,10 +223,8 @@ public final class SecuredToolGuard {
             }
             FunctionTool.class.getMethod("func");
         } catch (NoSuchMethodException e) {
-            throw new IllegalStateException("[weil] cannot check @WeilSecured inside ADK tools:"
-                + " ADK's FunctionTool changed (" + e.getMessage() + "). Use the ADK version this"
-                + " SDK is built with, or set " + SWITCH_ENV + "=off to check only where the Weil"
-                + " plugin runs.", e);
+            throw new IllegalStateException("ADK's FunctionTool changed (" + e.getMessage()
+                + "); use the ADK version this SDK is built with", e);
         }
     }
 

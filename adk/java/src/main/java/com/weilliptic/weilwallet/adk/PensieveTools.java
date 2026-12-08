@@ -1,6 +1,8 @@
 package com.weilliptic.weilwallet.adk;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.adk.tools.BaseTool;
 import com.google.adk.tools.ToolContext;
 import com.google.genai.types.FunctionDeclaration;
@@ -15,13 +17,25 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The Pensieve graph memory, as tools a model can call.
  *
- * <p>Twelve tools over one {@link Pensieve}: four that write, three that
- * forget, five that read. Memory is scoped to the agent's own wallet, so the
- * model never supplies an agent id and cannot reach another agent's graph.</p>
+ * <p>The twelve tools come from {@link PensieveToolList}, which holds them as
+ * the applet declares them: each one's name, description and parameters are
+ * those of the Pensieve applet's method of the same name, without
+ * {@code agent_id}. A call goes to that method
+ * with the model's arguments as they are, through {@link Pensieve#invoke}, which
+ * adds this wallet's {@code agent_id}; so the model cannot reach another
+ * agent's memory, and nothing between the model and the applet drops an
+ * argument. Building the tools makes no network call.</p>
+ *
+ * <p>When the applet changes a method, change its definition in
+ * {@link PensieveToolList} to match.
+ * An optional parameter the definition lacks only goes unused; a required one
+ * it lacks makes that tool's calls fail with the applet's error, which the
+ * model is shown.</p>
  *
  * <pre>{@code
  * LlmAgent agent = LlmAgent.builder()
@@ -33,52 +47,18 @@ import java.util.Optional;
  *
  * <p>Each call waits for the applet, so twelve available tools mean a chain
  * round-trip whenever the model reaches for one. {@link #reading} and
- * {@link #writing} hand out subsets for an agent that only needs half of it.</p>
- *
- * <p>The parameter descriptions are the ones the Python SDK uses, and they are
- * doing real work: they are what leads a model to reuse predicates and to file
- * facts about itself under {@code "self"} instead of inventing a new entity
- * each turn. Reword them and the graph gets messier.</p>
+ * {@link #writing} hand out subsets for an agent that only needs part of it.</p>
  */
 public final class PensieveTools {
 
-    // Descriptions shared across tools, kept identical to the Python SDK's.
-    private static final String ENTITY_NAME =
-        "The name of the entity, like \"Olive Garden\" or \"self\". Use \"self\" for facts "
-            + "about the agent or the user it is acting for.";
-    private static final String ENTITY_TYPE =
-        "The category of the entity, like \"person\", \"restaurant\", \"company\", \"project\" "
-            + "or \"preference\". Use a short, reusable noun.";
-    private static final String OBSERVATIONS =
-        "Atomic properties that belong to this entity alone and name nothing else. Put related "
-            + "things in entities plus relations, not observations.";
-    private static final String SOURCE =
-        "The name of the entity the relation starts at, like \"self\".";
-    private static final String RELATION =
-        "The predicate, in active voice, like \"likes_restaurant\" or \"works_at\". Reuse "
-            + "predicates across entities so the graph stays queryable.";
-    private static final String TARGET =
-        "The name of the entity the relation points to, like \"Olive Garden\".";
-    private static final String GRAPH_JSON =
-        "A JSON object with optional \"entities\" and \"relations\" arrays. Include every entity "
-            + "a relation references, including \"self\"; observations may be omitted.";
-    private static final String NAMES =
-        "The names of the entities to delete.";
-    private static final String SEARCH_TEXT =
-        "The text to look for, like \"restaurant\" or \"olive\". Matching is case-insensitive "
-            + "substring matching, not semantic search.";
-    private static final String LIMIT =
-        "Maximum number of entities to return. Check the truncated field on graph results "
-            + "before treating the result as complete.";
-    private static final String START =
-        "The name of the entity to start walking from.";
-    private static final String OPTIONAL_RELATION =
-        "Only follow this predicate, like \"works_at\". Omit to follow every predicate.";
-    private static final String DIRECTION =
-        "\"out\" to follow relations forward, \"in\" backward, or \"both\" to ignore direction. "
-            + "Defaults to \"out\".";
-    private static final String DEPTH =
-        "How many hops to walk, from 1 to 5. Defaults to 2.";
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private static final Set<String> WRITING =
+        Set.of("remember_entity", "remember_relation", "remember_batch", "add_observations");
+    private static final Set<String> FORGETTING =
+        Set.of("forget_observations", "forget_entities", "forget_relation");
+    private static final Set<String> READING =
+        Set.of("recall_entity", "search_memory", "traverse", "list_relation_types", "recall_graph");
 
     private PensieveTools() {}
 
@@ -87,176 +67,199 @@ public final class PensieveTools {
         return tool instanceof PensieveTool;
     }
 
-    /** All twelve tools, over the agent's own memory. */
+    /** Every tool, over the agent's own memory. */
     public static List<BaseTool> all(WeilIdentity identity) {
         return all(new Pensieve(identity));
     }
 
-    /** All twelve tools, over a given memory. */
+    /** Every tool, over a given memory. */
     public static List<BaseTool> all(Pensieve memory) {
-        List<BaseTool> tools = new ArrayList<>(writing(memory));
-        tools.addAll(forgetting(memory));
-        tools.addAll(reading(memory));
-        return List.copyOf(tools);
+        return build(Objects.requireNonNull(memory, "memory")::invoke, null);
     }
 
-    /** The four writing tools: remember_entity, remember_relation, remember_batch, add_observations. */
+    /** The writing tools: remember_entity, remember_relation, remember_batch, add_observations. */
     public static List<BaseTool> writing(Pensieve memory) {
-        Objects.requireNonNull(memory, "memory");
-        return List.of(
-            tool(memory, "remember_entity",
-                "Write one entity into this agent's memory, creating it if it is new. The entity "
-                    + "keeps existing observations, gains new observations, and takes the new name "
-                    + "and type; write entities before relating them.",
-                param("name", Type.Known.STRING, ENTITY_NAME, true),
-                param("entity_type", Type.Known.STRING, ENTITY_TYPE, true),
-                listParam("observations", OBSERVATIONS, true)),
-
-            tool(memory, "remember_relation",
-                "Connect two existing entities in this agent's memory with a directed relation. "
-                    + "Writing a relation that already exists is a no-op that returns the original.",
-                param("source", Type.Known.STRING, SOURCE, true),
-                param("relation", Type.Known.STRING, RELATION, true),
-                param("target", Type.Known.STRING, TARGET, true)),
-
-            tool(memory, "remember_batch",
-                "Write many entities and relations in one call. Use a JSON object with optional "
-                    + "entities and relations arrays; entities are written first, so relations in "
-                    + "the same payload may reference them.",
-                param("graph_json", Type.Known.STRING, GRAPH_JSON, true)),
-
-            tool(memory, "add_observations",
-                "Add observations to an entity that already exists in this agent's memory. "
-                    + "Observations already recorded are ignored, so this is safe to call "
-                    + "repeatedly.",
-                param("entity", Type.Known.STRING, ENTITY_NAME, true),
-                listParam("observations", OBSERVATIONS, true)));
+        return build(Objects.requireNonNull(memory, "memory")::invoke, WRITING);
     }
 
-    /** The three deleting tools: forget_observations, forget_entities, forget_relation. */
+    /** The deleting tools: forget_observations, forget_entities, forget_relation. */
     public static List<BaseTool> forgetting(Pensieve memory) {
-        Objects.requireNonNull(memory, "memory");
-        return List.of(
-            tool(memory, "forget_observations",
-                "Remove observations from an entity in this agent's memory, leaving the entity "
-                    + "itself in place.",
-                param("entity", Type.Known.STRING, ENTITY_NAME, true),
-                listParam("observations", OBSERVATIONS, true)),
-
-            tool(memory, "forget_entities",
-                "Delete entities from this agent's memory, along with the relations that touch "
-                    + "them.",
-                listParam("names", NAMES, true)),
-
-            tool(memory, "forget_relation",
-                "Delete one relation from this agent's memory, leaving both entities in place.",
-                param("source", Type.Known.STRING, SOURCE, true),
-                param("relation", Type.Known.STRING, RELATION, true),
-                param("target", Type.Known.STRING, TARGET, true)));
+        return build(Objects.requireNonNull(memory, "memory")::invoke, FORGETTING);
     }
 
-    /** The five reading tools: recall_entity, search_memory, traverse, list_relation_types, recall_graph. */
+    /** The reading tools: recall_entity, search_memory, traverse, list_relation_types, recall_graph. */
     public static List<BaseTool> reading(Pensieve memory) {
-        Objects.requireNonNull(memory, "memory");
-        return List.of(
-            tool(memory, "recall_entity",
-                "Read one entity from this agent's memory by exact name, with its observations.",
-                param("name", Type.Known.STRING, ENTITY_NAME, true)),
-
-            tool(memory, "search_memory",
-                "Find entities in this agent's memory whose name, type or observations contain "
-                    + "the given text.",
-                param("text", Type.Known.STRING, SEARCH_TEXT, true),
-                param("limit", Type.Known.INTEGER, LIMIT, false)),
-
-            tool(memory, "traverse",
-                "Walk this agent's memory outward from one entity, following relations, to find "
-                    + "what it is connected to.",
-                param("start", Type.Known.STRING, START, true),
-                param("relation", Type.Known.STRING, OPTIONAL_RELATION, false),
-                param("direction", Type.Known.STRING, DIRECTION, false),
-                param("depth", Type.Known.INTEGER, DEPTH, false)),
-
-            tool(memory, "list_relation_types",
-                "List the predicates attached to one entity in this agent's memory, to discover "
-                    + "how it is connected before traversing.",
-                param("name", Type.Known.STRING, ENTITY_NAME, true)),
-
-            tool(memory, "recall_graph",
-                "Read this agent's whole memory graph: its entities and the relations between "
-                    + "them.",
-                param("limit", Type.Known.INTEGER, LIMIT, false)));
+        return build(Objects.requireNonNull(memory, "memory")::invoke, READING);
     }
 
     // ── Internals ────────────────────────────────────────────────────────────
 
-    private static BaseTool tool(Pensieve memory, String name, String description, Param... params) {
-        return new PensieveTool(memory, name, description, List.of(params));
+    /** Where a tool's call goes: an applet method by name, with its arguments. */
+    @FunctionalInterface
+    interface Memory {
+        JsonNode invoke(String method, Map<String, ?> arguments) throws Exception;
     }
 
-    private static Param param(String name, Type.Known type, String description, boolean required) {
-        return new Param(name, type, description, required, false);
-    }
-
-    private static Param listParam(String name, String description, boolean required) {
-        return new Param(name, Type.Known.STRING, description, required, true);
-    }
-
-    /** One declared argument: its name, JSON type, description and whether it is required. */
-    private record Param(
-        String name, Type.Known type, String description, boolean required, boolean list) {
-
-        Schema schema() {
-            if (list) {
-                return Schema.builder()
-                    .type(Type.Known.ARRAY)
-                    .description(description)
-                    .items(Schema.builder().type(Type.Known.STRING).build())
-                    .build();
+    /** One tool per definition, or only those named in {@code only}. */
+    static List<BaseTool> build(Memory memory, Set<String> only) {
+        List<BaseTool> tools = new ArrayList<>();
+        for (PensieveToolList.Definition d : PensieveToolList.TOOLS) {
+            if (only == null || only.contains(d.name())) {
+                tools.add(new PensieveTool(memory, d.name(), d.description(), d.parameters()));
             }
-            return Schema.builder().type(type).description(description).build();
+        }
+        return List.copyOf(tools);
+    }
+
+    /** A JSON Schema node, as the model's function declaration takes it. */
+    static Schema schema(JsonNode node) {
+        Schema.Builder b = Schema.builder().type(type(node));
+        String description = node.path("description").asText("").trim();
+        if (!description.isEmpty()) {
+            b.description(description);
+        }
+        JsonNode enumValues = node.get("enum");
+        if (enumValues != null && enumValues.isArray()) {
+            List<String> values = new ArrayList<>();
+            enumValues.forEach(v -> values.add(v.asText()));
+            b.enum_(values);
+        }
+        switch (type(node)) {
+            case ARRAY -> {
+                JsonNode items = node.get("items");
+                // A model API needs the item type; the applet leaves some lists
+                // (an entity's observations) untyped, and they hold text.
+                b.items(items != null && items.isObject()
+                    ? schema(items)
+                    : Schema.builder().type(Type.Known.STRING).build());
+            }
+            case OBJECT -> {
+                JsonNode props = node.get("properties");
+                if (props != null && props.isObject() && props.size() > 0) {
+                    Map<String, Schema> properties = new LinkedHashMap<>();
+                    props.fields().forEachRemaining(f -> properties.put(f.getKey(), schema(f.getValue())));
+                    b.properties(properties);
+                }
+                JsonNode required = node.get("required");
+                if (required != null && required.isArray() && required.size() > 0) {
+                    List<String> names = new ArrayList<>();
+                    required.forEach(r -> names.add(r.asText()));
+                    b.required(names);
+                }
+            }
+            default -> { }
+        }
+        return b.build();
+    }
+
+    private static Type.Known type(JsonNode node) {
+        String t = node.path("type").asText("");
+        return switch (t) {
+            case "string" -> Type.Known.STRING;
+            case "integer" -> Type.Known.INTEGER;
+            case "number" -> Type.Known.NUMBER;
+            case "boolean" -> Type.Known.BOOLEAN;
+            case "array" -> Type.Known.ARRAY;
+            case "object" -> Type.Known.OBJECT;
+            default -> node.has("properties") ? Type.Known.OBJECT
+                : node.has("items") ? Type.Known.ARRAY : Type.Known.STRING;
+        };
+    }
+
+    /**
+     * Bring a model's argument to the shape {@code schema} declares, where a
+     * model commonly gets it slightly wrong: an object or list sent as JSON
+     * text, a single item where a list is declared, a number sent as text.
+     * Anything else is passed on untouched for the applet to judge.
+     */
+    static Object coerce(Object value, JsonNode schema) {
+        if (value == null || schema == null || !schema.isObject()) {
+            return value;
+        }
+        switch (type(schema)) {
+            case OBJECT -> {
+                if (value instanceof String text && text.trim().startsWith("{")) {
+                    Object parsed = parse(text);
+                    if (parsed != null) {
+                        value = parsed;
+                    }
+                }
+                JsonNode props = schema.get("properties");
+                if (value instanceof Map<?, ?> map && props != null && props.isObject()) {
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    map.forEach((k, v) -> out.put(String.valueOf(k), coerce(v, props.get(String.valueOf(k)))));
+                    return out;
+                }
+                return value;
+            }
+            case ARRAY -> {
+                if (value instanceof String text && text.trim().startsWith("[")) {
+                    Object parsed = parse(text);
+                    if (parsed != null) {
+                        value = parsed;
+                    }
+                }
+                List<?> items = value instanceof List<?> list ? list : List.of(value);
+                JsonNode itemSchema = schema.get("items");
+                List<Object> out = new ArrayList<>(items.size());
+                for (Object item : items) {
+                    if (item != null) {
+                        out.add(coerce(item, itemSchema));
+                    }
+                }
+                return out;
+            }
+            case INTEGER -> {
+                if (value instanceof Number n) {
+                    return n.longValue();
+                }
+                try {
+                    return Long.valueOf(String.valueOf(value).trim());
+                } catch (NumberFormatException e) {
+                    return value;
+                }
+            }
+            case STRING -> {
+                return value instanceof String ? value : String.valueOf(value);
+            }
+            default -> {
+                return value;
+            }
+        }
+    }
+
+    private static Object parse(String text) {
+        try {
+            return JSON.readValue(text, new TypeReference<Object>() {});
+        } catch (Exception e) {
+            return null;
         }
     }
 
     /**
-     * One memory operation, dispatched to {@link Pensieve} by method name.
-     *
-     * <p>One class rather than twelve: every tool differs only in its declared
-     * arguments and which method it reaches, and the model is told the
-     * difference through the declaration.</p>
+     * One memory method, declared as the applet declares it and called with
+     * the model's arguments as they are.
      */
     private static final class PensieveTool extends BaseTool {
 
-        private final Pensieve memory;
-        private final List<Param> params;
+        private final Memory memory;
+        private final JsonNode parameters;
+        private final FunctionDeclaration declaration;
 
-        PensieveTool(Pensieve memory, String name, String description, List<Param> params) {
+        PensieveTool(Memory memory, String name, String description, JsonNode parameters) {
             super(name, description);
             this.memory = memory;
-            this.params = params;
+            this.parameters = parameters;
+            this.declaration = FunctionDeclaration.builder()
+                .name(name)
+                .description(description)
+                .parameters(schema(parameters))
+                .build();
         }
 
         @Override
         public Optional<FunctionDeclaration> declaration() {
-            Map<String, Schema> properties = new LinkedHashMap<>();
-            List<String> required = new ArrayList<>();
-            for (Param p : params) {
-                properties.put(p.name(), p.schema());
-                if (p.required()) {
-                    required.add(p.name());
-                }
-            }
-            Schema.Builder parameters = Schema.builder()
-                .type(Type.Known.OBJECT)
-                .properties(properties);
-            if (!required.isEmpty()) {
-                parameters.required(required);
-            }
-            return Optional.of(FunctionDeclaration.builder()
-                .name(name())
-                .description(description())
-                .parameters(parameters.build())
-                .build());
+            return Optional.of(declaration);
         }
 
         @Override
@@ -268,14 +271,14 @@ public final class PensieveTools {
          * Hand the model either the applet's answer or the reason it failed.
          *
          * <p>A refusal is returned rather than thrown so the model can explain
-         * it, as {@link WeilA2A#remoteTool} does with a remote agent's
-         * error.</p>
+         * it, or correct its call, as {@link WeilA2A#remoteTool} does with a
+         * remote agent's error.</p>
          */
         private Map<String, Object> invoke(Map<String, Object> args) {
             try {
-                JsonNode result = dispatch(args);
+                JsonNode result = memory.invoke(name(), arguments(args));
                 Map<String, Object> out = new LinkedHashMap<>();
-                out.put("result", result == null ? null : result);
+                out.put("result", result);
                 return out;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -285,68 +288,19 @@ public final class PensieveTools {
             }
         }
 
-        private JsonNode dispatch(Map<String, Object> args) throws Exception {
-            return switch (name()) {
-                case "remember_entity" -> memory.rememberEntity(
-                    str(args, "name"), str(args, "entity_type"), strings(args, "observations"));
-                case "remember_relation" -> memory.rememberRelation(
-                    str(args, "source"), str(args, "relation"), str(args, "target"));
-                case "remember_batch" -> memory.rememberBatch(str(args, "graph_json"));
-                case "add_observations" -> memory.addObservations(
-                    str(args, "entity"), strings(args, "observations"));
-                case "forget_observations" -> memory.forgetObservations(
-                    str(args, "entity"), strings(args, "observations"));
-                case "forget_entities" -> memory.forgetEntities(strings(args, "names"));
-                case "forget_relation" -> memory.forgetRelation(
-                    str(args, "source"), str(args, "relation"), str(args, "target"));
-                case "recall_entity" -> memory.recallEntity(str(args, "name"));
-                case "search_memory" -> memory.searchMemory(
-                    str(args, "text"), integer(args, "limit"));
-                case "traverse" -> memory.traverse(
-                    str(args, "start"), str(args, "relation"),
-                    str(args, "direction"), integer(args, "depth"));
-                case "list_relation_types" -> memory.listRelationTypes(str(args, "name"));
-                case "recall_graph" -> memory.recallGraph(integer(args, "limit"));
-                default -> throw new IllegalStateException("unknown memory tool: " + name());
-            };
-        }
-
-        private static String str(Map<String, Object> args, String key) {
-            Object value = args.get(key);
-            return value == null ? null : String.valueOf(value);
-        }
-
-        private static Integer integer(Map<String, Object> args, String key) {
-            Object value = args.get(key);
-            if (value == null) {
-                return null;
-            }
-            if (value instanceof Number n) {
-                return n.intValue();
-            }
-            try {
-                return Integer.valueOf(String.valueOf(value).trim());
-            } catch (NumberFormatException e) {
-                return null;
-            }
-        }
-
-        /** A model may send a single string where a list is declared; accept both. */
-        private static List<String> strings(Map<String, Object> args, String key) {
-            Object value = args.get(key);
-            if (value == null) {
-                return List.of();
-            }
-            if (value instanceof List<?> list) {
-                List<String> out = new ArrayList<>(list.size());
-                for (Object item : list) {
-                    if (item != null) {
-                        out.add(String.valueOf(item));
-                    }
-                }
+        /** The model's arguments, each brought to its declared shape; undeclared ones pass as they are. */
+        private Map<String, Object> arguments(Map<String, Object> args) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            if (args == null) {
                 return out;
             }
-            return List.of(String.valueOf(value));
+            JsonNode props = parameters.path("properties");
+            args.forEach((key, value) -> {
+                if (!"agent_id".equals(key)) {
+                    out.put(key, coerce(value, props.get(key)));
+                }
+            });
+            return out;
         }
     }
 }

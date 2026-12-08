@@ -83,12 +83,16 @@ tool wrapping a secured one. `SecuredToolGuard` adds the check to the start of
 ADK's `FunctionTool.runAsync` (and `callLive`) when the first `WeilIdentity` is
 made, so agent code does not change. It checks the agent's own wallet, as the
 plugin does (the identity its `WeilAgentServer` was built with, else the env's,
-else the only one made), and skips a call the plugin already passed. Where the
-JVM cannot attach to itself, run with `-javaagent:weil-wallet.jar`; an ADK whose
-`FunctionTool` changed stops the install with an error rather than leaving tools
-unchecked. `WEIL_SECURED_GUARD=off` leaves the check to the plugin alone. It
-only allows or refuses: audit and trace still need the plugin. On JDK 21 the JVM
-prints a one-time warning that an agent was loaded dynamically;
+else the only one made), and skips a call the plugin already passed. It needs
+the JVM's instrumentation: `-javaagent:weil-wallet.jar` hands it over on any
+Java, a JRE included; without it the guard attaches to the JVM, which needs a
+JDK (`eclipse-temurin:17-jre`, for one, has no `jdk.attach`). When it cannot be
+installed (no attach, or an ADK whose `FunctionTool` changed),
+`WEIL_SECURED_GUARD` decides: unset, one warning and the agent runs on, with
+`@WeilSecured` checked only where the plugin runs; `required`, the agent does
+not start; `off`, it is never tried. `SecuredToolGuard.status()` says which
+happened. It only allows or refuses: audit and trace still need the plugin. On
+JDK 21 the JVM prints a one-time warning that an agent was loaded dynamically;
 `-XX:+EnableDynamicAgentLoading` or `-javaagent` hides it.
 
 The same, built by hand, for several wallets or a plugin of another shape:

@@ -135,7 +135,7 @@ func main() {
 	p := planner.Client().Pensieve()
 	out, err := p.RememberEntity(ctx, planner.Address(), "self", "person", []string{"prefers aisle seats"})
 	fmt.Println("remember_entity:", js(out), errText(err))
-	out, err = p.RecallEntity(ctx, planner.Address(), "self")
+	out, err = p.RecallEntity(ctx, planner.Address(), "self", "person")
 	fmt.Println("recall_entity  :", clip(js(out), 200), errText(err))
 }
 

@@ -26,7 +26,7 @@
 //	go run ./examples/secure_travel -hotels http://127.0.0.1:8002   # a Python hotels agent
 //
 // Every agent acts under its own identity (devnet.Agent), set per agent by
-// WEIL_IDENTITY_<KEY> (an Agent Registry identity) or WEIL_WALLET_<KEY> (a
+// WEIL_IDENTITY_<KEY> (an Agent Registry identity, with its WEIL_SECRET_KEY_<KEY>) or WEIL_WALLET_<KEY> (a
 // wallet.wc file), else ~/.weilliptic/agents/<name>.wc, created on first use:
 //
 //	agent                            identity                <KEY>                   grant

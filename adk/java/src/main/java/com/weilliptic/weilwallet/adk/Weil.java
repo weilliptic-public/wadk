@@ -52,8 +52,9 @@ import java.util.function.Supplier;
  *
  * <p>What it reads from the environment:</p>
  * <ul>
- *   <li>{@code WEIL_AGENT_KEY} (or {@code WEIL_WALLET_FILE}) and
- *       {@code SENTINEL_HOST}: the agent's wallet, loaded once per process
+ *   <li>{@code WEIL_AGENT_KEY} and {@code WEIL_AGENT_SECRET_KEY} (or
+ *       {@code WEIL_WALLET_FILE}) and {@code SENTINEL_HOST}: the agent's
+ *       wallet, loaded once per process
  *       and shared by everything here;</li>
  *   <li>{@code WEIL_SERVICE}: for {@link #toSecureA2a} given no service, the
  *       subgroup a caller must hold Execution or Management in to reach the
@@ -92,8 +93,8 @@ public final class Weil {
     private Weil() {}
 
     /**
-     * The agent's wallet, from WEIL_AGENT_KEY (with SENTINEL_HOST when set)
-     * or WEIL_WALLET_FILE. The wallet itself is loaded the first time it is
+     * The agent's wallet, from WEIL_AGENT_KEY and WEIL_AGENT_SECRET_KEY (with
+     * SENTINEL_HOST when set) or WEIL_WALLET_FILE. The wallet itself is loaded the first time it is
      * used, not here: plugins, servers and the web UI can be set up, and
      * start, before it is reachable. Stopping the process flushes and closes it.
      */
@@ -228,23 +229,6 @@ public final class Weil {
     }
 
     /**
-     * Serve {@code agent} over A2A where callers reach it at {@code url},
-     * callers checked on {@code service}: as Python's
-     * {@code to_secure_a2a(host=..., port=..., protocol=..., rpc_path=...)}.
-     *
-     * <p>{@code url} goes in the agent card, and its path is the path served,
-     * such as {@code http://127.0.0.1:8021/} or
-     * {@code https://agents.example.com/catalog}. An {@code http} URL with a
-     * port is served directly on that port; an {@code https} one, or one
-     * without a port, names a proxy in front, and the agent listens on
-     * {@code PORT} (else 8001). See {@link WeilAgentServer.Builder#url}.</p>
-     */
-    public static void toSecureA2a(BaseAgent agent, String url, String service, WeilAction... extra)
-        throws IOException {
-        secureA2aServer(agent, service, extra).url(url).build().start();
-    }
-
-    /**
      * As {@link #secureA2aServer(BaseAgent, String, WeilAction...)}, for an ADK
      * {@link App}: its root agent is served with the App's settings (context
      * caching, event compaction, resumability) and plugins kept, the Weil
@@ -270,12 +254,6 @@ public final class Weil {
     public static void toSecureA2a(App app, int port, String service, WeilAction... extra)
         throws IOException {
         secureA2aServer(app, service, extra).port(port).build().start();
-    }
-
-    /** As {@link #toSecureA2a(BaseAgent, String, String, WeilAction...)}, for an ADK {@link App}. */
-    public static void toSecureA2a(App app, String url, String service, WeilAction... extra)
-        throws IOException {
-        secureA2aServer(app, service, extra).url(url).build().start();
     }
 
     /** Serve an ADK {@link App} over A2A on {@code port}, callers checked on WEIL_SERVICE. */
@@ -573,11 +551,17 @@ public final class Weil {
      */
     private static WeilIdentity loadIdentity() {
         String apiKey = System.getenv("WEIL_AGENT_KEY");
+        String secretKey = System.getenv("WEIL_AGENT_SECRET_KEY");
         String host = System.getenv("SENTINEL_HOST");
         if (apiKey != null && !apiKey.isBlank()) {
-            return host != null && !host.isBlank()
-                ? WeilIdentity.deferred(() -> WeilClient.fromApiKey(apiKey, null, host), host)
-                : WeilIdentity.deferred(() -> WeilClient.fromApiKey(apiKey), null);
+            String sentinel = host != null && !host.isBlank() ? host : null;
+            return WeilIdentity.deferred(() -> {
+                if (secretKey == null || secretKey.isBlank()) {
+                    throw new IllegalStateException("set WEIL_AGENT_SECRET_KEY, the agent auth"
+                        + " secret key returned with WEIL_AGENT_KEY");
+                }
+                return WeilClient.fromIdentity(apiKey, secretKey, sentinel);
+            }, sentinel);
         }
         String walletFile = System.getenv("WEIL_WALLET_FILE");
         return WeilIdentity.deferred(() -> {

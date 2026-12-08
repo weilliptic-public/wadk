@@ -7,13 +7,21 @@ import contextvars
 import inspect
 import json
 import uuid
-import time
 from typing import Any, Iterator, Optional, Union
 
-from .adk import _caller_wallet, _elapsed_ms, _now_iso, _own_wallet, _record_token_usage
-from .mcp import _secured_tool_info, reset_current_wallet_addr, set_current_wallet_addr
+from .adk import _record_token_usage, _secure_config, secure_a2a_app
+from .agents.weil import (
+    _as_weil_agent,
+    _audit as _write_audit,
+    _caller_wallet,
+    _inner,
+    _now_iso,
+    _own_wallet,
+)
+from .mcp import _run_sync, _secured_tool_info, reset_current_wallet_addr, set_current_wallet_addr
 from .memory import append_unique_tools, make_langchain_pensieve_tools
 from .tracer import (
+    TRACE_REPLY_KEY,
     arecord_tool_call,
     begin_trace,
     current_parent_id,
@@ -21,6 +29,7 @@ from .tracer import (
     finish_trace_sync,
     is_async_stream,
     is_sync_stream,
+    joined_trace_events,
     record_tool_call,
     root_from_call,
     trace_parent,
@@ -32,13 +41,6 @@ _FACTORY_IDENTITY: contextvars.ContextVar[Any] = contextvars.ContextVar(
     "weil_langchain_factory_identity",
     default=None,
 )
-
-_SECURE_A2A_ATTR = "__weil_secure_a2a__"
-
-
-def _secure_config(agent: Any) -> dict[str, Any]:
-    return getattr(agent, _SECURE_A2A_ATTR, {}) or {}
-
 
 @contextlib.contextmanager
 def _factory_identity(agent: Any) -> Iterator[None]:
@@ -78,7 +80,13 @@ def create_agent(
         middleware=[weil_middleware, *list(middleware or [])],
         **kwargs,
     )
-    _wrap_invocations(owner, agent, audit=False, verify=True)
+    # The middleware is built before the graph exists, so the factory proxy
+    # this owner wraps still has no agent. Bind the graph for agent audits.
+    try:
+        object.__setattr__(owner, "_langchain_agent", agent)
+    except Exception:
+        pass
+    _wrap_invocations(owner, agent, verify=True)
     return agent
 
 
@@ -110,7 +118,7 @@ def secure_middleware(
                 _run_sync_audit(
                     resolved_owner,
                     "langchain.agent.before",
-                    **_agent_context(resolved_owner, state),
+                    **_agent_context(resolved_owner),
                 )
             return None
 
@@ -119,7 +127,7 @@ def secure_middleware(
                 await _audit(
                     resolved_owner,
                     "langchain.agent.before",
-                    **_agent_context(resolved_owner, state),
+                    **_agent_context(resolved_owner),
                 )
             return None
 
@@ -129,7 +137,7 @@ def secure_middleware(
                 _run_sync_audit(
                     resolved_owner,
                     "langchain.agent.after",
-                    **_agent_context(resolved_owner, state, final=True),
+                    **_agent_context(resolved_owner),
                     usage_metadata=usage_metadata,
                 )
                 _run_sync_record_token_usage(resolved_owner, token_usage)
@@ -141,7 +149,7 @@ def secure_middleware(
                 await _audit(
                     resolved_owner,
                     "langchain.agent.after",
-                    **_agent_context(resolved_owner, state, final=True),
+                    **_agent_context(resolved_owner),
                     usage_metadata=usage_metadata,
                 )
                 await _record_token_usage(resolved_owner, token_usage)
@@ -162,13 +170,13 @@ def secure_middleware(
             parent_id = current_parent_id()
             event_id = str(uuid.uuid4())
             framework_call_id = _tool_call_id(request)
-            started = time.monotonic()
             try:
                 if audit:
                     _run_sync_audit(
                         resolved_owner,
                         "langchain.tool.before",
-                        **{**_tool_context(resolved_owner, request), **_secured_tool_args(request)},
+                        **_tool_context(resolved_owner, request), 
+                        **_audit_tool_args(request),
                     )
                 with trace_parent(event_id):
                     try:
@@ -178,11 +186,7 @@ def secure_middleware(
                             _run_sync_audit(
                                 resolved_owner,
                                 "langchain.tool.after",
-                                **_tool_context(resolved_owner, request),
-                                status="error",
-                                error=type(exc).__name__,
-                                error_message=str(exc),
-                                elapsed_ms=_elapsed_ms(started),
+                                **_tool_error_fields(resolved_owner, request, exc),
                             )
                         raise
                 record_tool_call(
@@ -200,15 +204,9 @@ def secure_middleware(
                     _run_sync_audit(
                         resolved_owner,
                         "langchain.tool.after",
-                        **{
-                            **_tool_context(resolved_owner, request),
-                            **_secured_tool_response(
-                                request,
-                                result,
-                            ),
-                        },
+                        **_tool_context(resolved_owner, request), 
+                        **_audit_tool_response(request, result),
                         usage_metadata=usage_metadata,
-                        elapsed_ms=_elapsed_ms(started),
                     )
                     _run_sync_record_token_usage(resolved_owner, token_usage)
                 return result
@@ -220,13 +218,13 @@ def secure_middleware(
             parent_id = current_parent_id()
             event_id = str(uuid.uuid4())
             framework_call_id = _tool_call_id(request)
-            started = time.monotonic()
             try:
                 if audit:
                     await _audit(
                         resolved_owner,
                         "langchain.tool.before",
-                        **{**_tool_context(resolved_owner, request), **_secured_tool_args(request)},
+                        **_tool_context(resolved_owner, request), 
+                        **_audit_tool_args(request),
                     )
                 with trace_parent(event_id):
                     try:
@@ -236,11 +234,7 @@ def secure_middleware(
                             await _audit(
                                 resolved_owner,
                                 "langchain.tool.after",
-                                **_tool_context(resolved_owner, request),
-                                status="error",
-                                error=type(exc).__name__,
-                                error_message=str(exc),
-                                elapsed_ms=_elapsed_ms(started),
+                                **_tool_error_fields(resolved_owner, request, exc),
                             )
                         raise
                 await arecord_tool_call(
@@ -257,15 +251,9 @@ def secure_middleware(
                     await _audit(
                         resolved_owner,
                         "langchain.tool.after",
-                        **{
-                            **_tool_context(resolved_owner, request),
-                            **_secured_tool_response(
-                                request,
-                                result,
-                            ),
-                        },
+                        **_tool_context(resolved_owner, request), 
+                        **_audit_tool_response(request, result),
                         usage_metadata=usage_metadata,
-                        elapsed_ms=_elapsed_ms(started),
                     )
                     await _record_token_usage(resolved_owner, token_usage)
                 return result
@@ -287,25 +275,25 @@ def setup_secure_langchain(
     LangChain middleware is compiled into the graph at ``create_agent(...)``
     time, so per-tool hooks need ``weil_ai.langchain.create_agent`` inside a
     ``@weil_ai.agent`` factory. This fallback only wraps top-level invocation:
-    it records ``langchain.agent.before``/``after`` and runs the whole
-    invocation under the agent's wallet.
+    it runs the whole invocation under the agent's wallet without audit hooks.
+    The ``audit`` argument is retained for compatibility.
     """
 
-    owner = _as_weil_agent(agent)
-    inner = getattr(owner, "inner_agent", agent)
+    owner = _as_weil_agent(agent, "setup_secure_langchain()")
+    inner = _inner(owner)
     if pensieve:
         _install_pensieve_tools(owner, inner)
 
     if getattr(inner, "__weil_langchain_wrapped__", False):
         return agent
 
-    _wrap_invocations(owner, inner, audit=audit, verify=verify)
+    _wrap_invocations(owner, inner, verify=verify)
 
     setattr(inner, "__weil_langchain_wrapped__", True)
     return agent
 
 
-def _wrap_invocations(owner: Any, inner: Any, *, audit: bool, verify: bool) -> None:
+def _wrap_invocations(owner: Any, inner: Any, *, verify: bool) -> None:
     if getattr(inner, "__weil_langchain_wrapped__", False):
         return
     for name in ("invoke", "stream"):
@@ -313,14 +301,14 @@ def _wrap_invocations(owner: Any, inner: Any, *, audit: bool, verify: bool) -> N
             setattr(
                 inner,
                 name,
-                _wrap_sync_invocation(owner, getattr(inner, name), audit, verify),
+                _wrap_sync_invocation(owner, getattr(inner, name), verify),
             )
 
     if hasattr(inner, "ainvoke"):
         setattr(
             inner,
             "ainvoke",
-            _wrap_async_invocation(owner, inner.ainvoke, audit, verify),
+            _wrap_async_invocation(owner, inner.ainvoke, verify),
         )
 
     # astream must stay a plain call that returns an async iterator: LangGraph's
@@ -329,7 +317,7 @@ def _wrap_invocations(owner: Any, inner: Any, *, audit: bool, verify: bool) -> N
         setattr(
             inner,
             "astream",
-            _wrap_async_stream_invocation(owner, inner.astream, audit, verify),
+            _wrap_async_stream_invocation(owner, inner.astream, verify),
         )
 
     setattr(inner, "__weil_langchain_wrapped__", True)
@@ -367,20 +355,16 @@ def _install_pensieve_tools(owner: Any, agent: Any) -> None:
         return
 
 
-def _wrap_sync_invocation(owner: Any, fn: Any, audit: bool, verify: bool) -> Any:
+def _wrap_sync_invocation(owner: Any, fn: Any, verify: bool) -> Any:
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         trace = begin_trace(owner, root_from_call(args, kwargs))
         tokens = _set_langchain_wallet_context(owner, verify=verify)
         cleanup_deferred = False
         try:
-            if audit:
-                _run_sync_audit(owner, "langchain.invoke.before")
             result = fn(*args, **kwargs)
             if is_sync_stream(result):
                 cleanup_deferred = True
-                return _wrap_sync_stream(owner, result, trace, tokens, audit)
-            if audit:
-                _run_sync_audit(owner, "langchain.invoke.after")
+                return _wrap_sync_stream(owner, result, trace, tokens)
             try:
                 finish_trace_sync(trace)
             except Exception:
@@ -397,22 +381,18 @@ def _wrap_sync_invocation(owner: Any, fn: Any, audit: bool, verify: bool) -> Any
     return wrapper
 
 
-def _wrap_async_invocation(owner: Any, fn: Any, audit: bool, verify: bool) -> Any:
+def _wrap_async_invocation(owner: Any, fn: Any, verify: bool) -> Any:
     async def wrapper(*args: Any, **kwargs: Any) -> Any:
         trace = begin_trace(owner, root_from_call(args, kwargs))
         tokens = _set_langchain_wallet_context(owner, verify=verify)
         cleanup_deferred = False
         try:
-            if audit:
-                await _audit(owner, "langchain.invoke.before")
             result = fn(*args, **kwargs)
             if inspect.isawaitable(result):
                 result = await result
             if is_async_stream(result):
                 cleanup_deferred = True
-                return _wrap_async_stream(owner, result, trace, tokens, audit)
-            if audit:
-                await _audit(owner, "langchain.invoke.after")
+                return _wrap_async_stream(owner, result, trace, tokens)
             try:
                 await finish_trace(trace)
             except Exception:
@@ -429,7 +409,7 @@ def _wrap_async_invocation(owner: Any, fn: Any, audit: bool, verify: bool) -> An
     return wrapper
 
 
-def _wrap_async_stream_invocation(owner: Any, fn: Any, audit: bool, verify: bool) -> Any:
+def _wrap_async_stream_invocation(owner: Any, fn: Any, verify: bool) -> Any:
     """Wrap ``astream`` so it returns an async iterator right away.
 
     Use a regular ``def`` because LangGraph uses ``async for`` directly on the
@@ -446,12 +426,8 @@ def _wrap_async_stream_invocation(owner: Any, fn: Any, audit: bool, verify: bool
             trace = begin_trace(owner, root_from_call(args, kwargs))
             tokens = _set_langchain_wallet_context(owner, verify=verify)
             try:
-                if audit:
-                    await _audit(owner, "langchain.invoke.before")
                 async for item in fn(*args, **kwargs):
                     yield item
-                if audit:
-                    await _audit(owner, "langchain.invoke.after")
             finally:
                 reset_current_wallet_addr(tokens)
                 try:
@@ -464,7 +440,7 @@ def _wrap_async_stream_invocation(owner: Any, fn: Any, audit: bool, verify: bool
     return wrapper
 
 
-def _wrap_sync_stream(owner: Any, result: Any, trace: Any, tokens: Any, audit: bool) -> Any:
+def _wrap_sync_stream(owner: Any, result: Any, trace: Any, tokens: Any) -> Any:
     """Wrap a LangChain sync stream so cleanup happens after consumption.
 
     Streaming invocations keep wallet context and trace state alive until the
@@ -475,8 +451,6 @@ def _wrap_sync_stream(owner: Any, result: Any, trace: Any, tokens: Any, audit: b
         try:
             for item in result:
                 yield item
-            if audit:
-                _run_sync_audit(owner, "langchain.invoke.after")
             try:
                 finish_trace_sync(trace)
             except Exception:
@@ -491,18 +465,15 @@ def _wrap_sync_stream(owner: Any, result: Any, trace: Any, tokens: Any, audit: b
     return iterator()
 
 
-def _wrap_async_stream(owner: Any, result: Any, trace: Any, tokens: Any, audit: bool) -> Any:
+def _wrap_async_stream(owner: Any, result: Any, trace: Any, tokens: Any) -> Any:
     """Wrap a LangChain async stream so cleanup happens after consumption.
 
-    This mirrors :func:`_wrap_sync_stream` for async iterators and defers the
-    after-invocation audit record until the stream has completed normally.
+    This mirrors :func:`_wrap_sync_stream` for async iterators.
     """
     async def iterator() -> Any:
         try:
             async for item in result:
                 yield item
-            if audit:
-                await _audit(owner, "langchain.invoke.after")
             try:
                 await finish_trace(trace)
             except Exception:
@@ -527,12 +498,6 @@ def _current_identity() -> Any:
     return owner
 
 
-def _as_weil_agent(agent: Any) -> Any:
-    if hasattr(agent, "get_auth_headers") and hasattr(agent, "_audit_async"):
-        return agent
-    raise TypeError("setup_secure_langchain() requires an object wrapped with weil_ai.agent")
-
-
 def _set_langchain_wallet_context(owner: Any, *, verify: bool) -> tuple[Any, Any, Any, Any]:
     return set_current_wallet_addr(
         owner._wallet_auth_address(),
@@ -543,26 +508,11 @@ def _set_langchain_wallet_context(owner: Any, *, verify: bool) -> tuple[Any, Any
 
 
 async def _audit(owner: Any, event: str, **fields: Any) -> None:
-    try:
-        inner = getattr(owner, "inner_agent", owner)
-        service = _secure_config(inner).get("service") if inner is not None else None
-        payload = {
-            "event": event,
-            "ts": _now_iso(),
-            **({"service": service} if service is not None else {}),
-            **{k: v for k, v in fields.items() if v is not None},
-        }
-        result = owner._audit_async(json.dumps(payload, default=repr))
-        if inspect.isawaitable(result):
-            await result
-    except Exception:
-        return
+    await _write_audit(owner, event, **fields)
 
 
 def _run_sync_audit(owner: Any, event: str, **fields: Any) -> None:
     try:
-        from .mcp import _run_sync
-
         _run_sync(_audit(owner, event, **fields))
     except Exception:
         return
@@ -572,8 +522,6 @@ def _run_sync_record_token_usage(owner: Any, token_usage: Any) -> None:
     if token_usage is None:
         return
     try:
-        from .mcp import _run_sync
-
         _run_sync(_record_token_usage(owner, token_usage))
     except Exception:
         return
@@ -593,48 +541,39 @@ def _run_context() -> dict[str, Any]:
     }
 
 
-def _agent_context(owner: Any, state: Any, *, final: bool = False) -> dict[str, Any]:
+def _agent_name(owner: Any) -> Optional[str]:
+    """Name of the LangChain graph this owner built or wraps, if it has one."""
+    return getattr(getattr(owner, "_langchain_agent", None) or _inner(owner), "name", None)
+
+
+def _agent_context(owner: Any) -> dict[str, Any]:
     """Who ran, under which wallet, for whom: the LangChain twin of ADK's
     adk.agent.* fields. Metadata only; message text is never recorded."""
     context = _run_context()
-    inner = getattr(owner, "inner_agent", owner)
+    graph = getattr(owner, "_langchain_agent", None) or _inner(owner)
     context.update(
         {
-            "agent": context.get("agent") or getattr(inner, "name", None),
-            "agent_type": type(inner).__name__,
+            "agent": context.get("agent") or _agent_name(owner),
+            "service": _secure_config(graph).get("service"),
             "wallet": _own_wallet(owner),
             "caller_wallet": _caller_wallet(owner),
-            "state": _state_summary(state),
         }
     )
-    if final and isinstance(state, dict):
-        messages = state.get("messages") or []
-        last = messages[-1] if messages else None
-        context["tool_calls"] = sum(
-            len(getattr(m, "tool_calls", None) or []) for m in messages
-        )
-        context["last_message_type"] = type(last).__name__ if last is not None else None
     return context
 
 
 def _tool_context(owner: Any, request: Any) -> dict[str, Any]:
-    return {
-        **_run_context(),
-        "tool": _tool_name(request),
-        "tool_call_id": _tool_call_id(request),
-        "wallet": _own_wallet(owner),
-        "caller_wallet": _caller_wallet(owner),
-    }
-
-
-def _state_summary(state: Any) -> dict[str, Any]:
-    if not isinstance(state, dict):
-        return {"type": type(state).__name__}
-    messages = state.get("messages") or []
-    return {
-        "keys": sorted(str(key) for key in state.keys()),
-        "message_count": len(messages) if hasattr(messages, "__len__") else None,
-    }
+    context = _run_context()
+    context.update(
+        {
+            "agent": context.get("agent") or _agent_name(owner),
+            "tool": _tool_name(request),
+            "tool_call_id": _tool_call_id(request),
+            "wallet": _own_wallet(owner),
+            "caller_wallet": _caller_wallet(owner),
+        }
+    )
+    return context
 
 
 def _tool_name(request: Any) -> Optional[str]:
@@ -738,33 +677,32 @@ def _langchain_message_tool_call_id(tool_call: Any) -> Optional[str]:
     return str(value) if value else None
 
 
-def _secured_tool_args(request: Any) -> dict[str, Any]:
-    """Arguments of a @secured tool call, for the before-tool audit record."""
-    secured = _secured_tool_info(getattr(request, "tool", None))
-    if secured is None:
-        return {}
-    call = getattr(request, "tool_call", None)
+def _audit_tool_args(request: Any) -> dict[str, Any]:
+    """Arguments of a tool call, for the before-tool audit record."""
     return {
-        **secured,
-        "tool_call_id": _tool_call_id(request),
-        "args": call.get("args") if isinstance(call, dict) else None,
+        **(_secured_tool_info(getattr(request, "tool", None)) or {}),
+        "args": _tool_args(request),
     }
 
 
-def _secured_tool_response(
+def _audit_tool_response(
     request: Any,
     result: Any,
 ) -> dict[str, Any]:
-    """Response of a @secured tool call, for the after-tool audit record."""
-    secured = _secured_tool_info(getattr(request, "tool", None))
-    if secured is None:
-        return {}
-    response = _decode_json(getattr(result, "content", result))
+    """Response of a tool call, for the after-tool audit record."""
     return {
-        **secured,
-        "tool_call_id": _tool_call_id(request),
+        **(_secured_tool_info(getattr(request, "tool", None)) or {}),
         "status": getattr(result, "status", None),
-        "response": response,
+        "response": _tool_result(result),
+    }
+
+
+def _tool_error_fields(owner: Any, request: Any, error: Exception) -> dict[str, Any]:
+    return {
+        **_tool_context(owner, request),
+        "status": "error",
+        "error": type(error).__name__,
+        "error_message": str(error),
     }
 
 
@@ -802,12 +740,14 @@ def to_secure_a2a(
     from a2a.types import AgentCapabilities, AgentCard, AgentInterface, AgentSkill
     from starlette.applications import Starlette
 
-    from .adk import secure_a2a_app
-
     class Executor(AgentExecutor):
         async def execute(self, context: Any, event_queue: Any) -> None:
             reply = await agent.inner_agent.run(context.get_user_input())
-            await event_queue.enqueue_event(new_text_message(reply or ""))
+            message = new_text_message(reply or "")
+
+            if events := joined_trace_events():
+                message.metadata.update({TRACE_REPLY_KEY: events.copy()})
+            await event_queue.enqueue_event(message)
 
         async def cancel(self, context: Any, event_queue: Any) -> None:
             raise NotImplementedError

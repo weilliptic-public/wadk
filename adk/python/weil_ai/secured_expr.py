@@ -9,9 +9,9 @@ parentheses override::
     atom     :=  "!" atom  |  "(" rule ")"  |  name
 
 A *name* is ``"subgroup.org"`` or just ``"org"`` for org-level, written bare
-(``engg.weil``) or quoted (``"engg.weil"``). The last ``.``-segment is the
+(``engg.acme``) or quoted (``"engg.acme"``). The last ``.``-segment is the
 org; any segments before it are the subgroup, joined by ``_`` —
-``"a.b.weil"`` is subgroup ``a_b`` in org ``weil``.
+``"a.b.acme"`` is subgroup ``a_b`` in org ``acme``.
 
 Evaluation is three-valued: ``True``, ``False``, or ``None`` when a check
 could not be completed (missing identity applet, failed call). ``None`` is
@@ -71,8 +71,8 @@ _TOKEN_RE = re.compile(
     r"""
     \s*(?:
         (?P<op>\|\||&&|!=|[()&|!])          # operators (|| && != rejected below)
-      | "(?P<quoted>[^"]*)"                  # "engg.weil"
-      | (?P<bare>[A-Za-z0-9_\-.:]+)          # engg.weil
+      | "(?P<quoted>[^"]*)"                  # "engg.acme"
+      | (?P<bare>[A-Za-z0-9_\-.:]+)          # engg.acme
     )
     """,
     re.VERBOSE,
@@ -80,7 +80,7 @@ _TOKEN_RE = re.compile(
 
 
 def split_secured_literal(literal: str) -> tuple[str, str]:
-    """``"engg.team.weil"`` → ``("weil", "engg_team")``; ``"weil"`` → ``("weil", "")``.
+    """``"engg.team.acme"`` → ``("acme", "engg_team")``; ``"acme"`` → ``("acme", "")``.
 
     """
     items = literal.split(".")
@@ -188,7 +188,7 @@ class _Parser:
 
 @lru_cache(maxsize=256)
 def parse_secured_expr(rule: str) -> SecuredExpr:
-    """Parse a secured rule such as ``"infrastructure.weil & !finance.weil"``.
+    """Parse a secured rule such as ``"infrastructure.acme & !finance.acme"``.
 
     Raises:
         SecuredExprError: the rule is empty or malformed.
@@ -272,7 +272,7 @@ async def evaluate_root_first(
     2. If that check is a definite yes for every org, access is granted and
        the rule is not evaluated at all.
     3. Otherwise each condition is *org-level OR subgroup key*:
-       ``"engg.weil"`` passes on the org-level ``weil`` key, else on
+       ``"engg.acme"`` passes on the org-level ``weil`` key, else on
        ``engg_<addr>``. An org-only condition (``"weil"``) is just the
        org-level result.
 

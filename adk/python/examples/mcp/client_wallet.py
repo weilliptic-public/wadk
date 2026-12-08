@@ -1,52 +1,37 @@
-"""LangChain agent that calls the mcp_server.py MCP server.
+"""Call an MCP server with a wallet-signed request and LangChain tools.
 
-Auth headers are signed with the wallet's private key so the server-side
-weil_middleware() can verify ownership before any tool is called.
+Run from the repository root:
+    python examples/mcp/server.py       # terminal 1
+    OPENAI_API_KEY=... python examples/mcp/client_wallet.py  # terminal 2
 
-Usage:
-    # start the server first
-    python examples/mcp/server.py
-
-    # then run this client
-    python examples/mcp/client_wallet.py
+Set WEIL_WALLET_FILE if the wallet export is not ./wallet.wc. The server's
+``weil_middleware()`` checks the signature before allowing its secured tools.
 """
 
 import asyncio
 import os
+from pathlib import Path
+
+from langchain.agents import create_agent
 from langchain_mcp_adapters.tools import load_mcp_tools
 from langchain_openai import ChatOpenAI
-from langgraph.prebuilt import create_react_agent
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
-from weil_wallet import Wallet, WeilClient
+from weil_wallet import Wallet
+
 from weil_ai.auth import build_auth_headers
 
+# Change this URL to connect to another Streamable HTTP MCP server.
 MCP_SERVER_URL = "http://localhost:8001/mcp"
 
 
-def create_weil_client() -> WeilClient:
-    """Load wallet export file and return a WeilClient."""
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-
-    for candidate in (
-        os.path.join(script_dir, "wallet.wc"),
-        "wallet.wc",
-        os.path.join(os.path.dirname(script_dir), "wallet.wc"),
-        os.path.join(os.path.dirname(os.path.dirname(script_dir)), "wallet.wc"),
-    ):
-        if os.path.isfile(candidate):
-            wallet = Wallet.from_account_export_file(candidate)
-            return WeilClient(wallet)
-    raise FileNotFoundError(
-        "wallet.wc not found. Place it next to this script, in examples/, python/, or cwd."
-    )
-
-
-client = create_weil_client()
-
-
 async def run(query: str) -> None:
-    headers = build_auth_headers(client._wallet)
+    # This example signs locally with the wallet export. Use an identity-backed
+    # signer instead when the caller's key is held by Sentinel.
+    wallet = Wallet.from_account_export_file(
+        Path(os.environ.get("WEIL_WALLET_FILE", "wallet.wc"))
+    )
+    headers = build_auth_headers(wallet)
 
     async with streamablehttp_client(MCP_SERVER_URL, headers=headers) as (
         read,
@@ -56,14 +41,23 @@ async def run(query: str) -> None:
         async with ClientSession(read, write) as session:
             await session.initialize()
 
+            # The agent can only call tools exposed by this MCP server. Add or
+            # remove server tools to change what this client can ask it to do.
             tools = await load_mcp_tools(session)
             llm = ChatOpenAI(
-                model="gpt-4o-mini",
+                # Set OPENAI_MODEL to try another model supported by your account.
+                model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
                 temperature=0,
                 api_key=os.environ["OPENAI_API_KEY"],
             )
-            agent = create_react_agent(llm, tools)
+            agent = create_agent(
+                model=llm,
+                tools=tools,
+                # Change this instruction to guide how the agent uses the MCP tools.
+                system_prompt="Answer using the tools available from the MCP server.",
+            )
 
+            # Change the query passed to run() below to try another server task.
             response = await agent.ainvoke(
                 {"messages": [{"role": "user", "content": query}]}
             )

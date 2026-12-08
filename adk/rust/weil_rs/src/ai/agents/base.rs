@@ -34,8 +34,14 @@ impl BaseAgentHelper {
     /// # Errors
     ///
     /// Returns an error if the contract call fails or the response cannot be parsed.
-    pub fn run_task(&self, mcp_contract_addresses: Vec<String>, server_names: Vec<String>, model: Model, model_key: Option<String>, task_prompt: String) -> Result<String> {
-
+    pub fn run_task(
+        &self,
+        mcp_contract_addresses: Vec<String>,
+        server_names: Vec<String>,
+        model: Model,
+        model_key: Option<String>,
+        task_prompt: String,
+    ) -> Result<String> {
         #[derive(Debug, Serialize)]
         struct run_taskArgs {
             mcp_contract_addresses: Vec<String>,
@@ -45,7 +51,16 @@ impl BaseAgentHelper {
             task_prompt: String,
         }
 
-        let serialized_args = Some(serde_json::to_string(&run_taskArgs { mcp_contract_addresses, server_names, model, model_key, task_prompt }).unwrap());
+        let serialized_args = Some(
+            serde_json::to_string(&run_taskArgs {
+                mcp_contract_addresses,
+                server_names,
+                model,
+                model_key,
+                task_prompt,
+            })
+            .unwrap(),
+        );
 
         let resp = Runtime::call_contract::<String>(
             self.contract_id.to_string(),

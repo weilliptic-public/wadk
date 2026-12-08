@@ -253,6 +253,7 @@ public final class PermissionGate {
                 }
                 Requirement required = requirementOf(ev.tool());
                 check(ev, identity, required.service(), sentinelHost, !required.admin());
+                SecuredToolGuard.approved(ev);
                 return null;
             })
             .done();
@@ -261,10 +262,11 @@ public final class PermissionGate {
     /**
      * The {@code @WeilSecured} tools an {@link AgentTool} would run unchecked:
      * those anywhere in its agent's tree when it was made without plugins, and
-     * none otherwise.
+     * none otherwise, or when {@link SecuredToolGuard} checks them inside the tool.
      */
     static List<String> uncheckedInside(BaseTool tool) {
-        if (!(tool instanceof AgentTool agentTool) || includesPlugins(agentTool)) {
+        if (!(tool instanceof AgentTool agentTool) || includesPlugins(agentTool)
+            || SecuredToolGuard.active()) {
             return List.of();
         }
         List<String> secured = new ArrayList<>();
@@ -335,17 +337,37 @@ public final class PermissionGate {
     private static void check(
         WeilEvent ev, WeilIdentity identity, String svcName, String sentinelHost,
         boolean allowExecution) throws Exception {
-        String wallet = checkedWallet(ev, identity);
+        String refusal = refusal(checkedWallet(ev, identity), identity, ev.toolName(), svcName,
+            sentinelHost, allowExecution);
+        if (refusal != null) {
+            throw new WeilAction.VetoException(refusal);
+        }
+    }
+
+    /**
+     * {@code identity}'s own wallet checked for {@code toolName} on
+     * {@code svcName}, its verdict published: the refusal, or null when it
+     * may run. For {@link SecuredToolGuard}, which checks without a plugin.
+     */
+    static String toolRefusal(
+        WeilIdentity identity, String toolName, String svcName, boolean admin, String sentinelHost)
+        throws Exception {
+        return refusal(identity.address(), identity, toolName, svcName, sentinelHost, !admin);
+    }
+
+    private static String refusal(
+        String wallet, WeilIdentity publisher, String toolName, String svcName, String sentinelHost,
+        boolean allowExecution) throws Exception {
         String grantedBy = grantedBy(wallet, svcName, sentinelHost, allowExecution);
-        for (Call verdict : toolVerdictCalls(wallet, ev.toolName(), svcName, !allowExecution, grantedBy)) {
-            publishVerdict(identity, verdict);
+        for (Call verdict : toolVerdictCalls(wallet, toolName, svcName, !allowExecution, grantedBy)) {
+            publishVerdict(publisher, verdict);
         }
-        if (grantedBy == null) {
-            throw new WeilAction.VetoException(
-                "Permission denied: wallet " + wallet + " does not have permission to run "
-                    + (ev.toolName() == null ? "this tool" : ev.toolName()) + ". It needs "
-                    + toolPurposes(!allowExecution) + " permission in " + svcName + ".");
+        if (grantedBy != null) {
+            return null;
         }
+        return "Permission denied: wallet " + wallet + " does not have permission to run "
+            + (toolName == null ? "this tool" : toolName) + ". It needs "
+            + toolPurposes(!allowExecution) + " permission in " + svcName + ".";
     }
 
     /**

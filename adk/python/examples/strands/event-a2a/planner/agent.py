@@ -31,8 +31,9 @@ def estimate_total(venue_per_day: int, catering_total: int, days: int = 1) -> st
 
 @weil_ai.agent(
     identity=settings.required("WEIL_PLANNER_IDENTITY"),
+    secret_key=settings.required("WEIL_PLANNER_SECRET_KEY"),
     sentinel_host=settings.SENTINEL_HOST,
-    verify=False,
+    verify=settings.VERIFY_SENTINEL_TLS,
 )
 def create_planner_agent():
     # The remote agents, as tools. Created inside the factory so every request

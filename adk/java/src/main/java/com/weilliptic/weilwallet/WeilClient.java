@@ -46,7 +46,6 @@ public class WeilClient implements AutoCloseable {
     private final ReentrantLock walletLock = new ReentrantLock();
     private volatile ContractId auditContractId;
     private boolean remoteSigning;
-    private Map<String, Object> credentials;
     private JsonNode walletSourceJson;
 
     /**
@@ -61,31 +60,30 @@ public class WeilClient implements AutoCloseable {
     }
 
     /**
-     * Create a WeilClient from an Agent Registry API key.
+     * Create a WeilClient from an Agent Registry identity.
      *
-     * <p>The returned wallet is public-only; transaction signing is delegated to
-     * Sentinel's {@code /sign_payload} endpoint.</p>
+     * <p>{@code secretKey} is the agent auth private key, in hex, returned with
+     * the identity when it was generated. It never leaves this process: it
+     * signs a challenge Sentinel issues for this identity, which Sentinel
+     * checks before it hands out the wallet. The returned wallet is
+     * public-only; transaction signing is delegated to Sentinel's
+     * {@code /sign_payload} endpoint.</p>
      */
-    public static WeilClient fromApiKey(String apiKey) throws IOException, InterruptedException {
-        return fromApiKey(apiKey, null, null);
-    }
-
-    public static WeilClient fromApiKey(String apiKey, Map<String, Object> credentials)
+    public static WeilClient fromIdentity(String identity, String secretKey)
         throws IOException, InterruptedException {
-        return fromApiKey(apiKey, credentials, null);
+        return fromIdentity(identity, secretKey, null);
     }
 
-    public static WeilClient fromApiKey(String apiKey, Map<String, Object> credentials, String sentinelHost)
+    public static WeilClient fromIdentity(String identity, String secretKey, String sentinelHost)
         throws IOException, InterruptedException {
         String host = sentinelHost != null && !sentinelHost.isEmpty() ? sentinelHost : Constants.SENTINEL_HOST;
         HttpClient httpClient = TlsMode.httpClient();
-        JsonNode walletJson = getAgentWalletJson(httpClient, host, apiKey, credentials);
+        JsonNode walletJson = getAgentWalletJson(httpClient, host, identity, secretKey);
         Wallet wallet = Wallet.fromWalletJson(walletJson, true);
         // The connection the wallet was fetched on is kept for the client's
         // calls, so the first of them needs no second TLS handshake.
         WeilClient client = new WeilClient(wallet, null, host, httpClient);
         client.remoteSigning = true;
-        client.credentials = credentials;
         client.walletSourceJson = walletJson;
         return client;
     }
@@ -110,22 +108,27 @@ public class WeilClient implements AutoCloseable {
         this.semaphore = new Semaphore(conc);
         this.auditContractId = null;
         this.remoteSigning = false;
-        this.credentials = null;
         this.walletSourceJson = null;
     }
 
+    /**
+     * Fetch the wallet JSON for an agent identity from Sentinel: a fresh
+     * challenge for the identity, signed with the agent auth secret key, then
+     * {@code { identity, challenge, signature, unmasked }} to
+     * {@code /get_agent_wallet}.
+     */
     private static JsonNode getAgentWalletJson(
         HttpClient httpClient,
         String sentinelHost,
         String apiKey,
-        Map<String, Object> credentials
+        String secretKey
     ) throws IOException, InterruptedException {
+        String challenge = getAgentWalletChallenge(httpClient, sentinelHost, apiKey);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("identity", apiKey);
+        payload.put("challenge", challenge);
+        payload.put("signature", signAgentWalletChallenge(secretKey, apiKey, challenge));
         payload.put("unmasked", false);
-        if (credentials != null) {
-            payload.put("credentials", credentials);
-        }
 
         String url = sentinelHost.replaceAll("/$", "") + "/get_agent_wallet";
         String body = JSON.writeValueAsString(payload);
@@ -167,6 +170,79 @@ public class WeilClient implements AutoCloseable {
             return JSON.readTree(result.asText());
         }
         throw new RuntimeException("agent wallet lookup failed: unexpected response type");
+    }
+
+    /**
+     * A fresh, short-lived challenge bound to {@code identity}, from
+     * {@code /get_agent_wallet_challenge}: signed before the wallet lookup, so
+     * a signature seen once cannot be replayed.
+     */
+    private static String getAgentWalletChallenge(
+        HttpClient httpClient, String sentinelHost, String identity)
+        throws IOException, InterruptedException {
+        String url = sentinelHost.replaceAll("/$", "") + "/get_agent_wallet_challenge";
+        HttpRequest request = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .timeout(Duration.ofSeconds(60))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(
+                JSON.writeValueAsString(Map.of("identity", identity)), StandardCharsets.UTF_8))
+            .build();
+        HttpResponse<String> response;
+        try {
+            response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new IOException("agent wallet challenge request failed: "
+                + (e.getMessage() != null ? e.getMessage() : e.toString()), e);
+        }
+        JsonNode result;
+        try {
+            result = JSON.readTree(response.body());
+        } catch (IOException notJson) {
+            throw new RuntimeException("agent wallet challenge failed: " + response.body().trim(), notJson);
+        }
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new RuntimeException(
+                "agent wallet challenge failed: HTTP " + response.statusCode() + " " + result);
+        }
+        JsonNode challenge = result.get("challenge");
+        if (challenge == null || !challenge.isTextual()) {
+            throw new RuntimeException("agent wallet challenge response missing challenge");
+        }
+        return challenge.asText();
+    }
+
+    /**
+     * The hex signature Sentinel checks for a wallet lookup: secp256k1 with
+     * the agent auth secret key over SHA-256 of
+     * {@code WEIL-GETID-V1 || identity || challenge}, each field
+     * length-prefixed ({@link #encodeFields}), so the signature cannot be
+     * replayed for another identity or another protocol.
+     */
+    static String signAgentWalletChallenge(String secretKey, String identity, String challenge) {
+        String hex = secretKey == null ? "" : secretKey.trim();
+        if (!hex.matches("[0-9a-fA-F]{64}")) {
+            throw new IllegalArgumentException(
+                "invalid agent auth secret key: expected 32 bytes of hex");
+        }
+        Account signer = Account.fromPrivateKeyAndAddress(PrivateKey.fromHex(hex), "");
+        return signer.sign(encodeFields(
+            "WEIL-GETID-V1".getBytes(StandardCharsets.UTF_8),
+            identity.getBytes(StandardCharsets.UTF_8),
+            challenge.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** Each field as a 4-byte big-endian length and its bytes, as Sentinel encodes them. */
+    static byte[] encodeFields(byte[]... fields) {
+        int total = 0;
+        for (byte[] field : fields) {
+            total += 4 + field.length;
+        }
+        java.nio.ByteBuffer encoded = java.nio.ByteBuffer.allocate(total);
+        for (byte[] field : fields) {
+            encoded.putInt(field.length).put(field);
+        }
+        return encoded.array();
     }
 
     public static boolean walletHasExecutionPermission(String walletAddr, String svcName)
@@ -957,15 +1033,12 @@ public class WeilClient implements AutoCloseable {
             throw new IllegalStateException("signMessage requires an API-key client");
         }
         if (walletSourceJson == null) {
-            throw new IllegalStateException("remote signing credentials are unavailable");
+            throw new IllegalStateException("remote signing needs the wallet Sentinel returned");
         }
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("payload", payload);
         body.put("wallet", walletSourceJson);
-        if (credentials != null) {
-            body.put("credentials", credentials);
-        }
 
         HttpRequest request = HttpRequest.newBuilder()
             .uri(URI.create(sentinelHost.replaceAll("/$", "") + "/sign_payload"))

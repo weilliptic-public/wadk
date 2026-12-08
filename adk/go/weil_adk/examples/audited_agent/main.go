@@ -4,16 +4,18 @@
 //
 // Run from the weil_adk module root:
 //
-//	API_KEY=sk-ant-... WEIL_IDENTITY_AUDITED_AGENT=weil_... go run ./examples/audited_agent "what is my balance?"
+//	go run ./examples/audited_agent "what is my balance?"
 //
 // The one agent, "assistant", acts under identity audited-agent
 // (devnet.AgentOn), which must be given — none is created:
 //
+//	API_KEY                        Anthropic API key
 //	WEIL_IDENTITY_AUDITED_AGENT  its Agent Registry identity (weil_...), or
+//	WEIL_SECRET_KEY_AUDITED_AGENT  the matching agent authentication secret key
 //	WEIL_WALLET_AUDITED_AGENT    a wallet.wc file to sign with
 //
 // It runs against any platform: WEIL_SENTINEL_HOST targets a Sentinel
-// (default: the dev platform, sentinel.weilliptic.ai), whose TLS
+// (default: sentinel.weilliptic.ai), whose TLS
 // certificate is verified unless it is a local platform's self-signed one,
 // or WEIL_TLS_INSECURE=1 (see devnet.VerifyTLS).
 // GATE_APPLET names an applet whose `authorize(tool, args)` method returns
@@ -52,7 +54,7 @@ func main() {
 	}
 
 	// Any platform, production included: Sentinel from WEIL_SENTINEL_HOST
-	// (default: the dev platform), TLS verified except for a local platform,
+	// (default: sentinel.weilliptic.ai), TLS verified except for a local platform,
 	// and the agent's own identity required — none is ever created.
 	id, err := devnet.AgentOn(ctx, "audited-agent", devnet.ClientOptions()...)
 	if err != nil {

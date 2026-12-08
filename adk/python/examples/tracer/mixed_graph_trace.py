@@ -44,7 +44,7 @@ from langchain_openai import ChatOpenAI
 MODEL = "gpt-5.1"
 IDENTITY = "weil_xxx"
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
-VERIFY_SENTINEL_TLS = False
+VERIFY_SENTINEL_TLS = True
 
 
 @tool
@@ -143,7 +143,7 @@ def install_graph_trace_logger() -> None:
     weil_tracer.build_trace = logging_build_trace
 
 
-@weil_ai.agent(identity=IDENTITY, verify=VERIFY_SENTINEL_TLS)
+@weil_ai.agent(identity=IDENTITY, secret_key=os.environ["WEIL_AGENT_SECRET_KEY"], verify=VERIFY_SENTINEL_TLS)
 def create_multi_agent():
     model = ChatOpenAI(
         model=MODEL,

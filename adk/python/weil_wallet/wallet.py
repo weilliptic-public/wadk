@@ -405,17 +405,15 @@ class Wallet:
     def from_secure_identity(
         cls,
         identity: str,
+        secret_key: str,
         *,
         sentinel_host: str,
         verify: bool = True,
         require_lock: bool = True,
         harden_process: bool = True,
-        include_creds: bool = False,
     ) -> "Wallet":
         """Fetch the Agent Registry wallet using native HTTPS and secure memory.
 
-        AWS credentials are read natively from ``AWS_ACCESS_KEY_ID``,
-        ``AWS_SECRET_ACCESS_KEY``, ``AWS_REGION``, and ``AWS_BUCKET_NAME``.
         The wallet response is received into mlocked memory and is never
         exposed to HTTPX. The wallet is fetched with ``unmasked: true``, so
         the secret key is derived in secure memory and signing is done locally
@@ -424,12 +422,11 @@ class Wallet:
 
         Args:
             identity: Agent identity whose wallet should be fetched.
+            secret_key: Hex-encoded agent auth private key for wallet retrieval.
             sentinel_host: Base URL of the Sentinel host to fetch the wallet from.
             verify: Verify TLS certificates when fetching the wallet.
             require_lock: Fail if mlock cannot lock the secure page.
             harden_process: Disable core dumps process-wide before fetching the wallet.
-            include_creds: Attach env-var AWS credentials to the fetch request.
-                Set True only for external wallets stored under those credentials.
         """
 
         if not harden_process:
@@ -443,10 +440,10 @@ class Wallet:
 
         account, (org_name, subgroup, purpose) = SecureAccount.from_identity(
             identity,
+            secret_key,
             sentinel_host,
             verify=verify,
             require_lock=require_lock,
-            include_creds=include_creds,
         )
         w = cls()
         w._added_accounts = [account]

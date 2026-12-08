@@ -67,7 +67,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -149,6 +148,13 @@ public final class WeilAgentServer {
      */
     public static final String TRACE_METADATA_KEY = "weil_trace";
 
+    /**
+     * Key, in the reply's {@code result.metadata}, of the nodes a run that
+     * joined the caller's trace made: {@code {"steps"}}, so the caller adds
+     * them to its in-memory copy of the trace.
+     */
+    public static final String TRACE_STEPS_METADATA_KEY = "weil_trace_steps";
+
     /** The longest trace or node id accepted from a caller. */
     private static final int MAX_TRACE_ID_LENGTH = 200;
 
@@ -218,8 +224,6 @@ public final class WeilAgentServer {
     private final boolean publishPermissionChecks;
 
     private final String publicUrl;
-    /** The path the agent is served under: "" for the root, else like "/catalog". */
-    private final String rpcPath;
     /** Rebuilt, with the wallet, once a wallet that failed to load at start loads. */
     private volatile AgentCard agentCard;
     private volatile boolean cardHasWallet;
@@ -257,10 +261,8 @@ public final class WeilAgentServer {
         // resumability) and plugins, with these plugins put first.
         App app = b.app == null ? null : Weil.withPlugins(b.app, appName, plugins);
 
-        this.rpcPath = normalizePath(b.rpcPath);
         String url = b.publicUrl != null ? b.publicUrl : System.getenv("WEIL_A2A_PUBLIC_URL");
-        this.publicUrl = url != null && !url.isBlank() ? url.trim()
-            : localUrl(bindAddress, port).replaceAll("/$", "") + rpcPath + "/";
+        this.publicUrl = url != null && !url.isBlank() ? url.trim() : localUrl(bindAddress, port);
         String wallet = walletOrNull();
         this.agentCard = buildAgentCard(wallet);
         this.cardHasWallet = wallet != null;
@@ -344,22 +346,17 @@ public final class WeilAgentServer {
 
     public void start() throws IOException {
         http = HttpServer.create(new InetSocketAddress(bindAddress, port), 0);
-        http.createContext(rpcPath + "/", this::handleA2A);
-        http.createContext(rpcPath + AGENT_CARD_PATH, this::handleAgentCard);
-        http.createContext(rpcPath + LEGACY_AGENT_CARD_PATH, this::handleAgentCard);
-        http.createContext(rpcPath + HEALTH_PATH, this::handleHealth);
+        http.createContext("/", this::handleA2A);
+        http.createContext(AGENT_CARD_PATH, this::handleAgentCard);
+        http.createContext(LEGACY_AGENT_CARD_PATH, this::handleAgentCard);
+        http.createContext(HEALTH_PATH, this::handleHealth);
         http.setExecutor(Executors.newCachedThreadPool());
         http.start();
         System.out.println(agent.name() + " serving A2A at " + publicUrl);
         System.out.println("  agent card: " + publicUrl.replaceAll("/$", "") + AGENT_CARD_PATH);
         String wallet = walletOrNull();
         System.out.println("  wallet: " + (wallet != null ? wallet
-            : "not loaded yet; what needs it fails until it loads (check WEIL_AGENT_KEY or WEIL_WALLET_FILE)"));
-        if (!isWildcard(bindAddress) && isLoopback(bindAddress) && !namesLoopback(publicUrl)) {
-            System.out.println("  warning: the card names " + publicUrl + ", but this listens on "
-                + bindAddress + " only, so callers on other hosts cannot reach it;"
-                + " set WEIL_A2A_BIND=0.0.0.0 (or bindAddress) to take their calls");
-        }
+            : "not loaded yet; what needs it fails until it loads (check WEIL_AGENT_KEY and WEIL_AGENT_SECRET_KEY, or WEIL_WALLET_FILE)"));
         if (isWildcard(bindAddress) && publicUrl.equals(localUrl(bindAddress, port))) {
             System.out.println("  warning: listening on " + bindAddress + ", but the card names "
                 + publicUrl + ", which callers on other hosts cannot reach; set WEIL_A2A_PUBLIC_URL");
@@ -398,30 +395,6 @@ public final class WeilAgentServer {
 
     private static boolean isWildcard(String address) {
         return address.equals("0.0.0.0") || address.equals("::") || address.equals("[::]");
-    }
-
-    private static boolean isLoopback(String address) {
-        return address.equals("127.0.0.1") || address.equals("localhost")
-            || address.equals("::1") || address.equals("[::1]");
-    }
-
-    /** Whether {@code url} names this machine, so a loopback listener can serve it. */
-    private static boolean namesLoopback(String url) {
-        try {
-            String host = java.net.URI.create(url).getHost();
-            return host == null || isLoopback(host);
-        } catch (IllegalArgumentException e) {
-            return true;
-        }
-    }
-
-    /** {@code path} as "" for the root, else with one leading slash and none trailing. */
-    static String normalizePath(String path) {
-        if (path == null) {
-            return "";
-        }
-        String p = path.trim().replaceAll("^/+", "").replaceAll("/+$", "");
-        return p.isEmpty() ? "" : "/" + p;
     }
 
     private static String envOr(String name, String fallback) {
@@ -602,9 +575,8 @@ public final class WeilAgentServer {
 
     /** {@code POST /}: one A2A JSON-RPC call, after the Weil checks pass. */
     private void handleA2A(HttpExchange exchange) throws IOException {
-        // The agent's root is a catch-all context, so anything unrouted under it lands here.
-        String path = exchange.getRequestURI().getPath();
-        if (!path.equals(rpcPath + "/") && !path.equals(rpcPath)) {
+        // "/" is HttpServer's catch-all context, so anything unrouted lands here.
+        if (!"/".equals(exchange.getRequestURI().getPath())) {
             respondText(exchange, 404, "not found");
             return;
         }
@@ -637,9 +609,50 @@ public final class WeilAgentServer {
         WeilA2A.trace(agent.name() + ": " + method + " from " + caller + " passed checks after "
             + (System.currentTimeMillis() - started) + "ms; running");
         Object reply = dispatch(envelope, caller);
-        respondRpc(exchange, reply);
+        respondRpc(exchange, withTraceSteps(envelope, reply));
         WeilA2A.trace(agent.name() + ": " + method + " answered (" + outcomeOf(reply) + ") in "
             + (System.currentTimeMillis() - started) + "ms");
+    }
+
+    /**
+     * {@code reply} with the nodes the run added to the caller's trace in its
+     * result's metadata, under {@link #TRACE_STEPS_METADATA_KEY}; unchanged
+     * when the run joined no trace or made no node.
+     */
+    private Object withTraceSteps(JsonNode envelope, Object reply) {
+        if (!(reply instanceof SendMessageResponse response)
+            || response.getError() != null || response.getResult() == null) {
+            return reply;
+        }
+        Map<String, Object> trace = validTrace(A2A_JSON.convertValue(
+            envelope.path("params").path("message").path("metadata").path(TRACE_METADATA_KEY),
+            Map.class));
+        if (trace == null) {
+            return reply;
+        }
+        List<Map<String, Object>> steps = com.weilliptic.weilwallet.TraceAction.takeJoinedSteps(
+            (String) trace.get("trace_id"), (String) trace.get("parent_id"));
+        if (steps.isEmpty()) {
+            return reply;
+        }
+        try {
+            JsonNode json = A2A_JSON.valueToTree(reply);
+            if (!(json.get("result") instanceof com.fasterxml.jackson.databind.node.ObjectNode result)) {
+                return reply;
+            }
+            com.fasterxml.jackson.databind.node.ObjectNode metadata =
+                result.get("metadata") instanceof com.fasterxml.jackson.databind.node.ObjectNode existing
+                    ? existing
+                    : result.putObject("metadata");
+            Map<String, Object> attached = new LinkedHashMap<>();
+            attached.put("steps", steps);
+            metadata.set(TRACE_STEPS_METADATA_KEY, A2A_JSON.valueToTree(attached));
+            WeilA2A.trace(agent.name() + ": " + steps.size() + " trace step(s) sent back with the reply");
+            return json;
+        } catch (RuntimeException e) {
+            WeilA2A.trace(agent.name() + ": trace steps not sent back: " + WeilA2A.explain(e));
+            return reply;
+        }
     }
 
     /** A reply in a few words, for the trace: the task's state, or the error. */
@@ -1054,7 +1067,6 @@ public final class WeilAgentServer {
         private int port = portFromEnv(8001);
         private String bindAddress;
         private String publicUrl;
-        private String rpcPath;
         private int agentTimeoutSeconds = (int) WeilA2A.TIMEOUT_SECONDS;
         private String requiredService;
         private String sentinelHost;
@@ -1067,6 +1079,7 @@ public final class WeilAgentServer {
             this.agent = agent;
             this.app = app;
             this.identity = identity;
+            SecuredToolGuard.bind(agent, identity);
         }
 
         public Builder appName(String appName) {
@@ -1100,56 +1113,6 @@ public final class WeilAgentServer {
          */
         public Builder publicUrl(String publicUrl) {
             this.publicUrl = publicUrl;
-            return this;
-        }
-
-        /**
-         * Serve the agent under {@code path}, such as "catalog": its calls at
-         * {@code /catalog/} and its card at
-         * {@code /catalog/.well-known/agent-card.json}. Defaults to the root.
-         */
-        public Builder rpcPath(String path) {
-            this.rpcPath = path;
-            return this;
-        }
-
-        /**
-         * Where callers reach the agent, in one URL, such as
-         * {@code http://127.0.0.1:8021/} or
-         * {@code https://agents.example.com/catalog}. Sets what goes in the
-         * card ({@link #publicUrl}) and the path served ({@link #rpcPath}).
-         *
-         * <p>An {@code http} URL with a port is served directly, so it also
-         * sets the port listened on. An {@code https} URL, or one without a
-         * port, names a proxy in front of the agent, which listens on
-         * {@link #port} ({@code PORT}, else 8001) instead.</p>
-         *
-         * @throws IllegalArgumentException for a URL that is not http or https,
-         *     has no host, or carries a query or fragment
-         */
-        public Builder url(String url) {
-            java.net.URI uri;
-            try {
-                uri = new java.net.URI(Objects.requireNonNull(url, "url").trim());
-            } catch (java.net.URISyntaxException e) {
-                throw new IllegalArgumentException("not a URL: " + url, e);
-            }
-            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
-            if (!scheme.equals("http") && !scheme.equals("https")) {
-                throw new IllegalArgumentException("want an http or https URL, got: " + url);
-            }
-            if (uri.getHost() == null) {
-                throw new IllegalArgumentException("no host in: " + url);
-            }
-            if (uri.getRawQuery() != null || uri.getRawFragment() != null) {
-                throw new IllegalArgumentException("a query or fragment cannot be served: " + url);
-            }
-            String path = normalizePath(uri.getPath());
-            this.rpcPath = path;
-            this.publicUrl = scheme + "://" + uri.getRawAuthority() + path + "/";
-            if (scheme.equals("http") && uri.getPort() != -1) {
-                this.port = uri.getPort();
-            }
             return this;
         }
 

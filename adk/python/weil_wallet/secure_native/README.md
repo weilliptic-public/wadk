@@ -18,13 +18,12 @@ development headers (`libssl-dev`), and libcurl development headers
 
 Secure Agent Registry loading performs the `/get_agent_wallet` HTTPS request
 through libcurl in the native extension. The response is written directly into
-a protected mapping and never enters HTTPX or Python's JSON parser. Configure
-external wallet storage with `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-`AWS_REGION`, and `AWS_BUCKET_NAME` environment variables.
+a protected mapping and never enters HTTPX or Python's JSON parser.
 
 ```python
 @weil_ai.agent(
     identity=os.environ["WEIL_IDENTITY"],
+    secret_key=os.environ["WEIL_AGENT_SECRET_KEY"],
     secure=True,
     require_lock=True,
     harden_process=True,

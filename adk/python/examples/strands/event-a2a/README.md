@@ -18,7 +18,7 @@ factory, as in the ADK example; Weil secures it afterwards.
 **Serving side.** Each server is built with:
 
 ```python
-@weil_ai.agent(identity=os.environ["WEIL_VENUES_IDENTITY"])
+@weil_ai.agent(identity=os.environ["WEIL_VENUES_IDENTITY"], secret_key=os.environ["WEIL_VENUES_SECRET_KEY"])
 def create_venues_agent():
     return Agent(name="venues_agent", model=..., tools=[search_venues, hold_venue])
 
@@ -41,7 +41,7 @@ check the serving agent's own wallet, as in the ADK example.
 tools (ADK: `sub_agents=[...]`), then installs Weil's hooks:
 
 ```python
-@weil_ai.agent(identity=os.environ["WEIL_PLANNER_IDENTITY"])
+@weil_ai.agent(identity=os.environ["WEIL_PLANNER_IDENTITY"], secret_key=os.environ["WEIL_PLANNER_SECRET_KEY"])
 def create_planner_agent():
     venues_agent = weil_strands.remote_agent_tool(VENUES_URL, name="venues_agent", description="...")
     catering_agent = weil_strands.remote_agent_tool(CATERING_URL, name="catering_agent", description="...")
@@ -84,12 +84,17 @@ there or put them in `examples/strands/event-a2a/.env`. Keep real keys out of
 WEIL_VENUES_IDENTITY=weil_...      # each agent's Weil API key
 WEIL_CATERING_IDENTITY=weil_...
 WEIL_PLANNER_IDENTITY=weil_...
+WEIL_VENUES_SECRET_KEY=...
+WEIL_CATERING_SECRET_KEY=...
+WEIL_PLANNER_SECRET_KEY=...
 OPENAI_API_KEY=sk-...
 # Optional
 WEIL_VENUES_SERVICE=engg.acme      # the service each server gates on
 WEIL_CATERING_SERVICE=engg.acme
 OPENAI_MODEL=gpt-5
-SENTINEL_HOST=https://sentinel.weilliptic.ai   # TLS certificate not verified
+SENTINEL_HOST=https://sentinel.weilliptic.ai
+# For local Sentinel with a self-signed certificate only:
+# VERIFY_SENTINEL_TLS=false
 ```
 
 On chain, the planner's wallet needs Execution (or Management) on both services

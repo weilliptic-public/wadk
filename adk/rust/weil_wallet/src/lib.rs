@@ -51,7 +51,7 @@ use transaction::{
     value_to_btreemap, BaseTransaction, OrgContext, TransactionHeader, TransactionResult,
 };
 use utils::{current_time_millis, hash_sha256};
-use wallet::{S3Credentials, SelectedAccount, Wallet};
+use wallet::{SelectedAccount, Wallet};
 
 const AUDIT_APPLET_SVC_NAME: &str = "auditor::weil";
 const COMMIT_DETAILS_COLLECTION: &str = "COMMIT_DETAILS";
@@ -77,7 +77,6 @@ pub struct WeilClient {
     wallet: Arc<std::sync::Mutex<Wallet>>,
     semaphore: Arc<Semaphore>,
     audit_contract_id: Arc<Mutex<Option<ContractId>>>,
-    credentials: Option<S3Credentials>,
     sentinel_host: String,
 }
 
@@ -103,7 +102,6 @@ impl WeilClient {
                 None => DEFAULT_CONCURRENCY,
             })),
             audit_contract_id: Arc::new(Mutex::new(None)),
-            credentials: None,
             sentinel_host: SENTINEL_HOST.to_string(),
         })
     }
@@ -117,16 +115,16 @@ impl WeilClient {
     ///
     /// # Arguments
     /// - `identity`: agent identity whose wallet should be resolved.
-    /// - `credentials`: optional S3 credentials for caller-owned wallet storage.
+    /// - `secret_key`: agent auth private key returned when the identity was generated.
     /// - `concurrency`: max concurrent HTTP submissions (defaults to [`DEFAULT_CONCURRENCY`]).
     /// - `sentinel_host`: Sentinel base URL (defaults to [`SENTINEL_HOST`]).
     pub async fn from_identity(
         identity: &str,
-        credentials: Option<S3Credentials>,
+        secret_key: &str,
         concurrency: Option<usize>,
         sentinel_host: Option<String>,
     ) -> Result<Self, anyhow::Error> {
-        let wallet = Wallet::from_identity(identity, credentials.clone(), sentinel_host.clone()).await?;
+        let wallet = Wallet::from_identity(identity, secret_key, sentinel_host.clone()).await?;
         Ok(Self {
             http_client: Client::builder()
                 .danger_accept_invalid_certs(true)
@@ -137,7 +135,6 @@ impl WeilClient {
                 None => DEFAULT_CONCURRENCY,
             })),
             audit_contract_id: Arc::new(Mutex::new(None)),
-            credentials,
             sentinel_host: sentinel_host.unwrap_or_else(|| SENTINEL_HOST.to_string()),
         })
     }
@@ -233,6 +230,28 @@ impl WeilClient {
         Ok(contract_id)
     }
 
+    /// Return a copy of this client (same wallet, semaphore and caches) whose
+    /// HTTP requests carry the given extra headers, e.g. `x-sticky-key`,
+    /// `x-mcp-server-name` and `x-task-id` as sent by the chatbot UI.
+    pub fn with_headers<'a>(
+        &self,
+        headers: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> anyhow::Result<Self> {
+        let mut map = reqwest::header::HeaderMap::new();
+        for (k, v) in headers {
+            map.insert(
+                reqwest::header::HeaderName::from_bytes(k.as_bytes())?,
+                reqwest::header::HeaderValue::from_str(v)?,
+            );
+        }
+        let mut client = self.clone();
+        client.http_client = Client::builder()
+            .danger_accept_invalid_certs(true)
+            .default_headers(map)
+            .build()?;
+        Ok(client)
+    }
+
     /// Create a [`WeilContractClient`] bound to a specific [`ContractId`].
     pub fn to_contract_client(&self, contract_id: ContractId) -> WeilContractClient {
         WeilContractClient {
@@ -258,6 +277,27 @@ impl WeilClient {
             .await?;
 
         Ok(resp)
+    }
+
+    /// Submit a mutate without waiting for its execution; returns the transaction ticket.
+    ///
+    /// Convenience wrapper around [`WeilContractClient::execute_non_blocking`].
+    pub async fn execute_non_blocking(
+        &self,
+        contract_id: ContractId,
+        method_name: String,
+        method_args: String,
+        should_hide_args: Option<bool>,
+    ) -> anyhow::Result<String> {
+        self.to_contract_client(contract_id)
+            .execute_non_blocking(method_name, method_args, should_hide_args)
+            .await
+    }
+
+    /// Returns the status of a transaction by its ticket (as returned by
+    /// [`WeilClient::execute_non_blocking`]). Errors if the ticket is unknown or expired.
+    pub async fn get_txn_status(&self, txn_ticket: &str) -> anyhow::Result<TransactionResult> {
+        PlatformApi::txn_status(self.http_client.clone(), txn_ticket).await
     }
 
     /// Execute a contract method with **remote signing** and wait for the normal
@@ -689,6 +729,35 @@ impl WeilContractClient {
         resp
     }
 
+    /// Submit a mutate on the bound applet without waiting for its execution; returns the
+    /// transaction ticket, to be followed with [`WeilClient::get_txn_status`].
+    pub async fn execute_non_blocking(
+        &self,
+        method_name: String,
+        method_args: String,
+        should_hide_args: Option<bool>,
+    ) -> anyhow::Result<String> {
+        let (base_txn, signature, args) = self
+            .sign_and_construct_txn(
+                method_name,
+                method_args,
+                should_hide_args.unwrap_or(true),
+                false,
+            )
+            .await?;
+
+        self.hit_api(
+            signature,
+            &base_txn,
+            args,
+            true,
+            |payload: SubmitTxnRequest, http_client: Client, _is_non_blocking: bool| {
+                PlatformApi::submit_transaction_non_blocking(payload, http_client)
+            },
+        )
+        .await
+    }
+
     /// Execute an exported method of the bound applet with **remote signing**
     /// (non-streaming).
     ///
@@ -868,7 +937,6 @@ impl WeilContractClient {
             .remote_sign(
                 &json_payload,
                 &self.client.sentinel_host,
-                self.client.credentials.clone(),
                 &self.client.http_client,
             )
             .await

@@ -89,8 +89,7 @@ Create or edit `.env` in this directory (gitignored):
 |---|---|---|
 | `OPENAI_API_KEY` | yes | live LLM for categorizer / router / resolver |
 | `WEIL_IDENTITY_{INTAKE,CATEGORIZER,ROUTER,RESOLVER}` | yes | one Agent identity per agent, so each wallet identity is distinct |
-| `WEIL_S3_ACCESS_KEY`, `WEIL_S3_SECRET_KEY` | if externally stored | sent with the agent identity on wallet lookup; `AWS_*` names also accepted |
-| `WEIL_S3_REGION`, `WEIL_S3_BUCKET` | no | optional S3 location for the same lookup |
+| `WEIL_SECRET_KEY_{INTAKE,CATEGORIZER,ROUTER,RESOLVER}` | yes | agent auth secret key for each identity |
 | `SENTINEL_HOST` | no | Sentinel base URL; defaults to `weil_wallet.constants.SENTINEL_HOST` |
 | `OPENAI_MODEL` | no | defaults to `gpt-4o-mini` |
 

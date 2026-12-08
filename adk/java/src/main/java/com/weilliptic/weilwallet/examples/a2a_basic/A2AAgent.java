@@ -26,6 +26,7 @@ import java.util.Random;
  *
  * <pre>
  *   export WEIL_AGENT_KEY=weil_...          # this agent's key, or WEIL_WALLET_FILE
+ *   export WEIL_AGENT_SECRET_KEY=...       # the agent auth secret key returned with it
  *   export ANTHROPIC_API_KEY=sk-ant-...
  *   export PRIME_URL=http://127.0.0.1:8003  # optional
  *   mvn exec:java -Dexec.mainClass=com.weilliptic.weilwallet.examples.a2a_basic.A2AAgent

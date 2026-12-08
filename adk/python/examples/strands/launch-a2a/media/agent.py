@@ -54,8 +54,9 @@ def book_ads(channel: str, amount: int) -> str:
 
 @weil_ai.agent(
     identity=settings.required("WEIL_MEDIA_IDENTITY"),
+    secret_key=settings.required("WEIL_MEDIA_SECRET_KEY"),
     sentinel_host=settings.SENTINEL_HOST,
-    verify=False,
+    verify=settings.VERIFY_SENTINEL_TLS,
 )
 def create_media_agent():
     return Agent(

@@ -12,7 +12,7 @@
 //     travel-planner-hotels).
 //
 // Every agent acts under its own identity (devnet.Agent), set per agent by
-// WEIL_IDENTITY_<KEY> (an Agent Registry identity) or WEIL_WALLET_<KEY> (a
+// WEIL_IDENTITY_<KEY> (an Agent Registry identity, with its WEIL_SECRET_KEY_<KEY>) or WEIL_WALLET_<KEY> (a
 // wallet.wc file), else ~/.weilliptic/agents/<name>.wc, created on first use:
 //
 //	agent                            identity                <KEY>
@@ -72,8 +72,8 @@ const (
 
 // agentIdentity returns the identity of the agent called name (see
 // devnet.Agent): WEIL_IDENTITY_<KEY>, WEIL_WALLET_<KEY>, else
-// ~/.weilliptic/agents/<name>.wc. Sentinel is WEIL_SENTINEL_HOST (default: the
-// dev platform); its TLS certificate is verified except for a local platform.
+// ~/.weilliptic/agents/<name>.wc. Sentinel is WEIL_SENTINEL_HOST (default
+// https://sentinel.weilliptic.ai); its TLS certificate is verified except for a local platform.
 func agentIdentity(ctx context.Context, name string) *weiladk.Identity {
 	id, err := devnet.Agent(ctx, name)
 	if err != nil {

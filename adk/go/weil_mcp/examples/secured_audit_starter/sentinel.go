@@ -10,8 +10,8 @@ import (
 )
 
 // defaultSentinelHost is the Sentinel used when WEIL_SENTINEL_HOST (or
-// SENTINEL_HOST) is not set
-const defaultSentinelHost = "" //"https://sentinel.weilliptic.ai"
+// SENTINEL_HOST) is not set, as in the weil_adk examples.
+const defaultSentinelHost = "https://sentinel.weilliptic.ai"
 
 // sentinelOptions points a client at WEIL_SENTINEL_HOST (then SENTINEL_HOST,
 // then defaultSentinelHost). Its TLS certificate is verified, except for a

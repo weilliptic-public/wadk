@@ -6,6 +6,7 @@
 //
 //	WEIL_ADK_TEAM_AGENT_IDENTITY  Agent Registry identity every team agent acts
 //	                              under (required unless WEIL_ADK_TEAM_WALLET)
+//	WEIL_ADK_TEAM_AGENT_SECRET_KEY  authentication secret key for that identity
 //	WEIL_ADK_TEAM_WALLET          alternatively, a wallet.wc file
 //	WEIL_ADK_TEAM_SERVICE         scope of every secured tool (default engg.google)
 //	WEIL_ADK_TEAM_MODEL           LiteLLM-style "provider/model" (default openai/gpt-5.1)
@@ -148,7 +149,7 @@ func Identity(ctx context.Context) *weiladk.Identity {
 		case os.Getenv("WEIL_ADK_TEAM_WALLET") != "":
 			identity, err = weiladk.FromWalletFile(os.Getenv("WEIL_ADK_TEAM_WALLET"), devnet.ClientOptions()...)
 		case os.Getenv("WEIL_ADK_TEAM_AGENT_IDENTITY") != "":
-			identity, err = weiladk.FromIdentity(ctx, os.Getenv("WEIL_ADK_TEAM_AGENT_IDENTITY"), devnet.ClientOptions()...)
+			identity, err = weiladk.FromIdentity(ctx, os.Getenv("WEIL_ADK_TEAM_AGENT_IDENTITY"), os.Getenv("WEIL_ADK_TEAM_AGENT_SECRET_KEY"), devnet.ClientOptions()...)
 		default:
 			err = errors.New("set WEIL_ADK_TEAM_AGENT_IDENTITY (or WEIL_ADK_TEAM_WALLET)")
 		}

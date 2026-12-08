@@ -54,7 +54,7 @@ Optional, for editor navigation and linting:
 
 ## 3. Agent identities
 
-Each of the three agents needs its own Agent Registry API key, minted with the
+Each of the three agents needs its own Agent Registry identity and authentication secret, minted with the
 platform CLI's `generate_agent_identity`. They are resolved at **import time**,
 so a bad key means uvicorn exits before it binds a port.
 
@@ -63,7 +63,7 @@ so a bad key means uvicorn exits before it binds a port.
 | `invalid API key encoding` | the key string is malformed or truncated |
 | `no persisted wallet found for API key` | the key is valid but has no wallet on *this* Sentinel |
 
-A truncated paste gives the first error — the keys are 53 characters.
+Provide the authentication secret key for each identity as shown below.
 
 ## 4. Model key
 
@@ -85,7 +85,14 @@ not the model, so any ADK-supported model works.
 One `.env` in this directory serves all three agents. It is gitignored.
 
 ```
+WEIL_FLIGHT_IDENTITY=weil_...
+WEIL_FLIGHT_SECRET_KEY=...
+WEIL_HOTEL_IDENTITY=weil_...
+WEIL_HOTEL_SECRET_KEY=...
+WEIL_PLANNER_IDENTITY=weil_...
+WEIL_PLANNER_SECRET_KEY=...
 SENTINEL_HOST=https://your-sentinel-host
+SENTINEL_TLS_VERIFY=true
 OPENAI_API_KEY=sk-...
 ```
 
@@ -97,29 +104,32 @@ plain `python` invocation needs the variables exported.
 does not resolve gives `ConnectError: nodename nor servname provided`; leaving it
 unset against a local-only key gives `no persisted wallet found`.
 
-A Sentinel with a self-signed certificate also needs `verify=False` on the
-`@weil_ai.agent(...)` decorators. There is no environment variable for it.
+TLS verification is enabled by default. For a local Sentinel with a self-signed
+certificate, set `SENTINEL_TLS_VERIFY=false` for development only.
 
 ## 6. On-chain prerequisites
 
-The gates check the **caller's** wallet, never the callee's.
+The inbound A2A gate checks the caller's wallet. Secured tools run as the
+serving agent, so each serving agent's wallet also needs permission to pass its
+tool's `@secured_user(...)` check.
 
 ```python
-setup_secure_a2a(service="engg.weil")   # inbound A2A gate
-@weil_ai.secured_user("engg.weil")      # tool gate
+setup_secure_a2a(service="engg.acme")   # inbound A2A gate
+@weil_ai.secured_user("engg.acme")      # serving-agent tool gate
 ```
 
-Both resolve `engg.weil` to the `identity::weil` applet and ask
-`key_has_purpose` about:
+Both resolve `engg.acme` to the `identity::acme` applet and ask
+`key_has_purpose` about the wallet relevant to that gate. For example:
 
 ```
-engg_<caller's 72-hex canonical address>
+engg_<72-hex canonical wallet address>
 ```
 
-So the planner's wallet needs **Execution** or **Management** purpose
-registered under the `engg` subgroup. Note the service name is parsed as
+So the planner's wallet needs **Execution** or **Management** purpose for the
+inbound A2A gate, and each serving wallet needs the purpose required by its
+secured tool. The service name is parsed as
 `<subgroup>.<org>` with a dot — it is not an applet name and is never sent
-as-is, so probing `/get_applet_address` for `engg.weil` fails by design.
+as-is, so probing `/get_applet_address` for `engg.acme` fails by design.
 
 Check a wallet before running:
 
@@ -128,7 +138,7 @@ Check a wallet before running:
 import asyncio
 from weil_ai.mcp import wallet_has_purpose as ex
 A='<72-hex address>'
-print(asyncio.run(ex(A,'engg.weil',purposes=('Execution','Management'),sentinel_host='https://your-host',verify=False)))"
+print(asyncio.run(ex(A,'engg.acme',purposes=('Execution','Management'),sentinel_host='https://your-host',verify=False)))"
 ```
 
 Without the grant you get `403 Forbidden` from the middleware, or

@@ -20,35 +20,6 @@ from app.rules import get_agent_limits, infer_limit_key
 from app.prompts import CATEGORIZER_PROMPT, INTAKE_PROMPT, ROUTER_PROMPT, build_resolver_prompt
 from app.models import Category, Routing, Resolution
 
-def _creds_from_env() -> Optional[dict]:
-    """Build the S3 credentials dict from env vars, or None if unset.
-
-    Supports the triage ``WEIL_S3_*`` names (see README/``.env``) with
-    ``AWS_*`` fallbacks (see ``examples/langchain/agent_identity.py``).
-    """
-    access_key = os.environ.get("WEIL_S3_ACCESS_KEY") or os.environ.get("AWS_ACCESS_KEY_ID")
-    secret_key = os.environ.get("WEIL_S3_SECRET_KEY") or os.environ.get("AWS_SECRET_ACCESS_KEY")
-    if not access_key or not secret_key:
-        return None
-    credentials: dict = {
-        "access_key_id": access_key,
-        "secret_access_key": secret_key,
-    }
-    region = (
-        os.environ.get("WEIL_S3_REGION")
-        or os.environ.get("AWS_REGION")
-    )
-    bucket = (
-        os.environ.get("WEIL_S3_BUCKET")
-        or os.environ.get("AWS_S3_BUCKET")
-        or os.environ.get("AWS_BUCKET_NAME")
-    )
-    if region:
-        credentials["region"] = region
-    if bucket:
-        credentials["bucket_name"] = bucket
-    return credentials
-
 def _sentinel_host_from_env() -> Optional[str]:
     """Sentinel base URL from ``SENTINEL_HOST``, or None to use the SDK default.
 
@@ -58,12 +29,12 @@ def _sentinel_host_from_env() -> Optional[str]:
     return (os.environ.get("SENTINEL_HOST") or "").strip() or None
 
 
-async def _create_clients(specs: list[tuple[str, str, Optional[dict]]]) -> dict[str, WeilClient]:
+async def _create_clients(specs: list[tuple[str, str, str]]) -> dict[str, WeilClient]:
     """Resolve all agent wallets concurrently (one RTT instead of N)."""
     sentinel_host = _sentinel_host_from_env()
     clients = await asyncio.gather(*[
-        WeilClient.from_identity(identity, credentials=credentials, sentinel_host=sentinel_host)
-        for _, identity, credentials in specs
+        WeilClient.from_identity(identity, secret_key, sentinel_host=sentinel_host)
+        for _, identity, secret_key in specs
     ])
     out = {}
     for (name, _, _), client in zip(specs, clients):
@@ -425,8 +396,9 @@ def create_resolver_agent(client: WeilClient):
     return ResolverAgent
 
 
-async def build_agents(policy, identities=None, credentials=None):
+async def build_agents(policy, identities=None, secret_keys=None):
     identities = identities or {}
+    secret_keys = secret_keys or {}
 
     def _spec(name):
         # Missing identities surface here, before any network I/O.
@@ -439,11 +411,13 @@ async def build_agents(policy, identities=None, credentials=None):
                 f"No Weil identity for agent '{name}': pass identities['{name}'] "
                 f"or set WEIL_IDENTITY_{name.upper()}."
             )
-        # Per-agent dict wins, then explicit global, then WEIL_S3_*/AWS_* env.
-        credentials = (
-            credentials if credentials is not None else _creds_from_env()
-        )
-        return (name, identity, credentials)
+        secret_key = secret_keys.get(name) or os.environ.get(f"WEIL_SECRET_KEY_{name.upper()}")
+        if not secret_key:
+            raise RuntimeError(
+                f"No auth secret key for agent '{name}': pass secret_keys['{name}'] "
+                f"or set WEIL_SECRET_KEY_{name.upper()}."
+            )
+        return (name, identity, secret_key)
 
     names = ("intake", "categorizer", "router", "resolver")
     clients = await _create_clients([_spec(n) for n in names])

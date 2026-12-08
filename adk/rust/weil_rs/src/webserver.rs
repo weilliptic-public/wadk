@@ -12,8 +12,11 @@
 //! [`WebServer::http_content`] with `GET`/`HEAD`, returning appropriate status,
 //! headers (content type inferred via [`mime_guess`]), and body bytes.
 //!
-//! Paths are normalized to map keys by replacing `/` with `~` (see
-//! [`WebServer::path_key`]) to ensure compatibility with map key constraints.
+//! Paths become map keys by Base32-encoding them (see [`WebServer::path_key`]):
+//! every path gets its own key, and no key can contain a character the
+//! platform reserves.
+
+use base32::{encode, Alphabet};
 
 use crate::{
     collections::{
@@ -85,11 +88,17 @@ impl WebServer {
         }
     }
 
-    /// Normalize a user-facing path into a map key by replacing `/` with `~`.
+    /// The map key a file at `path` is stored under: the path's bytes in
+    /// lowercase RFC 4648 Base32 without padding, the encoding contract
+    /// addresses use.
     ///
-    /// This avoids conflicts with path separators in key storage.
-    fn path_key(path: String) -> String {
-        path.as_str().replace("/", "~")
+    /// Base32 is reversible, so two different paths can never share a key;
+    /// replacing `/` with `~` could not promise that ("a/b.txt" and "a~b.txt"
+    /// both became "a~b.txt" and overwrote each other). Its alphabet is only
+    /// `a-z` and `2-7`, so no key can hold a character the platform reserves
+    /// (`:`, `/`, `*`) or reads specially (`~`).
+    fn path_key(path: &str) -> String {
+        encode(Alphabet::Rfc4648Lower { padding: false }, path.as_bytes())
     }
 
     /// Infer a `Content-Type` header value from a file path using its extension.
@@ -123,7 +132,7 @@ impl WebServer {
         total_chunks: u32,
     ) -> Result<(), String> {
         Runtime::debug_log(&format!("[start_file_upload] path: {}", path));
-        let path_key = WebServer::path_key(path);
+        let path_key = WebServer::path_key(&path);
         Runtime::debug_log(&format!("[start_file_upload] path_key: {}", path_key));
 
         let memory = WeilMemory::with_num_chunks(id, total_chunks, self.chunk_size as u32)
@@ -146,7 +155,7 @@ impl WebServer {
     /// # Errors
     /// Returns `"path not found"` if no entry exists for the normalized key.
     pub fn total_chunks(&self, path: String) -> Result<u32, String> {
-        let path_key = WebServer::path_key(path);
+        let path_key = WebServer::path_key(&path);
 
         let Some(entry) = self.map_obj.get(&path_key) else {
             return Err("path not found".to_string());
@@ -171,8 +180,7 @@ impl WebServer {
         chunk: Vec<u8>,
         index: u32,
     ) -> Result<(), String> {
-        // read the file into a vector of u8
-        let path_key = WebServer::path_key(path);
+        let path_key = WebServer::path_key(&path);
 
         let Some(entry) = self.map_obj.get(&path_key) else {
             return Err("chunk cannot be uploaded without calling `start_file_upload`".to_string());
@@ -207,7 +215,7 @@ impl WebServer {
     /// - Returns an error if the path is unknown.
     /// - Returns an error if the file is already marked `Ready`.
     pub fn finish_upload(&mut self, path: String, size_bytes: u32) -> Result<(), String> {
-        let path_key = WebServer::path_key(path);
+        let path_key = WebServer::path_key(&path);
 
         let Some(entry) = self.map_obj.get(&path_key) else {
             return Err("chunk cannot be uploaded without calling `start_file_upload`".to_string());
@@ -255,8 +263,8 @@ impl WebServer {
         let mut headers: HashMap<String, String> = HashMap::new();
         headers.insert("Content-Type".to_string(), Self::get_content_header(&path));
 
-        let path_replaced = WebServer::path_key(path);
-        let body = self.map_obj.get(&path_replaced);
+        let path_key = WebServer::path_key(&path);
+        let body = self.map_obj.get(&path_key);
 
         if method == "HEAD" {
             if body.is_none() {
@@ -288,8 +296,8 @@ impl WebServer {
     /// # Errors
     /// Returns `"Not Found"` if `path` does not exist.
     pub fn size_bytes(&self, path: String) -> Result<u32, String> {
-        let path_replaced = Self::path_key(path);
-        let body = self.map_obj.get(&path_replaced);
+        let path_key = Self::path_key(&path);
+        let body = self.map_obj.get(&path_key);
 
         if let Some(entry) = body {
             return Ok(entry.size_bytes);

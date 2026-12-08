@@ -10,24 +10,20 @@ from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 
 
-AGENT_API_KEY = "<AGENT_IDENTITY>"
-KEY="<api_key>"
-
-
 @tool
-@weil_ai.secured_user("engg.weil")
+@weil_ai.secured_user("engg.acme")
 def add(a: int, b: int) -> int:
     """Add two numbers."""
     print(">>> TOOL: add")
     return a + b
 
 
-@weil_ai.agent(identity=AGENT_API_KEY, verify=False)
+@weil_ai.agent(identity=os.environ["WEIL_IDENTITY"], secret_key=os.environ["WEIL_AGENT_SECRET_KEY"], verify=False)
 def create_math_agent():
     model = ChatOpenAI(
         model="gpt-5.1",
         temperature=0,
-        api_key=KEY,
+        api_key=os.environ["OPENAI_API_KEY"],
     )
 
     return weil_langchain.create_agent(

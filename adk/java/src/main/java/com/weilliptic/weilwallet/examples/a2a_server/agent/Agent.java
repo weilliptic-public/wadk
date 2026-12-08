@@ -25,6 +25,7 @@ import java.util.stream.Collectors;
  *
  * <pre>
  *   export WEIL_AGENT_KEY=weil_...          # this agent's key, or WEIL_WALLET_FILE
+ *   export WEIL_AGENT_SECRET_KEY=...       # the agent auth secret key returned with it
  *   export SENTINEL_HOST=https://...        # optional
  *   export ANTHROPIC_API_KEY=sk-ant-...
  *   export PORT=8003                        # optional

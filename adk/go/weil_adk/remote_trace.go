@@ -21,6 +21,10 @@ type borrowedTrace struct {
 	traceID string
 	d       *Dispatcher
 
+	// steps collects the nodes the method and the ADK runs it starts make,
+	// for the reply to the caller (see TraceStepsMetadataKey).
+	steps *traceSteps
+
 	mu sync.Mutex
 	// parent is the node the next event goes under: the caller's node, then
 	// the event recorded last, so events recorded one after another chain.
@@ -40,7 +44,8 @@ func borrowTrace(ctx context.Context, id *Identity, caller *Caller) (context.Con
 	if caller == nil || caller.Trace == nil {
 		return ctx, nil
 	}
-	bt := &borrowedTrace{id: id, traceID: caller.Trace.TraceID, d: DefaultDispatcher(), parent: caller.Trace.ParentID}
+	ctx, steps := withTraceSteps(ctx)
+	bt := &borrowedTrace{id: id, traceID: caller.Trace.TraceID, d: DefaultDispatcher(), parent: caller.Trace.ParentID, steps: steps}
 	return context.WithValue(ctx, borrowedTraceKey{}, bt), bt
 }
 
@@ -87,7 +92,8 @@ func attachedTraceContext(ctx context.Context) *client.TraceContext {
 // first node goes under the caller's node, each later one under the node
 // recorded before it. build_trace is signed by the served agent's identity
 // and submitted in the background, in order; the handler replies once the
-// calls are submitted. Failures are logged and never fail the method.
+// calls are submitted, with the nodes for the caller's copy of the trace
+// (TraceStepsMetadataKey). Failures are logged and never fail the method.
 //
 // Outside such a method it does nothing: an ADK run's tool calls are
 // recorded by WithTracing.
@@ -106,6 +112,7 @@ func RecordToolCall(ctx context.Context, tool string, args, result map[string]an
 		slog.Warn("weiladk: trace call failed", "trace_id", bt.traceID, "error", fmt.Errorf("encode tool call: %w", err))
 		return
 	}
+	bt.steps.add(node)
 	call := Call{Applet: Tracer, Method: "build_trace", FireAndForget: true, Retry: client.DurableRetry,
 		Args: pyArgs(struct {
 			TraceID string    `json:"trace_id"`

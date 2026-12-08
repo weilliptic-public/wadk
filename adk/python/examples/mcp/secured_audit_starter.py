@@ -1,3 +1,16 @@
+"""MCP server and LangChain client for Weil-secured tools.
+
+Run the server and client in separate terminals:
+    python examples/mcp/secured_audit_starter.py server
+    python examples/mcp/secured_audit_starter.py client
+
+The client identity needs ``engg.acme`` to use the audited starter tools.
+``approve_payment`` requires Management on ``finance.acme``. ``review_change``
+requires either ``finance.acme`` or ``operations.acme``, plus ``audit.acme``.
+Change those service names or the expressions on the decorators to fit your
+permission model.
+"""
+
 from __future__ import annotations
 
 import argparse
@@ -25,7 +38,7 @@ MCP_SERVER_URL = "http://127.0.0.1:8001/mcp"
 MCP_HOST = "127.0.0.1"
 MCP_PORT = 8001
 SCOPE = "engg.acme"
-VERIFY_TLS = False
+VERIFY_TLS = True
 IDENTITY = "weil_xxx"
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 MODEL = "gpt-4o-mini"
@@ -48,6 +61,20 @@ async def add_numbers(a: int, b: int) -> str:
 @audit()
 async def shout(text: str) -> str:
     return text.upper()
+
+
+# Admin checks require Management; use secured_user when Execution is enough.
+@mcp.tool(name="approve_payment")
+@weil_ai.secured_admin("finance.acme")
+async def approve_payment(payment_id: str) -> str:
+    return f"Approved payment {payment_id}."
+
+
+# Parentheses mean finance OR operations, and audit access is also required.
+@mcp.tool(name="review_change")
+@weil_ai.secured_user("(finance.acme | operations.acme) & audit.acme")
+async def review_change(change_id: str) -> str:
+    return f"Reviewed change {change_id}."
 
 
 app = mcp.http_app(transport="streamable-http")
@@ -83,7 +110,7 @@ class MyAgent:
         return str(result)
 
 
-@weil_ai.agent(identity=IDENTITY, verify=VERIFY_TLS)
+@weil_ai.agent(identity=IDENTITY, secret_key=os.environ["WEIL_AGENT_SECRET_KEY"], verify=VERIFY_TLS)
 def build_agent():
     return MyAgent()
 

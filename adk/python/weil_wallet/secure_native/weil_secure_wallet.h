@@ -45,9 +45,9 @@ WEIL_SECURE_API int weil_secure_wallet_from_wallet_fd(
     char error[WEIL_SECURE_ERROR_SIZE]);
 
 WEIL_SECURE_API int weil_secure_wallet_from_identity(
-    const char *identity, const char *endpoint, int verify_tls, int require_lock,
-    int include_creds, weil_secure_wallet **out,
-    char error[WEIL_SECURE_ERROR_SIZE]);
+    const char *identity, const char *endpoint, const char *challenge,
+    const char *signature, int verify_tls, int require_lock,
+    weil_secure_wallet **out, char error[WEIL_SECURE_ERROR_SIZE]);
 
 WEIL_SECURE_API int weil_secure_wallet_sign_digest(
     weil_secure_wallet *wallet, const uint8_t digest[32], uint8_t signature[64],

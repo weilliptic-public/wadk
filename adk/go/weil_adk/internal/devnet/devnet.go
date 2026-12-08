@@ -4,8 +4,7 @@
 //
 // Environment:
 //
-//	WEIL_SENTINEL_HOST  Sentinel base URL (default DefaultSentinelHost, the
-//	                    dev platform)
+//	WEIL_SENTINEL_HOST  Sentinel base URL (default DefaultSentinelHost)
 //	WEIL_TLS_INSECURE=1 skip verifying Sentinel's TLS certificate. Skipped
 //	                    anyway for a local platform (an IP address,
 //	                    localhost or sentinel-local...), whose certificate
@@ -16,6 +15,7 @@
 // Each agent's identity (see Agent), by the agent's name, e.g. roll-desk:
 //
 //	WEIL_IDENTITY_ROLL_DESK  an Agent Registry identity (weil_...)
+//	WEIL_SECRET_KEY_ROLL_DESK  its agent authentication secret key
 //	WEIL_WALLET_ROLL_DESK    a wallet.wc file
 //	                         (neither: ~/.weilliptic/agents/roll-desk.wc,
 //	                         created on first use)
@@ -49,8 +49,8 @@ import (
 
 // Agent returns the identity the agent called name acts under, one of:
 //
-//   - WEIL_IDENTITY_<NAME>: an Agent Registry identity (weil_...), whose
-//     wallet Sentinel holds and signs with;
+//   - WEIL_IDENTITY_<NAME> and WEIL_SECRET_KEY_<NAME>: an Agent Registry
+//     identity and its authentication secret key; Sentinel signs with its wallet;
 //   - WEIL_WALLET_<NAME>: a wallet.wc file;
 //   - otherwise ~/.weilliptic/agents/<name>.wc, created on first use.
 //
@@ -65,7 +65,7 @@ func Agent(ctx context.Context, name string) (*weiladk.Identity, error) {
 // AgentOn is Agent for a program that may talk to any platform, such as a
 // production one: its Sentinel and TLS settings come from opts, not from
 // the local-platform defaults, and no wallet is ever created — the agent
-// needs its WEIL_IDENTITY_<NAME> or WEIL_WALLET_<NAME>.
+// needs its WEIL_IDENTITY_<NAME> (with WEIL_SECRET_KEY_<NAME>) or WEIL_WALLET_<NAME>.
 func AgentOn(ctx context.Context, name string, opts ...client.Option) (*weiladk.Identity, error) {
 	return resolve(ctx, name, opts, false)
 }
@@ -80,7 +80,10 @@ func resolve(ctx context.Context, name string, opts []client.Option, create bool
 	switch {
 	case os.Getenv("WEIL_IDENTITY_"+key) != "":
 		source = "WEIL_IDENTITY_" + key
-		id, err = weiladk.FromIdentity(ctx, os.Getenv(source), opts...)
+		if os.Getenv("WEIL_SECRET_KEY_"+key) == "" {
+			return nil, fmt.Errorf("agent %s: %s is set but WEIL_SECRET_KEY_%s is not", name, source, key)
+		}
+		id, err = weiladk.FromIdentity(ctx, os.Getenv(source), os.Getenv("WEIL_SECRET_KEY_"+key), opts...)
 	case os.Getenv("WEIL_WALLET_"+key) != "":
 		source = "WEIL_WALLET_" + key
 		id, err = weiladk.FromWalletFile(os.Getenv(source), opts...)
@@ -88,7 +91,7 @@ func resolve(ctx context.Context, name string, opts []client.Option, create bool
 		source = "~/.weilliptic/agents/" + name + ".wc"
 		id, err = AgentWallet(ctx, name)
 	default:
-		return nil, fmt.Errorf("agent %s has no identity: set WEIL_IDENTITY_%s (an Agent Registry identity) or WEIL_WALLET_%s (a wallet file)", name, key, key)
+		return nil, fmt.Errorf("agent %s has no identity: set WEIL_IDENTITY_%s (an Agent Registry identity, with its WEIL_SECRET_KEY_%s) or WEIL_WALLET_%s (a wallet file)", name, key, key, key)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("identity of agent %s (%s): %w", name, source, err)
@@ -97,8 +100,8 @@ func resolve(ctx context.Context, name string, opts []client.Option, create bool
 	claimedMu.Lock()
 	defer claimedMu.Unlock()
 	if other, ok := claimed[id.Address()]; ok && other != name {
-		return nil, fmt.Errorf("agents %s and %s both act as wallet %s: give %s its own WEIL_IDENTITY_%s or WEIL_WALLET_%s",
-			other, name, id.Address(), name, key, key)
+		return nil, fmt.Errorf("agents %s and %s both act as wallet %s: give %s its own WEIL_IDENTITY_%s (with its WEIL_SECRET_KEY_%s) or WEIL_WALLET_%s",
+			other, name, id.Address(), name, key, key, key)
 	}
 	if _, ok := claimed[id.Address()]; !ok {
 		fmt.Fprintf(os.Stderr, "agent %-18s wallet %s (%s)\n", name, id.Address(), source)
@@ -126,8 +129,8 @@ var (
 )
 
 // DefaultSentinelHost is the Sentinel the examples use when
-// WEIL_SENTINEL_HOST is not set: the dev platform.
-const DefaultSentinelHost = ""//https://sentinel.weilliptic.ai
+// WEIL_SENTINEL_HOST is not set.
+const DefaultSentinelHost = "https://sentinel.weilliptic.ai"
 
 // SentinelHost is WEIL_SENTINEL_HOST, or DefaultSentinelHost.
 func SentinelHost() string {

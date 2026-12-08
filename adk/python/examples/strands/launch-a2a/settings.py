@@ -18,12 +18,17 @@ WEIL_DIRECTOR_IDENTITY = _setting("WEIL_DIRECTOR_IDENTITY", "")
 WEIL_COMPLIANCE_IDENTITY = _setting("WEIL_COMPLIANCE_IDENTITY", "")
 WEIL_RESEARCH_IDENTITY = _setting("WEIL_RESEARCH_IDENTITY", "")
 WEIL_MEDIA_IDENTITY = _setting("WEIL_MEDIA_IDENTITY", "")
+WEIL_DIRECTOR_SECRET_KEY = _setting("WEIL_DIRECTOR_SECRET_KEY", "")
+WEIL_COMPLIANCE_SECRET_KEY = _setting("WEIL_COMPLIANCE_SECRET_KEY", "")
+WEIL_RESEARCH_SECRET_KEY = _setting("WEIL_RESEARCH_SECRET_KEY", "")
+WEIL_MEDIA_SECRET_KEY = _setting("WEIL_MEDIA_SECRET_KEY", "")
 
 # The service the servers gate callers on, and the @secured tools check.
 WEIL_SERVICE = _setting("WEIL_SERVICE", "engg.acme")
 
-# The Sentinel every agent talks to. Its TLS certificate is not verified.
+# The Sentinel every agent talks to. Set VERIFY_SENTINEL_TLS=false for local self-signed certificates.
 SENTINEL_HOST = _setting("SENTINEL_HOST", "https://sentinel.weilliptic.ai")
+VERIFY_SENTINEL_TLS = os.environ.get("VERIFY_SENTINEL_TLS", "true").lower() != "false"
 
 OPENAI_API_KEY = _setting("OPENAI_API_KEY", "")
 OPENAI_MODEL = _setting("OPENAI_MODEL", "gpt-5")

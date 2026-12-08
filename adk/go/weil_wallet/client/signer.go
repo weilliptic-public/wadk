@@ -57,8 +57,7 @@ type RemoteSigner struct {
 	HTTPClient   *http.Client
 	SentinelHost string
 	// Wallet is the masked wallet file Sentinel unmasks to sign.
-	Wallet      json.RawMessage
-	Credentials *S3Credentials
+	Wallet json.RawMessage
 }
 
 func (s *RemoteSigner) Sign(ctx context.Context, _ *wallet.Account, payload map[string]any) (string, error) {
@@ -67,9 +66,6 @@ func (s *RemoteSigner) Sign(ctx context.Context, _ *wallet.Account, payload map[
 	}
 
 	body := map[string]any{"payload": payload, "wallet": s.Wallet}
-	if s.Credentials != nil { // sent only when set
-		body["credentials"] = s.Credentials
-	}
 	raw, err := api.PostJSONRaw(ctx, s.HTTPClient, s.SentinelHost, "sign_payload", body)
 	if err != nil {
 		return "", err

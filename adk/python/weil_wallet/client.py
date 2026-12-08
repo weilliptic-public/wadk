@@ -10,7 +10,6 @@ import functools
 import inspect
 import json
 import threading
-import warnings
 from collections.abc import Mapping
 from typing import Any, AsyncIterator, Callable, Generic, Optional, TypeVar
 
@@ -33,7 +32,7 @@ from .transaction import (
     TransactionHeader,
     TransactionResult,
 )
-from .utils import current_time_millis
+from .utils import current_time_millis, parse_challenge, sign_challenge
 from .wallet import SelectedAccount, Wallet
 
 
@@ -302,7 +301,6 @@ class WeilClient:
         self._publisher_contract_ids: dict[str, ContractId] = {}
         self._agent_registry_contract_id: Optional[ContractId] = None
         self._remote_signing = False
-        self._credentials: Optional[dict] = None
 
     @property
     def _http_client(self) -> Any:
@@ -395,15 +393,14 @@ class WeilClient:
     async def from_identity(
         cls,
         identity: str,
+        secret_key: str,
         concurrency: Optional[int] = None,
         *,
         sentinel_host: Optional[str] = SENTINEL_HOST,
-        credentials: Optional[dict] = None,
         verify: bool = True,
         secure: bool = False,
         require_lock: bool = True,
         harden_process: bool = True,
-        include_creds: bool = False,
     ) -> "WeilClient":
         """Create a WeilClient from an agent identity.
 
@@ -411,43 +408,30 @@ class WeilClient:
         the Sentinel. ``secure=True`` fetches the unmasked wallet over native
         HTTPS into secure memory — the secret key is derived in mlocked memory
         and signing is done locally, same as a wallet file with ``secure=True``.
-        ``credentials`` must not be passed in that case (AWS credentials are read from
-        environment variables natively).
 
         Args:
-            include_creds: With ``secure=True``, attach env-var AWS credentials
-                to the wallet fetch. Set True only for external wallets stored
-                under those credentials.
+            secret_key: Hex-encoded agent auth private key for wallet retrieval.
         """
         if secure:
-            if credentials is not None:
-                warnings.warn(
-                    "credentials= is ignored with secure=True; the secure native "
-                    "backend reads AWS credentials from the environment. "
-                    "Attaching env-var credentials to the request.",
-                    stacklevel=2,
-                )
-                include_creds = True
             wallet = await asyncio.to_thread(
                 Wallet.from_secure_identity,
                 identity,
+                secret_key,
                 sentinel_host=sentinel_host or SENTINEL_HOST,
                 verify=verify,
                 require_lock=require_lock,
                 harden_process=harden_process,
-                include_creds=include_creds,
             )
         else:
             wallet = await cls.get_agent_wallet(
                 identity,
+                secret_key,
                 sentinel_host=sentinel_host,
-                credentials=credentials,
                 verify=verify,
             )
         client = cls(wallet, concurrency, sentinel_host=sentinel_host, verify=verify)
         if not secure:
             client._remote_signing = True
-            client._credentials = credentials
         return client
 
     # ── Multi-account management ───────────────────────────────────────────────
@@ -524,14 +508,14 @@ class WeilClient:
     async def get_agent_wallet(
         cls,
         identity: str,
+        secret_key: str,
         *,
         sentinel_host: Optional[str] = SENTINEL_HOST,
-        credentials: Optional[dict] = None,
         verify: bool = True,
     ) -> Wallet:
         """Fetch the masked wallet registered for an agent identity.
 
-        POSTs ``{"identity", "unmasked": false, "credentials"}`` to Sentinel's
+        Signs a fresh challenge with the agent auth key, then calls Sentinel's
         ``/get_agent_wallet`` endpoint and returns the resulting public-only
         :class:`Wallet` (signing is delegated to Sentinel).
 
@@ -541,17 +525,20 @@ class WeilClient:
 
         Args:
             identity: Agent identity whose wallet should be resolved.
+            secret_key: Hex-encoded agent auth private key.
             sentinel_host: Base URL of the Sentinel node.
-            credentials: Storage credentials (e.g. AWS S3 keys) for wallets stored
-                in a caller-owned bucket.
             verify: Whether to verify TLS certificates.
         """
-        payload: dict[str, Any] = {"identity": identity}
-        payload["unmasked"] = False
-        if credentials:
-            payload["credentials"] = credentials
-
         async with cls._new_http_client(sentinel_host, verify) as http_client:
+            challenge = parse_challenge(await http_client.post(
+                "/get_agent_wallet_challenge", json={"identity": identity}
+            ))
+            payload: dict[str, Any] = {
+                "identity": identity,
+                "challenge": challenge,
+                "signature": sign_challenge(secret_key, identity, challenge),
+                "unmasked": False,
+            }
             resp = await http_client.post(
                 "/get_agent_wallet",
                 json=payload,
@@ -609,13 +596,11 @@ class WeilClient:
             )
 
         if not self._wallet._source_json:
-            raise RuntimeError("remote signing credentials are unavailable")
+            raise RuntimeError("remote signing wallet is unavailable")
         req = {
             "payload": payload,
             "wallet": json.loads(self._wallet._source_json),
         }
-        if self._credentials:
-            req["credentials"] = self._credentials
 
         async with type(self)._new_http_client(self._sentinel_host, self._verify) as http_client:
             resp = await http_client.post("/sign_payload", json=req)

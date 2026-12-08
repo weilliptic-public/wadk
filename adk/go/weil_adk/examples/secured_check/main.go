@@ -18,7 +18,7 @@
 //     go run ./examples/secured_check
 //
 // Every agent acts under its own identity (devnet.Agent), set per agent by
-// WEIL_IDENTITY_<KEY> (an Agent Registry identity) or WEIL_WALLET_<KEY> (a
+// WEIL_IDENTITY_<KEY> (an Agent Registry identity, with its WEIL_SECRET_KEY_<KEY>) or WEIL_WALLET_<KEY> (a
 // wallet.wc file), else ~/.weilliptic/agents/<name>.wc, created on first use:
 //
 //	agent                             identity        <KEY>
@@ -69,7 +69,7 @@ func main() {
 	opts := devnet.ClientOptions()
 
 	devnet.Section("1. agent identity lookup")
-	_, err := client.FromIdentity(ctx, "weil_not-a-real-identity", opts...)
+	_, err := client.FromIdentity(ctx, "weil_not-a-real-identity", strings.Repeat("01", 32), opts...)
 	fmt.Println("FromIdentity(bogus):", err)
 
 	planner := devnet.Must(devnet.Agent(ctx, "travel-planner"))

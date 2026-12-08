@@ -10,10 +10,12 @@ import hashlib
 import os
 import stat
 import sys
+import httpx
 from pathlib import Path
 from typing import Any, Optional, Union
 
 from coincurve import PublicKey as Secp256k1PublicKey
+from .utils import parse_challenge, sign_challenge
 
 
 def _native() -> Any:
@@ -124,11 +126,11 @@ class SecureAccount:
     def from_identity(
         cls,
         identity: str,
+        secret_key: str,
         sentinel_host: str,
         *,
         verify: bool = True,
         require_lock: bool = True,
-        include_creds: bool = False,
     ) -> tuple["SecureAccount", tuple[Optional[str], Optional[str], Optional[str]]]:
         """Fetch an agent wallet over native HTTPS and retain it in secure memory.
 
@@ -137,26 +139,25 @@ class SecureAccount:
         so the secret key is derived in secure memory and signing is done locally
         via the native backend.
 
-        Args:
-            include_creds: Attach env-var AWS credentials to the fetch request.
-                Set True only for external wallets stored under those creds.
         """
+        if not sentinel_host.startswith("https://"):
+            raise ValueError("secure identity wallet lookup requires HTTPS")
+        native = _native()
         endpoint = sentinel_host.rstrip("/") + "/get_agent_wallet"
-        key, address, org, subgroup, purpose = _native().SecureKey.from_identity(
+        with httpx.Client(verify=verify, timeout=60.0) as client:
+            challenge = parse_challenge(client.post(
+                sentinel_host.rstrip("/") + "/get_agent_wallet_challenge",
+                json={"identity": identity},
+            ))
+        signature = sign_challenge(secret_key, identity, challenge)
+        key, address, org, subgroup, purpose = native.SecureKey.from_identity(
             identity,
             endpoint,
+            challenge,
+            signature,
             verify=verify,
             require_lock=require_lock,
-            include_creds=include_creds,
         )
-        if include_creds:
-            for _k in (
-                "AWS_ACCESS_KEY_ID",
-                "AWS_SECRET_ACCESS_KEY",
-                "AWS_REGION",
-                "AWS_BUCKET_NAME",
-            ):
-                os.environ.pop(_k, None)
         return cls(key, address), (org, subgroup, purpose)
 
     def get_public_key(self) -> Secp256k1PublicKey:

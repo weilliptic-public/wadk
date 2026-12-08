@@ -8,7 +8,7 @@ checks, and that a prompt is one trace however many agents it reaches.
 |---|---|---|
 | `WeatherAgent` | called over A2A; protected tool `getWeather` (needs its own wallet in `engg.weil`) | `WEATHER_PORT`, default 8011 |
 | `CurrencyAgent` | called over A2A; protected tool `convert` (needs its own wallet in `finance.weil`) | `CURRENCY_PORT`, default 8012 |
-| `AssistantAgent` | the caller, in ADK's dev UI; its own protected tool `today`, plus the two agents | `PORT`, default 8080 |
+| `AssistantAgent` | the caller, in ADK's dev UI; its own protected tool `today`, plus the two agents | http://localhost:8080 |
 
 ## Run
 
@@ -33,26 +33,6 @@ Or handing the conversation over to one of them:
 
 ```bash
 (set -a; source /path/to/.env; set +a; A2A_MODE=agent mvn -q compile exec:java -Dexec.mainClass=com.weilliptic.weilwallet.examples.basica2a.AssistantAgent)
-```
-
-To run any agent on another port, put its port setting in front of `mvn`:
-`PORT` for the assistant, `WEATHER_PORT`, `CURRENCY_PORT` or
-`TRAVEL_DESK_PORT` for the others. A caller then needs the new address,
-through `WEATHER_URL`, `CURRENCY_URL` or `TRAVEL_DESK_URL`. For example, the
-assistant on port 9000:
-
-```bash
-(set -a; source /path/to/.env; set +a; PORT=9000 mvn -q compile exec:java -Dexec.mainClass=com.weilliptic.weilwallet.examples.basica2a.AssistantAgent)
-```
-
-and the weather agent on port 9011, with the assistant pointed at it:
-
-```bash
-(set -a; source /path/to/.env; set +a; WEATHER_PORT=9011 mvn -q compile exec:java -Dexec.mainClass=com.weilliptic.weilwallet.examples.basica2a.WeatherAgent)
-```
-
-```bash
-(set -a; source /path/to/.env; set +a; WEATHER_URL=http://127.0.0.1:9011 mvn -q compile exec:java -Dexec.mainClass=com.weilliptic.weilwallet.examples.basica2a.AssistantAgent)
 ```
 
 To give each agent its own wallet, put a different `WEIL_AGENT_KEY=...` in

@@ -7,7 +7,7 @@ mcp = FastMCP("my-server")
 
 
 @mcp.tool()
-@secured_user("engg.weil")
+@secured_user("engg.acme")
 async def search(query: str) -> str:
     resp = {"query": query, "result": "Bhavya Bhatt"}
     return json.dumps(resp)

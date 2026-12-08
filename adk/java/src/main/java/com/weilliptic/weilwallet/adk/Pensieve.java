@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,9 +15,12 @@ import java.util.Objects;
  *
  * <p>Memory is a graph of <em>entities</em> ("Olive Garden", "self"), each
  * carrying free-text <em>observations</em>, joined by directed
- * <em>relations</em> ("self" → {@code likes_restaurant} → "Olive Garden"). It
- * is scoped to the calling wallet: every method sends this identity's address
- * as {@code agent_id}, so one agent cannot read or write another's memory.</p>
+ * <em>relations</em> ("self" → {@code likes_restaurant} → "Olive Garden"). An
+ * entity is named by its name <em>and</em> its type: "Olive Garden" the
+ * restaurant and "Olive Garden" the company are two entities, so every method
+ * that points at one takes both. Memory is scoped to the calling wallet:
+ * every method sends this identity's address as {@code agent_id}, so one agent
+ * cannot read or write another's memory.</p>
  *
  * <p>Unlike {@link AuditAction}, these calls <strong>wait</strong> for the
  * applet to run. The read methods return the graph, and a fire-and-forget
@@ -25,13 +29,14 @@ import java.util.Objects;
  *
  * <pre>{@code
  * Pensieve memory = new Pensieve(identity);
- * memory.rememberEntity("self", "preference", List.of("prefers window seats"));
- * memory.rememberRelation("self", "likes_airline", "IndiGo");
+ * memory.rememberEntity("self", "person", List.of("prefers window seats"));
+ * memory.rememberEntity("IndiGo", "airline", List.of());
+ * memory.rememberRelation("self", "person", "likes_airline", "IndiGo", "airline");
  * JsonNode graph = memory.recallGraph(null);
  * }</pre>
  *
  * <p>To expose this to a model as tools rather than calling it directly, see
- * {@link PensieveTools}.</p>
+ * {@link PensieveTools}, which reaches the applet through {@link #invoke}.</p>
  */
 public final class Pensieve {
 
@@ -72,66 +77,99 @@ public final class Pensieve {
             "observations", observations));
     }
 
-    /** Join two existing entities with a directed relation. Writing a duplicate is a no-op. */
-    public JsonNode rememberRelation(String source, String relation, String target)
+    /**
+     * Join two existing entities with a directed relation, each end named by
+     * name and type. Writing a duplicate is a no-op.
+     */
+    public JsonNode rememberRelation(
+        String source, String sourceType, String relation, String target, String targetType)
         throws IOException, InterruptedException, WeilResult.AppletException {
         return call("remember_relation", args(
             "source", source,
+            "source_type", sourceType,
             "relation", relation,
-            "target", target));
+            "target", target,
+            "target_type", targetType));
     }
 
     /**
      * Write many entities and relations at once.
      *
-     * @param graphJson a JSON object with optional {@code entities} and
-     *                  {@code relations} arrays. Entities are written first, so
-     *                  relations in the same payload may reference them.
+     * @param graph an object with {@code entities} ({@code name},
+     *              {@code entity_type}, {@code observations}) and
+     *              {@code relations} ({@code source}, {@code source_type},
+     *              {@code relation}, {@code target}, {@code target_type})
+     *              arrays. Entities are written first, so relations in the
+     *              same payload may reference them; one that cannot be written
+     *              is listed in the result's {@code skipped}.
      */
+    public JsonNode rememberBatch(JsonNode graph)
+        throws IOException, InterruptedException, WeilResult.AppletException {
+        return call("remember_batch", args("graph_json", graph));
+    }
+
+    /** As {@link #rememberBatch(JsonNode)}, from the graph written as JSON text. */
     public JsonNode rememberBatch(String graphJson)
         throws IOException, InterruptedException, WeilResult.AppletException {
-        return call("remember_batch", args("graph_json", graphJson));
+        return rememberBatch(JSON.readTree(graphJson));
     }
 
     /** Add observations to an entity that already exists. Known ones are ignored. */
-    public JsonNode addObservations(String entity, List<String> observations)
+    public JsonNode addObservations(String entity, String entityType, List<String> observations)
         throws IOException, InterruptedException, WeilResult.AppletException {
         return call("add_observations", args(
             "entity", entity,
+            "entity_type", entityType,
             "observations", observations));
     }
 
     // ── Forgetting ───────────────────────────────────────────────────────────
 
     /** Remove observations from an entity, leaving the entity itself. */
-    public JsonNode forgetObservations(String entity, List<String> observations)
+    public JsonNode forgetObservations(String entity, String entityType, List<String> observations)
         throws IOException, InterruptedException, WeilResult.AppletException {
         return call("forget_observations", args(
             "entity", entity,
+            "entity_type", entityType,
             "observations", observations));
     }
 
+    /** One entity, as memory names it: by name and type. */
+    public record Entity(String name, String entityType) {
+        public Entity {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(entityType, "entityType");
+        }
+    }
+
     /** Delete entities outright, with the relations that touch them. */
-    public JsonNode forgetEntities(List<String> names)
+    public JsonNode forgetEntities(List<Entity> entities)
         throws IOException, InterruptedException, WeilResult.AppletException {
-        return call("forget_entities", args("names", names));
+        List<Map<String, String>> named = new ArrayList<>(entities.size());
+        for (Entity e : entities) {
+            named.add(Map.of("name", e.name(), "entity_type", e.entityType()));
+        }
+        return call("forget_entities", args("entities", named));
     }
 
     /** Delete one relation, leaving both entities in place. */
-    public JsonNode forgetRelation(String source, String relation, String target)
+    public JsonNode forgetRelation(
+        String source, String sourceType, String relation, String target, String targetType)
         throws IOException, InterruptedException, WeilResult.AppletException {
         return call("forget_relation", args(
             "source", source,
+            "source_type", sourceType,
             "relation", relation,
-            "target", target));
+            "target", target,
+            "target_type", targetType));
     }
 
     // ── Reading ──────────────────────────────────────────────────────────────
 
     /** One entity with its observations, or null when it is not in memory. */
-    public JsonNode recallEntity(String name)
+    public JsonNode recallEntity(String name, String entityType)
         throws IOException, InterruptedException, WeilResult.AppletException {
-        return call("recall_entity", args("name", name));
+        return call("recall_entity", args("name", name, "entity_type", entityType));
     }
 
     /**
@@ -150,23 +188,27 @@ public final class Pensieve {
     /**
      * Walk the graph outward from one entity.
      *
+     * @param start     the name of the entity to start from, like {@code "self"}
+     * @param startType its type, like {@code "person"} for {@code "self"}
      * @param relation  follow only this predicate, or null for every predicate
      * @param direction {@code "out"}, {@code "in"} or {@code "both"}; null means out
      * @param depth     hops to walk, 1 to 5; null means the applet's default
      */
-    public JsonNode traverse(String start, String relation, String direction, Integer depth)
+    public JsonNode traverse(
+        String start, String startType, String relation, String direction, Integer depth)
         throws IOException, InterruptedException, WeilResult.AppletException {
         return call("traverse", args(
             "start", start,
+            "start_type", startType,
             "relation", relation,
             "direction", direction,
             "depth", depth));
     }
 
     /** The predicates attached to one entity, for discovering how it is connected. */
-    public JsonNode listRelationTypes(String name)
+    public JsonNode listRelationTypes(String name, String entityType)
         throws IOException, InterruptedException, WeilResult.AppletException {
-        return call("list_relation_types", args("name", name));
+        return call("list_relation_types", args("name", name, "entity_type", entityType));
     }
 
     /**
@@ -178,6 +220,31 @@ public final class Pensieve {
     public JsonNode recallGraph(Integer limit)
         throws IOException, InterruptedException, WeilResult.AppletException {
         return call("recall_graph", args("limit", limit));
+    }
+
+    // ── Any method ───────────────────────────────────────────────────────────
+
+    /**
+     * Call any memory method by name with the arguments as given, adding this
+     * wallet's {@code agent_id} (and replacing one passed in), so the caller
+     * can never reach another agent's memory.
+     *
+     * <p>This is how {@link PensieveTools} reaches the applet: the model's
+     * arguments go through as the model wrote them, so a method the applet
+     * changes or adds needs no change here.</p>
+     */
+    public JsonNode invoke(String method, Map<String, ?> arguments)
+        throws IOException, InterruptedException, WeilResult.AppletException {
+        Objects.requireNonNull(method, "method");
+        Map<String, Object> sent = args();
+        if (arguments != null) {
+            arguments.forEach((key, value) -> {
+                if (!"agent_id".equals(key)) {
+                    sent.put(key, value);
+                }
+            });
+        }
+        return call(method, sent);
     }
 
     // ── Internals ────────────────────────────────────────────────────────────

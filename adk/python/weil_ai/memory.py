@@ -1,14 +1,29 @@
-"""Framework tool adapters for the Pensieve graph-memory applet."""
+"""Framework tool adapters for the Pensieve graph-memory applet.
+
+The twelve tools come from :mod:`weil_ai.pensieve_tools`, which holds them as
+the applet declares them: each one's name, description and parameters are
+those of the Pensieve applet's method of the same name, without ``agent_id``. A call goes to that method with the model's arguments as
+they are, through :meth:`weil_wallet.pensieve.Pensieve.invoke`, which adds the
+agent's own wallet as ``agent_id``; so the model cannot reach another agent's
+memory, and nothing between the model and the applet drops an argument.
+Building the tools makes no network call.
+
+When the applet changes a method, change its definition in
+:mod:`weil_ai.pensieve_tools` to match. An
+optional parameter the definition lacks only goes unused; a required one it
+lacks makes that tool's calls fail with the applet's error, which the model is
+shown.
+"""
 
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from weil_wallet.pensieve import Pensieve
 from weil_wallet.transaction import TransactionResult
 
-
+from .pensieve_tools import MemoryToolSpec, memory_tool_specs
 
 PENSIEVE_TOOL_NAMES = frozenset(
     {
@@ -27,62 +42,66 @@ PENSIEVE_TOOL_NAMES = frozenset(
     }
 )
 
-EntityNameArg = Annotated[
-    str,
-    'The name of the entity, like "Olive Garden" or "self". Use "self" for facts about the agent or the user it is acting for.',
-]
-EntityTypeArg = Annotated[
-    str,
-    'The category of the entity, like "person", "restaurant", "company", "project" or "preference". Use a short, reusable noun.',
-]
-ObservationsArg = Annotated[
-    list[str],
-    "Atomic properties that belong to this entity alone and name nothing else. Put related things in entities plus relations, not observations.",
-]
-SourceArg = Annotated[
-    str,
-    'The name of the entity the relation starts at, like "self".',
-]
-RelationArg = Annotated[
-    str,
-    'The predicate, in active voice, like "likes_restaurant" or "works_at". Reuse predicates across entities so the graph stays queryable.',
-]
-TargetArg = Annotated[
-    str,
-    'The name of the entity the relation points to, like "Olive Garden".',
-]
-GraphJsonArg = Annotated[
-    str,
-    'A JSON object with optional "entities" and "relations" arrays. Include every entity a relation references, including "self"; observations may be omitted.',
-]
-NamesArg = Annotated[
-    list[str],
-    "The names of the entities to delete.",
-]
-SearchTextArg = Annotated[
-    str,
-    'The text to look for, like "restaurant" or "olive". Matching is case-insensitive substring matching, not semantic search.',
-]
-LimitArg = Annotated[
-    Optional[int],
-    "Maximum number of entities to return. Check the truncated field on graph results before treating the result as complete.",
-]
-StartArg = Annotated[
-    str,
-    "The name of the entity to start walking from.",
-]
-OptionalRelationArg = Annotated[
-    Optional[str],
-    'Only follow this predicate, like "works_at". Omit to follow every predicate.',
-]
-DirectionArg = Annotated[
-    Optional[str],
-    '"out" to follow relations forward, "in" backward, or "both" to ignore direction. Defaults to "out".',
-]
-DepthArg = Annotated[
-    Optional[int],
-    "How many hops to walk, from 1 to 5. Defaults to 2.",
-]
+def coerce(value: Any, schema: Any) -> Any:
+    """Bring a model's argument to the shape *schema* declares, where a model
+    commonly gets it slightly wrong: an object or list sent as JSON text, a
+    single item where a list is declared, a number sent as text. Anything else
+    is passed on untouched for the applet to judge."""
+
+    if value is None or not isinstance(schema, Mapping):
+        return value
+    kind = schema.get("type")
+    if kind == "object":
+        if isinstance(value, str) and value.strip().startswith("{"):
+            value = _parse(value, value)
+        props = schema.get("properties")
+        if isinstance(value, Mapping) and isinstance(props, Mapping):
+            return {k: coerce(v, props.get(k)) for k, v in value.items()}
+        return value
+    if kind == "array":
+        if isinstance(value, str) and value.strip().startswith("["):
+            value = _parse(value, value)
+        items = list(value) if isinstance(value, (list, tuple)) else [value]
+        return [coerce(item, schema.get("items")) for item in items if item is not None]
+    if kind == "integer":
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return int(value)
+        try:
+            return int(str(value).strip())
+        except ValueError:
+            return value
+    if kind == "string" and not isinstance(value, str):
+        return value if isinstance(value, (dict, list)) else str(value)
+    return value
+
+
+def _parse(text: str, default: Any) -> Any:
+    try:
+        return json.loads(text)
+    except ValueError:
+        return default
+
+
+class _MemoryCaller:
+    """Calls the applet for *owner*'s tools, and resolves where the list comes from."""
+
+    def __init__(self, owner: Any) -> None:
+        self.owner = owner
+        self.pensieve = Pensieve(owner)
+
+    async def call(self, spec: MemoryToolSpec, args: Optional[Mapping[str, Any]]) -> Any:
+        """The applet's answer, or ``{"error": ...}`` for the model to read and correct."""
+
+        props = (spec.parameters or {}).get("properties") or {}
+        sent = {k: coerce(v, props.get(k)) for k, v in (args or {}).items() if k != "agent_id"}
+        try:
+            return _unwrap_result(
+                await self.pensieve.invoke(_agent_id(self.owner), spec.name, sent)
+            )
+        except Exception as exc:  # returned, not raised, so the model can explain or retry
+            return {"error": f"{spec.name} failed: {exc}"}
 
 
 def make_langchain_pensieve_tools(owner: Any) -> list[Any]:
@@ -95,46 +114,96 @@ def make_langchain_pensieve_tools(owner: Any) -> list[Any]:
             "langchain-core is required for LangChain Pensieve tools"
         ) from exc
 
-    return [
-        StructuredTool.from_function(
-            func=fn,
-            coroutine=afn,
-            name=fn.__name__,
-            description=fn.__doc__ or "",
+    caller = _MemoryCaller(owner)
+    tools = []
+    for spec in memory_tool_specs():
+
+        async def arun(_spec: MemoryToolSpec = spec, **kwargs: Any) -> Any:
+            return await caller.call(_spec, kwargs)
+
+        def run(_spec: MemoryToolSpec = spec, **kwargs: Any) -> Any:
+            return _run_sync(caller.call(_spec, kwargs))
+
+        tools.append(
+            StructuredTool(
+                name=spec.name,
+                description=spec.description,
+                args_schema=spec.parameters,
+                func=run,
+                coroutine=arun,
+            )
         )
-        for fn, afn in _pensieve_functions(owner)
-    ]
+    return tools
 
 
 def make_adk_pensieve_tools(owner: Any) -> list[Any]:
     """Return Google ADK tools bound to *owner*'s wallet-scoped Pensieve memory."""
 
-    async_functions = [afn for _, afn in _pensieve_functions(owner)]
+    caller = _MemoryCaller(owner)
+    specs = memory_tool_specs()
     try:
-        from google.adk.tools import FunctionTool
+        from google.adk.tools import BaseTool
+        from google.genai import types
     except ImportError:
-        return async_functions
+        return [_plain_function(caller, spec) for spec in specs]
 
-    tools = []
-    for fn in async_functions:
-        try:
-            tools.append(FunctionTool(fn))
-        except TypeError:
-            tools.append(FunctionTool(func=fn))
-    return tools
+    class PensieveTool(BaseTool):
+        """One memory method, declared as the applet declares it."""
+
+        def __init__(self, spec: MemoryToolSpec) -> None:
+            super().__init__(name=spec.name, description=spec.description)
+            self._spec = spec
+
+        def _get_declaration(self) -> types.FunctionDeclaration:
+            return types.FunctionDeclaration(
+                name=self._spec.name,
+                description=self._spec.description,
+                parameters_json_schema=self._spec.parameters,
+            )
+
+        async def run_async(self, *, args: dict[str, Any], tool_context: Any) -> Any:
+            result = await caller.call(self._spec, args)
+            return result if isinstance(result, dict) else {"result": result}
+
+    return [PensieveTool(spec) for spec in specs]
 
 
 def make_strands_pensieve_tools(owner: Any) -> list[Any]:
     """Return Strands tools bound to *owner*'s wallet-scoped Pensieve memory."""
 
     try:
-        from strands import tool
+        from strands.tools import PythonAgentTool
     except ImportError as exc:
         raise ImportError(
             "strands-agents is required for Strands Pensieve tools"
         ) from exc
 
-    return [tool(afn) for _, afn in _pensieve_functions(owner)]
+    caller = _MemoryCaller(owner)
+    tools = []
+    for spec in memory_tool_specs():
+
+        async def run(tool_use: Any, _spec: MemoryToolSpec = spec, **_state: Any) -> Any:
+            result = await caller.call(_spec, tool_use.get("input") or {})
+            failed = isinstance(result, dict) and set(result) == {"error"}
+            return {
+                "toolUseId": tool_use.get("toolUseId"),
+                "status": "error" if failed else "success",
+                "content": [{"text": json.dumps(result, default=str)}],
+            }
+
+        run.__name__ = spec.name
+        tools.append(
+            PythonAgentTool(
+                spec.name,
+                {
+                    "name": spec.name,
+                    "description": spec.description,
+                    "inputSchema": {"json": spec.parameters},
+                },
+                run,
+            )
+        )
+    return tools
 
 
 def append_unique_tools(existing: Any, additions: list[Any]) -> list[Any]:
@@ -150,231 +219,16 @@ def append_unique_tools(existing: Any, additions: list[Any]) -> list[Any]:
     return tools
 
 
-def _pensieve_functions(owner: Any) -> list[tuple[Callable[..., Any], Callable[..., Any]]]:
-    pensieve = Pensieve(owner)
+def _plain_function(caller: _MemoryCaller, spec: MemoryToolSpec) -> Callable[..., Any]:
+    """An async function for one tool, when no framework is installed."""
 
-    async def aremember_entity(
-        name: str,
-        entity_type: str,
-        observations: list[str],
-    ) -> Any:
-        """Write one entity into this agent's memory, creating it if it is new. The entity keeps existing observations, gains new observations, and takes the new name and type; write entities before relating them."""
-        return _unwrap_result(
-            await pensieve.remember_entity(
-                _agent_id(owner),
-                name,
-                entity_type,
-                observations,
-            )
-        )
+    async def run(**kwargs: Any) -> Any:
+        return await caller.call(spec, kwargs)
 
-    def remember_entity(
-        name: EntityNameArg,
-        entity_type: EntityTypeArg,
-        observations: ObservationsArg,
-    ) -> Any:
-        """Write one entity into this agent's memory, creating it if it is new. The entity keeps existing observations, gains new observations, and takes the new name and type; write entities before relating them."""
-        return _run_sync(
-            aremember_entity(
-                name=name,
-                entity_type=entity_type,
-                observations=observations,
-            )
-        )
-
-    async def aremember_relation(source: str, relation: str, target: str) -> Any:
-        """Connect two existing entities in this agent's memory with a directed relation. Writing a relation that already exists is a no-op that returns the original."""
-        return _unwrap_result(
-            await pensieve.remember_relation(
-                _agent_id(owner),
-                source,
-                relation,
-                target,
-            )
-        )
-
-    def remember_relation(
-        source: SourceArg,
-        relation: RelationArg,
-        target: TargetArg,
-    ) -> Any:
-        """Connect two existing entities in this agent's memory with a directed relation. Writing a relation that already exists is a no-op that returns the original."""
-        return _run_sync(
-            aremember_relation(source=source, relation=relation, target=target)
-        )
-
-    async def aremember_batch(graph_json: str) -> Any:
-        """Write many entities and relations in one call. Use a JSON object with optional entities and relations arrays; entities are written first, so relations in the same payload may reference them."""
-        return _unwrap_result(
-            await pensieve.remember_batch(_agent_id(owner), graph_json)
-        )
-
-    def remember_batch(graph_json: GraphJsonArg) -> Any:
-        """Write many entities and relations in one call. Use a JSON object with optional entities and relations arrays; entities are written first, so relations in the same payload may reference them."""
-        return _run_sync(aremember_batch(graph_json=graph_json))
-
-    async def aadd_observations(entity: str, observations: list[str]) -> Any:
-        """Add observations to an entity that already exists in this agent's memory. Observations already recorded are ignored, so this is safe to call repeatedly."""
-        return _unwrap_result(
-            await pensieve.add_observations(
-                _agent_id(owner),
-                entity,
-                observations,
-            )
-        )
-
-    def add_observations(
-        entity: EntityNameArg,
-        observations: ObservationsArg,
-    ) -> Any:
-        """Add observations to an entity that already exists in this agent's memory. Observations already recorded are ignored, so this is safe to call repeatedly."""
-        return _run_sync(
-            aadd_observations(entity=entity, observations=observations)
-        )
-
-    async def aforget_observations(entity: str, observations: list[str]) -> Any:
-        """Remove exact observations from an entity, leaving the entity and its relations in place. Use this when a fact is superseded rather than deleting the whole entity."""
-        return _unwrap_result(
-            await pensieve.forget_observations(
-                _agent_id(owner),
-                entity,
-                observations,
-            )
-        )
-
-    def forget_observations(
-        entity: EntityNameArg,
-        observations: ObservationsArg,
-    ) -> Any:
-        """Remove exact observations from an entity, leaving the entity and its relations in place. Use this when a fact is superseded rather than deleting the whole entity."""
-        return _run_sync(
-            aforget_observations(entity=entity, observations=observations)
-        )
-
-    async def aforget_entities(names: list[str]) -> Any:
-        """Delete entities from this agent's memory and every relation touching them, in either direction."""
-        return _unwrap_result(
-            await pensieve.forget_entities(_agent_id(owner), names)
-        )
-
-    def forget_entities(names: NamesArg) -> Any:
-        """Delete entities from this agent's memory and every relation touching them, in either direction."""
-        return _run_sync(aforget_entities(names=names))
-
-    async def aforget_relation(source: str, relation: str, target: str) -> Any:
-        """Delete one relation from this agent's memory, leaving both endpoint entities in place. Returns false when the relation was not in memory."""
-        return _unwrap_result(
-            await pensieve.forget_relation(
-                _agent_id(owner),
-                source,
-                relation,
-                target,
-            )
-        )
-
-    def forget_relation(
-        source: SourceArg,
-        relation: RelationArg,
-        target: TargetArg,
-    ) -> Any:
-        """Delete one relation from this agent's memory, leaving both endpoint entities in place. Returns false when the relation was not in memory."""
-        return _run_sync(
-            aforget_relation(source=source, relation=relation, target=target)
-        )
-
-    async def arecall_entity(name: str) -> Any:
-        """Read one entity from this agent's memory together with every relation that touches it. This is the cheapest way to answer what is known about one entity."""
-        return _unwrap_result(await pensieve.recall_entity(_agent_id(owner), name))
-
-    def recall_entity(name: EntityNameArg) -> Any:
-        """Read one entity from this agent's memory together with every relation that touches it. This is the cheapest way to answer what is known about one entity."""
-        return _run_sync(arecall_entity(name=name))
-
-    async def asearch_memory(text: str, limit: Optional[int] = None) -> Any:
-        """Find entities whose name, type, or observations contain the given text, together with relations running between the matches. Matching is case-insensitive substring matching, not semantic search."""
-        return _unwrap_result(
-            await pensieve.search_memory(_agent_id(owner), text, limit)
-        )
-
-    def search_memory(text: SearchTextArg, limit: LimitArg = None) -> Any:
-        """Find entities whose name, type, or observations contain the given text, together with relations running between the matches. Matching is case-insensitive substring matching, not semantic search."""
-        return _run_sync(asearch_memory(text=text, limit=limit))
-
-    async def atraverse(
-        start: StartArg,
-        relation: OptionalRelationArg = None,
-        direction: DirectionArg = None,
-        depth: DepthArg = None,
-    ) -> Any:
-        """Walk this agent's memory graph outward from one entity and return everything reachable within depth hops, with connecting relations. Use this when a question spans related things."""
-        return _unwrap_result(
-            await pensieve.traverse(
-                _agent_id(owner),
-                start,
-                relation,
-                direction,
-                depth,
-            )
-        )
-
-    def traverse(
-        start: str,
-        relation: Optional[str] = None,
-        direction: Optional[str] = None,
-        depth: Optional[int] = None,
-    ) -> Any:
-        """Walk this agent's memory graph outward from one entity and return everything reachable within depth hops, with connecting relations. Use this when a question spans related things."""
-        return _run_sync(
-            atraverse(
-                start=start,
-                relation=relation,
-                direction=direction,
-                depth=depth,
-            )
-        )
-
-    async def alist_relation_types(name: str) -> Any:
-        """List the distinct predicates recorded on an entity in this agent's memory, in either direction. Call this before traverse to discover useful relations."""
-        return _unwrap_result(
-            await pensieve.list_relation_types(_agent_id(owner), name)
-        )
-
-    def list_relation_types(name: EntityNameArg) -> Any:
-        """List the distinct predicates recorded on an entity in this agent's memory, in either direction. Call this before traverse to discover useful relations."""
-        return _run_sync(alist_relation_types(name=name))
-
-    async def arecall_graph(limit: Optional[int] = None) -> Any:
-        """Read this agent's whole memory graph. Prefer search_memory or traverse once memory is large, and always check the truncated field before treating the result as complete."""
-        return _unwrap_result(await pensieve.recall_graph(_agent_id(owner), limit))
-
-    def recall_graph(limit: LimitArg = None) -> Any:
-        """Read this agent's whole memory graph. Prefer search_memory or traverse once memory is large, and always check the truncated field before treating the result as complete."""
-        return _run_sync(arecall_graph(limit=limit))
-
-    pairs = [
-        (remember_entity, aremember_entity),
-        (remember_relation, aremember_relation),
-        (remember_batch, aremember_batch),
-        (add_observations, aadd_observations),
-        (forget_observations, aforget_observations),
-        (forget_entities, aforget_entities),
-        (forget_relation, aforget_relation),
-        (recall_entity, arecall_entity),
-        (search_memory, asearch_memory),
-        (traverse, atraverse),
-        (list_relation_types, alist_relation_types),
-        (recall_graph, arecall_graph),
-    ]
-    for sync_fn, async_fn in pairs:
-        _copy_tool_metadata(sync_fn, async_fn)
-    return pairs
-
-
-def _copy_tool_metadata(sync_fn: Callable[..., Any], async_fn: Callable[..., Any]) -> None:
-    async_fn.__name__ = sync_fn.__name__
-    async_fn.__qualname__ = sync_fn.__qualname__
-    async_fn.__doc__ = sync_fn.__doc__
-    async_fn.__annotations__ = dict(sync_fn.__annotations__)
+    run.__name__ = spec.name
+    run.__qualname__ = spec.name
+    run.__doc__ = spec.description
+    return run
 
 
 def _agent_id(owner: Any) -> str:

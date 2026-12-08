@@ -17,7 +17,7 @@
 //! ## Example
 //! ```rust
 //! use serde::Deserialize;
-//! use wadk_utils::errors::WeilError;
+//! use weil_rs::errors::WeilError;
 //! // use your_crate::utils::try_into_result;
 //!
 //! #[derive(Deserialize)]

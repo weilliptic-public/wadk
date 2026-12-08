@@ -7,6 +7,7 @@ members = [
 ]
 
 [workspace.dependencies]
+weil_rs = { path = "weil_rs" }
 anyhow = "1.0.104"
 async-stream = "0.3.6"
 async-executor = "1.14.0"

@@ -328,7 +328,7 @@ fn try_method_call_or_return_control_flow(
                 let result = match weil_rs::runtime::Runtime::spawn_task(#method_call_expr) {
                     Ok(val) => val,
                     Err(err) => {
-                        return Err(wadk_utils::errors::WeilError::new_function_returned_with_error(#method_name_str_literal.to_string(), err))
+                        return Err(weil_rs::errors::WeilError::new_function_returned_with_error(#method_name_str_literal.to_string(), err))
                     }
                 };
             },
@@ -340,7 +340,7 @@ fn try_method_call_or_return_control_flow(
                 let result = match #method_call_expr {
                     Ok(val) => val,
                     Err(err) => {
-                        return Err(wadk_utils::errors::WeilError::new_function_returned_with_error(#method_name_str_literal.to_string(), err))
+                        return Err(weil_rs::errors::WeilError::new_function_returned_with_error(#method_name_str_literal.to_string(), err))
                     }
                 };
             },
@@ -368,7 +368,7 @@ fn wasm_inteface_template(
         quote! {
             let args = match args {
                 Ok(args) => args,
-                Err(err) => return Err(wadk_utils::errors::WeilError::new_method_argument_deserialization_error(#method_name_str_literal.to_string(), err))
+                Err(err) => return Err(weil_rs::errors::WeilError::new_method_argument_deserialization_error(#method_name_str_literal.to_string(), err))
             };
         }
     } else {
@@ -388,7 +388,7 @@ fn wasm_inteface_template(
 
                 let args = match args {
                     Ok(args) => args,
-                    Err(err) => return Err(wadk_utils::errors::WeilError::new_method_argument_deserialization_error(#method_name_str_literal.to_string(), err))
+                    Err(err) => return Err(weil_rs::errors::WeilError::new_method_argument_deserialization_error(#method_name_str_literal.to_string(), err))
                 };
 
                 let xpod_id = args.xpod_id;
@@ -429,7 +429,7 @@ fn wasm_inteface_template(
             );
 
             Some(quote! {
-                fn #core_method_name() -> Result<weil_rs::runtime::WeilValue<#struct_path, #return_ty>, wadk_utils::errors::WeilError> {
+                fn #core_method_name() -> Result<weil_rs::runtime::WeilValue<#struct_path, #return_ty>, weil_rs::errors::WeilError> {
                     #state_and_args_snippet
 
                     #method_call_control_flow
@@ -458,7 +458,7 @@ fn wasm_inteface_template(
             );
 
             Some(quote! {
-                fn #core_method_name() -> Result<#return_ty, wadk_utils::errors::WeilError> {
+                fn #core_method_name() -> Result<#return_ty, weil_rs::errors::WeilError> {
                     #state_and_args_snippet
 
                     #method_call_control_flow
@@ -492,7 +492,7 @@ fn wasm_inteface_template(
             };
 
             Some(quote! {
-                fn core_init() -> Result<weil_rs::runtime::WeilValue<#struct_path, ()>, wadk_utils::errors::WeilError> {
+                fn core_init() -> Result<weil_rs::runtime::WeilValue<#struct_path, ()>, weil_rs::errors::WeilError> {
                     #args_snippet
 
                     #method_call_control_flow
@@ -633,7 +633,7 @@ pub fn impl_smart_contract_macro(impl_smart_contract: ItemImpl) -> proc_macro::T
     let new_func = quote! {
         #[derive(Debug, Deserialize)]
         struct CallbackArgs {
-            result: Result<String, wadk_utils::errors::WeilError>,
+            result: Result<String, weil_rs::errors::WeilError>,
             xpod_id: String,
         }
 

@@ -19,9 +19,9 @@ members = [
 resolver = "2"
 
 [workspace.dependencies]
-weil_rs = { path = "../../adk/rust/weil_rs/" }
-weil_macros = { path = "../../adk/rust/weil_rs/weil_macros" }
-weil_contracts = { path = "../../adk/rust/weil_rs/weil_contracts" }
+weil_rs = { package = "weil-rs", path = "../../adk/rust/weil_rs/" }
+weil_macros = { package = "weil-macros", path = "../../adk/rust/weil_rs/weil_macros" }
+weil_contracts = { package = "weil-contracts", path = "../../adk/rust/weil_rs/weil_contracts" }
 
 anyhow = "1.0.98"
 base64 = "0.22"

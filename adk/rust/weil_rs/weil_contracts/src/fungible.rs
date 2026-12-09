@@ -120,10 +120,7 @@ impl FungibleToken {
     /// Returns an error if the caller’s balance (from [`Self::balance_for`]) is less than
     /// `amount`, or if the Ledger burn call fails.
     pub fn burn(&mut self, amount: u64) -> Result<()> {
-        let current_balance = match self.balance_for(Runtime::sender()) {
-            Ok(val) => val,
-            Err(_) => 0,
-        };
+        let current_balance = self.balance_for(Runtime::sender()).unwrap_or_default();
         if current_balance < amount {
             //cannot burn
             return Err(Error::msg(format!(
@@ -147,10 +144,7 @@ impl FungibleToken {
     /// - If the Ledger transfer fails.
     pub fn transfer_from(&mut self, from_addr: String, to_addr: String, amount: u64) -> Result<()> {
         let key = format!("{}${}", from_addr, Runtime::sender());
-        let balance = match self.allowances.get(&key) {
-            Some(balance) => balance,
-            None => 0,
-        };
+        let balance = self.allowances.get(&key).unwrap_or_default();
 
         if balance < amount {
             return Err(Error::msg(format!(
@@ -175,9 +169,6 @@ impl FungibleToken {
     /// Returns `0` if no entry exists.
     pub fn allowance(&self, owner: String, spender: String) -> u64 {
         let key = format!("{}${}", owner, spender);
-        match self.allowances.get(&key) {
-            Some(allowance) => allowance,
-            None => 0,
-        }
+        self.allowances.get(&key).unwrap_or_default()
     }
 }

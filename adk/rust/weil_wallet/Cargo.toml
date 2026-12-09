@@ -1,26 +1,40 @@
 [package]
+name = "weil-wallet"
+description = "Wallet and client SDK for signing and submitting transactions to WeilChain applets"
+readme = "README.md"
+documentation = "https://docs.rs/weil-wallet"
+keywords = ["weilchain", "wallet", "blockchain", "secp256k1", "sdk"]
+categories = ["cryptography::cryptocurrencies", "api-bindings", "asynchronous"]
+include = ["src/**/*.rs", "README.md", "CHANGELOG.md", "LICENSE"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lib]
 name = "weil_wallet"
-version = "0.1.0"
-edition = "2021"
 
 [dependencies]
-weil_rs.workspace = true
-base32 = "0.5.1"
-bip32 = "0.6.0"
+weil-rs.workspace = true
 anyhow.workspace = true
-async-compat.workspace = true
-async-stream.workspace = true
+base32.workspace = true
+bip32.workspace = true
 bytes.workspace = true
-crossbeam-skiplist.workspace = true
 flate2.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 libsecp256k1.workspace = true
-openssl.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 url.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

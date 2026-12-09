@@ -47,9 +47,7 @@ where
     fn do_insert(&mut self, suffix: Option<String>, key: String, val: T) -> Result<(), String> {
         let storage_key = self.state_tree_key(&key);
         match suffix {
-            Some(suffix) => {
-                Memory::write_collection_with_suffix(storage_key, val, suffix.as_str())
-            }
+            Some(suffix) => Memory::write_collection_with_suffix(storage_key, val, suffix.as_str()),
             None => Memory::write_collection(storage_key, val),
         }
     }
@@ -128,20 +126,17 @@ where
         suffix: String,
         items: Vec<&str>,
     ) -> Option<WeilTriePrefixMap<T>> {
-        let storage_items: Vec<String> = items
-            .iter()
-            .map(|p| self.state_tree_key(p))
-            .collect();
+        let storage_items: Vec<String> = items.iter().map(|p| self.state_tree_key(p)).collect();
         Memory::read_items_for_trie_with_suffix(storage_items, suffix.as_str())
     }
 
-    /// Range variant of [`get_with_prefix_and_suffix`]. Returns every
+    /// Range variant of `get_with_prefix_and_suffix`. Returns every
     /// entry on the partition row `{contract_id}_{suffix}` whose
     /// column key falls in the closed byte-lex interval
     /// `[start_key, end_key]`. ONE host call, ONE SQL query,
     /// constant-size FFI payload regardless of window width.
     ///
-    /// Use this — instead of [`get_items_with_suffix`] — when
+    /// Use this — instead of `get_items_with_suffix` — when
     /// the keys are lex-sortable and span a contiguous band. The
     /// canonical case is a date window over `pad_me`-padded day-epoch
     /// keys: pass the start day's key and the end day's key, get every

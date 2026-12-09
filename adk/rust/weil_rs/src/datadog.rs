@@ -11,7 +11,7 @@
 //!
 //! ## Usage
 //! ```rust
-//! # use your_crate::{DatadogClient, DatadogConfig};
+//! use weil_rs::datadog::{DatadogClient, DatadogConfig};
 //! let cfg = DatadogConfig::new(
 //!     "api.datadoghq.com".to_string(),
 //!     "<api_key>".to_string(),
@@ -80,8 +80,8 @@ impl DatadogClient {
     /// A parsed [`ListMetricsResponse`] containing metric metadata.
     ///
     /// # Errors
-    /// Propagates HTTP/transport errors from [`HttpClient::send`] and JSON decoding
-    /// errors from [`Response::json`](crate::http::Response::json).
+    /// Propagates HTTP/transport errors from `HttpClient::send` and JSON decoding
+    /// errors from `HttpResponse::json`.
     pub fn list_metrics(&self) -> Result<ListMetricsResponse, anyhow::Error> {
         let mut req = HttpClient::request(
             &format!("https://{}/api/v2/metrics", self.config.site),
@@ -118,8 +118,8 @@ impl DatadogClient {
     /// A parsed [`QueryResponse`] including one or more series with point lists.
     ///
     /// # Errors
-    /// Propagates HTTP/transport errors from [`HttpClient::send`] and JSON decoding
-    /// errors from [`Response::json`](crate::http::Response::json).
+    /// Propagates HTTP/transport errors from `HttpClient::send` and JSON decoding
+    /// errors from `HttpResponse::json`.
     pub fn query(
         &self,
         query_str: String,

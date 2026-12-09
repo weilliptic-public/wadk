@@ -2,10 +2,10 @@
 //!
 //! This module defines core transaction data structures used by the client/SDK:
 //!
-//! - [`TransactionHeader`]: immutable header fields plus a mutable optional signature.
+//! - `TransactionHeader`: immutable header fields plus a mutable optional signature.
 //! - [`TransactionStatus`]: lifecycle states for a transaction.
 //! - [`TransactionResult`]: canonical result envelope returned from the chain.
-//! - [`BaseTransaction`]: header + TTL wrapper suitable for submission.
+//! - `BaseTransaction`: header + TTL wrapper suitable for submission.
 //! - [`value_to_btreemap`]: helper to normalize a `serde_json::Value::Object` into a `BTreeMap`.
 //!
 //! Timestamps are recorded in **milliseconds since UNIX epoch**. Addresses are stored as
@@ -136,9 +136,10 @@ impl TransactionHeader {
 }
 
 /// Lifecycle states for a transaction.
-#[derive(PartialEq, Eq, Clone, Deserialize, Serialize, Debug)]
+#[derive(PartialEq, Eq, Clone, Deserialize, Serialize, Debug, Default)]
 pub enum TransactionStatus {
     /// Transaction is submitted and awaiting confirmation.
+    #[default]
     InProgress,
     /// Transaction has been included/confirmed in a block.
     Confirmed,
@@ -146,12 +147,6 @@ pub enum TransactionStatus {
     Finalized,
     /// Transaction failed (rejected, reverted, or invalid).
     Failed,
-}
-
-impl Default for TransactionStatus {
-    fn default() -> Self {
-        TransactionStatus::InProgress
-    }
 }
 
 /// Canonical result envelope returned by the chain for a submitted transaction.

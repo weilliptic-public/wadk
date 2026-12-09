@@ -43,7 +43,7 @@ impl BaseAgentHelper {
         task_prompt: String,
     ) -> Result<String> {
         #[derive(Debug, Serialize)]
-        struct run_taskArgs {
+        struct RunTaskArgs {
             mcp_contract_addresses: Vec<String>,
             server_names: Vec<String>,
             model: Model,
@@ -52,7 +52,7 @@ impl BaseAgentHelper {
         }
 
         let serialized_args = Some(
-            serde_json::to_string(&run_taskArgs {
+            serde_json::to_string(&RunTaskArgs {
                 mcp_contract_addresses,
                 server_names,
                 model,

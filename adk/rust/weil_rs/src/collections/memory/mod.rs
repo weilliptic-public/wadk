@@ -72,9 +72,7 @@ impl WeilMemory {
 
     /// Returns the chunk at the index when `WeilMemory` is viewed as `WeilVec<Chunk>`.
     pub fn chunk(&self, index: ChunkIndex) -> Option<Vec<u8>> {
-        let Some(chunk) = self.memory.get(index.0 as usize) else {
-            return None;
-        };
+        let chunk = self.memory.get(index.0 as usize)?;
 
         Some(chunk.into_vec())
     }
@@ -112,8 +110,7 @@ impl WeilMemory {
             return Err(InvalidChunkSizeError {
                 expected_size: self.chunk_size,
                 received_size: chunk.len() as u32,
-            }
-            .into());
+            });
         }
 
         self.memory.push(Chunk::new(chunk));
@@ -133,22 +130,22 @@ impl WeilMemory {
         let relative_offset = offset - start_index;
 
         if relative_offset + critical_len as u32 <= self.chunk_size {
-            return ChunkSpanResult::SameChunk {
+            ChunkSpanResult::SameChunk {
                 start_chunk_index: chunk_index.0,
                 start_index: relative_offset,
-            };
+            }
         } else {
             let consumed_len = self.chunk_size - relative_offset;
             let remaining_len = critical_len as u32 - consumed_len;
             let num_in_between_chunks = remaining_len / self.chunk_size;
             let end_index = remaining_len - (num_in_between_chunks * self.chunk_size);
 
-            return ChunkSpanResult::MultipleChunks {
+            ChunkSpanResult::MultipleChunks {
                 start_chunk_index: chunk_index.0,
                 start_index: relative_offset,
                 in_between_chunks: num_in_between_chunks,
                 end_index,
-            };
+            }
         }
     }
 
@@ -321,7 +318,7 @@ impl<'a> WeilCollection<'a, usize> for WeilMemory {
     }
 
     fn state_tree_key(&'a self, suffix: &'a usize) -> String {
-        <WeilVec<Chunk> as WeilCollection<'_, usize>>::state_tree_key(&self.memory, &suffix)
+        <WeilVec<Chunk> as WeilCollection<'_, usize>>::state_tree_key(&self.memory, suffix)
     }
 }
 

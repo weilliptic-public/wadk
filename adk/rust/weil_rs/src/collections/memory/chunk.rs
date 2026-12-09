@@ -13,10 +13,6 @@ impl Chunk {
         Chunk(chunk)
     }
 
-    pub fn chunk_size(&self) -> u32 {
-        self.0.len() as u32
-    }
-
     pub fn into_vec(self) -> Vec<u8> {
         self.0
     }

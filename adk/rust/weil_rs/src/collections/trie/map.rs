@@ -38,6 +38,11 @@ impl<T> WeilTriePrefixMap<T> {
     }
 
     /// Returns the number of key-value pairs.
+    /// Returns `true` if the map holds no entries.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub fn len(&self) -> usize {
         self.0.len()
     }
@@ -73,7 +78,7 @@ impl<'de, T: DeserializeOwned> Visitor<'de> for WeilTriePrefixMapVisitor<T> {
             map_seq.0.push(pair);
         }
 
-        return Ok(map_seq);
+        Ok(map_seq)
     }
 }
 

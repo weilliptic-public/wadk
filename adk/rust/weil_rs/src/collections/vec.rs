@@ -22,6 +22,11 @@ impl<T> WeilVec<T> {
     }
 
     /// Returns length of the `WeilVec<T>`.
+    /// Returns `true` if the vector holds no elements.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     pub fn len(&self) -> usize {
         self.len
     }
@@ -48,7 +53,9 @@ impl<T: WeilType> WeilVec<T> {
     ///
     /// # Example
     ///
-    /// ```
+    /// ```no_run
+    /// use weil_rs::collections::{vec::WeilVec, WeilId};
+    ///
     /// let mut vec: WeilVec<Vec<usize>> = WeilVec::new(WeilId(0));
     ///
     /// vec.push(vec![1, 2, 3]);
@@ -96,7 +103,7 @@ impl<T: WeilType> WeilVec<T> {
 
     /// Removes the last element and returns it, or None if it is empty.
     pub fn pop(&mut self) -> Option<T> {
-        if self.len() == 0 {
+        if self.is_empty() {
             return None;
         }
 
@@ -109,7 +116,7 @@ impl<T: WeilType> WeilVec<T> {
     }
 
     /// Returns the iterator of the `WeilVec<T>`.
-    pub fn iter(&self) -> WeilVecIter<T> {
+    pub fn iter(&self) -> WeilVecIter<'_, T> {
         WeilVecIter {
             curr_index: 0,
             v_ref: self,

@@ -173,19 +173,40 @@ extern "C" {
     fn sts_get_session_token(params: i32) -> i32;
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct STSCredentials {
     pub access_key_id: String,
     pub secret_access_key: String,
     pub region: String,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+impl std::fmt::Debug for STSCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("STSCredentials")
+            .field("access_key_id", &self.access_key_id)
+            .field("secret_access_key", &"<redacted>")
+            .field("region", &self.region)
+            .finish()
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
 pub struct STSSessionTokenResponse {
     pub session_token: String,
     pub access_key_id: String,
     pub secret_access_key: String,
     pub expiration: String, // ISO8601 timestamp
+}
+
+impl std::fmt::Debug for STSSessionTokenResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("STSSessionTokenResponse")
+            .field("session_token", &"<redacted>")
+            .field("access_key_id", &self.access_key_id)
+            .field("secret_access_key", &"<redacted>")
+            .field("expiration", &self.expiration)
+            .finish()
+    }
 }
 
 pub struct STS;

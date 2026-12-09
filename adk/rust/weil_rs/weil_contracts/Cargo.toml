@@ -1,12 +1,30 @@
 [package]
+name = "weil-contracts"
+description = "Reference WeilChain contracts (fungible / non-fungible tokens, WRC-734 key management) built on weil-rs"
+readme = "README.md"
+documentation = "https://docs.rs/weil-contracts"
+keywords = ["weilchain", "wasm", "smart-contract", "token", "nft"]
+categories = ["wasm", "cryptography::cryptocurrencies"]
+include = ["src/**/*.rs", "README.md", "LICENSE"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lib]
 name = "weil_contracts"
-version = "0.1.0"
-edition = "2021"
 
 [dependencies]
-weil_macros = { path = "../weil_macros" }
-weil_rs.workspace = true
-serde = { workspace = true }
-serde_json = { workspace = true }
-anyhow = { workspace = true }
-thiserror = { workspace = true }
+weil-macros.workspace = true
+weil-rs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+
+[package.metadata.docs.rs]
+default-target = "wasm32-unknown-unknown"
+targets = ["wasm32-unknown-unknown"]

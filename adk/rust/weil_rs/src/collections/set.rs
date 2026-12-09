@@ -51,6 +51,6 @@ impl<'a, T: WeilType, Q: 'a> WeilCollection<'a, Q> for WeilSet<T> {
         Q: Serialize,
         <Self as WeilCollection<'a, Q>>::Key: Borrow<Q>,
     {
-        <WeilMap<T, ()> as WeilCollection<'_, Q>>::state_tree_key(&self.0, &suffix)
+        <WeilMap<T, ()> as WeilCollection<'_, Q>>::state_tree_key(&self.0, suffix)
     }
 }

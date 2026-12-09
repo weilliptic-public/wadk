@@ -49,7 +49,7 @@ struct OrgMembershipV2 {
 
 // ── Wallet file format ────────────────────────────────────────────────────────
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct WalletFile {
     #[allow(dead_code)]
     version: u32,
@@ -97,7 +97,7 @@ struct WalletDerivedAccountEntry {
     active_org: Option<usize>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct WalletExternalAccountEntry {
     #[allow(dead_code)]
     index: u32,
@@ -134,11 +134,29 @@ impl std::fmt::Display for SelectedAccount {
 /// A single WeilChain account: secp256k1 keypair + address.
 ///
 /// The address is a sentinel-minted 72-char hex string.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Account {
     secret_key: Option<SecretKey>,
     public_key: PublicKey,
     account_address: String,
+}
+
+// Key material must never end up in logs, so `Account` (and the private
+// wallet-file structs, which get no `Debug` at all) don't derive it.
+impl std::fmt::Debug for Account {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Account")
+            .field(
+                "secret_key",
+                &self.secret_key.as_ref().map(|_| "<redacted>"),
+            )
+            .field(
+                "public_key",
+                &hex::encode(self.public_key.serialize_compressed()),
+            )
+            .field("account_address", &self.account_address)
+            .finish()
+    }
 }
 
 impl Account {
@@ -199,7 +217,9 @@ impl Account {
     pub fn sign(&self, buf: &[u8]) -> anyhow::Result<String> {
         let digest = hash_sha256(buf);
         let msg = Message::parse_slice(&digest)?;
-        let secret_key = self.get_secret_key();
+        let secret_key = self.secret_key.as_ref().ok_or_else(|| {
+            anyhow::anyhow!("account has no local secret key; it must be signed remotely")
+        })?;
         let (sig, _) = libsecp256k1::sign(&msg, secret_key);
         Ok(hex::encode(sig.serialize()))
     }
@@ -766,5 +786,102 @@ fn parse_xprv_with_path_fallback(
         Ok(key)
     } else {
         Ok(parsed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use libsecp256k1::{verify, Signature};
+
+    const SECRET_HEX: &str = "0101010101010101010101010101010101010101010101010101010101010101";
+
+    fn account() -> Account {
+        Account::from_secret_bytes_and_address(&hex::decode(SECRET_HEX).unwrap(), "addr".into())
+            .unwrap()
+    }
+
+    /// Writes a wallet file with one derived account (from an account-level
+    /// xprv) and one external account, returning its path.
+    fn wallet_file(selected: &str) -> std::path::PathBuf {
+        let master =
+            ExtendedPrivateKey::<bip32::secp256k1::ecdsa::SigningKey>::new(&[7u8; 64]).unwrap();
+        let child0 = derive_child_secret(&master, 0).unwrap();
+        let pk0 = hex::encode(PublicKey::from_secret_key(&child0).serialize_compressed());
+        let json = serde_json::json!({
+            "version": 2,
+            "type": "wallet",
+            "xprv": master.to_extended_key(bip32::Prefix::XPRV).to_string(),
+            "home_region": "test",
+            "selected_account": { "type": selected, "index": 0 },
+            "derived_accounts": [{
+                "index": 0,
+                "public_key": pk0,
+                "account_address": "derived-0",
+                "orgs": [{ "org": "weil", "subgroup": "engg" }],
+                "active_org": 0
+            }],
+            "external_accounts": [{
+                "index": 0,
+                "secret_key": SECRET_HEX,
+                "account_address": "external-0"
+            }]
+        });
+        let path = std::env::temp_dir().join(format!(
+            "weil-wallet-test-{}-{}.wc",
+            std::process::id(),
+            selected
+        ));
+        std::fs::write(&path, json.to_string()).unwrap();
+        path
+    }
+
+    #[test]
+    fn signature_verifies_against_the_account_public_key() {
+        let account = account();
+        let payload = br#"{"a":1,"b":2}"#;
+        let sig_hex = account.sign(payload).unwrap();
+
+        let sig = Signature::parse_standard_slice(&hex::decode(&sig_hex).unwrap()).unwrap();
+        let msg = Message::parse_slice(&hash_sha256(payload)).unwrap();
+        assert!(verify(&msg, &sig, &account.get_public_key()));
+        // RFC 6979 signing is deterministic.
+        assert_eq!(account.sign(payload).unwrap(), sig_hex);
+    }
+
+    #[test]
+    fn public_only_account_errors_instead_of_panicking() {
+        let pk = hex::encode(account().get_public_key().serialize_compressed());
+        let public_only = Account::from_public_key_hex(&pk, "addr".into()).unwrap();
+        assert!(public_only.sign(b"payload").is_err());
+    }
+
+    #[test]
+    fn debug_output_never_contains_the_secret_key() {
+        let rendered = format!("{:?}", account());
+        assert!(!rendered.contains(SECRET_HEX));
+        assert!(rendered.contains("<redacted>"));
+    }
+
+    #[test]
+    fn loads_derived_and_external_accounts_from_a_wallet_file() {
+        let path = wallet_file("derived");
+        let mut wallet = Wallet::from_wallet_file(&path).unwrap();
+        assert_eq!(wallet.get_address(), "derived-0");
+        let org = wallet.org().unwrap();
+        assert_eq!(
+            (org.name.as_str(), org.subgroup.as_deref()),
+            ("weil", Some("engg"))
+        );
+
+        wallet.set_index(&SelectedAccount::External(0)).unwrap();
+        assert_eq!(wallet.get_address(), "external-0");
+        assert!(wallet.set_index(&SelectedAccount::External(5)).is_err());
+        std::fs::remove_file(path).unwrap();
+
+        let path = wallet_file("external");
+        let wallet = Wallet::from_wallet_file(&path).unwrap();
+        assert_eq!(wallet.get_address(), "external-0");
+        std::fs::remove_file(path).unwrap();
     }
 }

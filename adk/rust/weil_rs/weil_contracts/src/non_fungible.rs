@@ -131,7 +131,7 @@ impl NonFungibleToken {
 
     /// Validate a token identifier according to length policy.
     fn is_valid_id(token_id: &TokenId) -> bool {
-        token_id.len() > 0 && token_id.len() < 256
+        !token_id.is_empty() && token_id.len() < 256
     }
 
     /// Whether the token has an owner and is not burned.
@@ -224,7 +224,7 @@ impl NonFungibleToken {
 
         // Update the owners
         let Some(mut old_owners_tokens) = self.owned.get(&from_addr) else {
-            return Err(Error::msg(format!("owned tokens is missing")));
+            return Err(Error::msg("owned tokens is missing".to_string()));
         };
         old_owners_tokens.remove(&token_id);
         self.owned
@@ -261,7 +261,7 @@ impl NonFungibleToken {
         if !Self::is_valid_id(&token_id) {
             return Err(Error::msg(format!(
                 "`{}` is not a valid token id",
-                &token_id
+                token_id
             )));
         }
 
@@ -269,14 +269,14 @@ impl NonFungibleToken {
         let Some(old_owner) = self.owners.get(&token_id) else {
             return Err(Error::msg(format!(
                 "token `{}` is missing an owner",
-                &token_id
+                token_id
             )));
         };
 
         if old_owner != from_addr {
             return Err(Error::msg(format!(
                 "token `{}` not owned by {}",
-                &token_id, &from_addr
+                token_id, from_addr
             )));
         }
 
@@ -305,7 +305,7 @@ impl NonFungibleToken {
         if !Self::is_valid_id(&token_id) {
             return Err(Error::msg(format!(
                 "`{}` is not a valid token id",
-                &token_id
+                token_id
             )));
         }
 
@@ -313,14 +313,14 @@ impl NonFungibleToken {
         let Some(old_owner) = self.owners.get(&token_id) else {
             return Err(Error::msg(format!(
                 "token `{}` is missing an owner",
-                &token_id
+                token_id
             )));
         };
 
         if old_owner != from_addr {
             return Err(Error::msg(format!(
                 "token `{}` not owned by {}",
-                &token_id, &from_addr
+                token_id, from_addr
             )));
         }
 
@@ -340,7 +340,7 @@ impl NonFungibleToken {
             if !allowed {
                 return Err(Error::msg(format!(
                     "transfer of token `{}` not authorized",
-                    &token_id
+                    token_id
                 )));
             }
         };
@@ -361,7 +361,7 @@ impl NonFungibleToken {
         if !Self::is_valid_id(&token_id) {
             return Err(Error::msg(format!(
                 "`{}` is not a valid token id",
-                &token_id
+                token_id
             )));
         }
 

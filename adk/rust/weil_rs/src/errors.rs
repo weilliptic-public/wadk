@@ -106,7 +106,7 @@ impl ContractCallError {
 /// # Example
 /// ```
 /// use serde_json::json;
-/// use weil_errors::{WeilError, MethodError};
+/// use weil_rs::errors::WeilError;
 ///
 /// // Construct from a serde_json error:
 /// let bad = serde_json::from_str::<serde_json::Value>("not-json").unwrap_err();

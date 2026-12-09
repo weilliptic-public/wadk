@@ -79,13 +79,15 @@ use std::pin::Pin;
 /// }
 /// ```
 pub struct ByteStream {
-    stream: Box<dyn Stream<Item = reqwest::Result<Bytes>>>,
+    stream: Pin<Box<dyn Stream<Item = reqwest::Result<Bytes>> + Send>>,
 }
 
 impl ByteStream {
-    pub(crate) fn new<T: Stream<Item = reqwest::Result<Bytes>> + 'static>(stream: T) -> Self {
+    pub(crate) fn new<T: Stream<Item = reqwest::Result<Bytes>> + Send + 'static>(
+        stream: T,
+    ) -> Self {
         ByteStream {
-            stream: Box::new(stream),
+            stream: Box::pin(stream),
         }
     }
 }
@@ -97,10 +99,7 @@ impl Stream for ByteStream {
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<Self::Item>> {
-        let s = &mut *self.as_mut().stream;
-        let pinned_stream = unsafe { Pin::new_unchecked(s) };
-
-        let std::task::Poll::Ready(item) = pinned_stream.poll_next(cx) else {
+        let std::task::Poll::Ready(item) = self.stream.as_mut().poll_next(cx) else {
             return std::task::Poll::Pending;
         };
 

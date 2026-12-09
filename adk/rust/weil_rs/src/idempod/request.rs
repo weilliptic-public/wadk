@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 /// ```
 /// use rustc_hash::FxHashMap;
 /// use serde_json::json;
-/// use your_crate::OutcallRequest;
+/// use weil_rs::idempod::request::OutcallRequest;
 ///
 /// let mut headers = FxHashMap::default();
 /// headers.insert("content-type".into(), "application/json".into());

@@ -5,3 +5,9 @@ use thiserror::Error;
 pub struct InvalidContractIdError {
     msg: String,
 }
+
+impl InvalidContractIdError {
+    pub(crate) fn new(msg: String) -> Self {
+        Self { msg }
+    }
+}

@@ -4,28 +4,9 @@ use weil_wallet::{
     WeilClient, WeilContractClient,
     contract::ContractId,
     transaction::{TransactionResult, TransactionStatus},
-    wallet::{S3Credentials as WalletS3Credentials, Wallet},
+    wallet::Wallet,
 };
 use weilstream_core::{PublishReceipt, RangeProof, StreamBatch, StreamRecord};
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct S3Credentials {
-    pub access_key_id: String,
-    pub secret_access_key: String,
-    pub bucket_name: String,
-    pub region: String,
-}
-
-fn to_wallet_s3_credentials(
-    creds: Option<S3Credentials>,
-) -> Result<Option<WalletS3Credentials>, anyhow::Error> {
-    creds
-        .map(|creds| {
-            let value = serde_json::to_value(creds)?;
-            Ok(serde_json::from_value(value)?)
-        })
-        .transpose()
-}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PayloadRef {
@@ -87,6 +68,9 @@ fn settled_body(resp: TransactionResult) -> Result<String, anyhow::Error> {
                 format!(": {}", resp.txn_result)
             }
         ),
+        // `TransactionStatus` is `#[non_exhaustive]`; a status this SDK does not
+        // know cannot be treated as settled.
+        status => anyhow::bail!("the transaction has an unrecognized status: {:?}", status),
     }
 
     let txn_result = serde_json::from_str::<Result<String, WeilError>>(&resp.txn_result)?;
@@ -107,15 +91,15 @@ impl WeilStreamConsumerClient {
         })
     }
 
-    pub async fn with_api_key(
+    pub async fn from_identity(
         contract_id: ContractId,
-        api_key: String,
-        creds: Option<S3Credentials>,
+        identity: String,
+        secret_key: String,
+        sentinel_host: Option<String>,
     ) -> Result<Self, anyhow::Error> {
-        let creds = to_wallet_s3_credentials(creds)?;
-
         Ok(WeilStreamConsumerClient {
-            client: WeilClient::with_api_key(&api_key, creds, None, None).await?
+            client: WeilClient::from_identity(&identity, &secret_key, None, sentinel_host)
+                .await?
                 .to_contract_client(contract_id),
             is_remote: true,
         })
@@ -334,6 +318,17 @@ impl WeilStreamConsumerClient {
 
         Ok(result)
     }
+
+    pub async fn list_topics(&self) -> Result<Vec<String>, anyhow::Error> {
+        let resp = self
+            .execute("list_topics", serde_json::to_string(&()).unwrap(), None)
+            .await?;
+
+        let result = settled_body(resp)?;
+        let result = serde_json::from_str::<Vec<String>>(&result)?;
+
+        Ok(result)
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -358,15 +353,15 @@ impl WeilStreamPublisherClient {
         })
     }
 
-    pub async fn with_apikey(
+    pub async fn from_identity(
         contract_id: ContractId,
-        api_key: String,
-        creds: Option<S3Credentials>,
+        identity: String,
+        secret_key: String,
+        sentinel_host: Option<String>,
     ) -> Result<Self, anyhow::Error> {
-        let creds = to_wallet_s3_credentials(creds)?;
-
         Ok(WeilStreamPublisherClient {
-            client: WeilClient::with_api_key(&api_key, creds, None, None).await?
+            client: WeilClient::from_identity(&identity, &secret_key, None, sentinel_host)
+                .await?
                 .to_contract_client(contract_id),
             is_remote: true,
         })
@@ -418,11 +413,7 @@ impl WeilStreamPublisherClient {
         Ok(result)
     }
 
-    pub async fn publish_async(
-        &self,
-        topic: &str,
-        payload: String,
-    ) -> Result<(), anyhow::Error> {
+    pub async fn publish_async(&self, topic: &str, payload: String) -> Result<(), anyhow::Error> {
         #[derive(Serialize)]
         struct Args<'a> {
             topic: &'a str,

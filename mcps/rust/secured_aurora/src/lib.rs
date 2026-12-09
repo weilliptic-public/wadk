@@ -28,7 +28,7 @@
 //! tool functions for MCP-style function calling.
 
 use serde::{Deserialize, Serialize};
-use weil_macros::{WeilType, constructor, query, secured, smart_contract};
+use weil_macros::{WeilType, constructor, query, secured_user, smart_contract};
 use weil_rs::{config::Secrets, db::DB, runtime::Runtime, utils::cleanse_input_string};
 
 /// Configuration required to connect to an Aurora (PostgreSQL-compatible) database.
@@ -141,7 +141,7 @@ impl SecuredAurora for SecuredAuroraContractState {
 
     /// See [`Aurora::run_query`].
     #[query]
-    #[secured("engg.weil")]
+    #[secured_user("engg.weil")]
     async fn run_query(&self, query_str: String, db_name: String) -> Result<Vec<String>, String> {
         let config = self.secrets.config();
 
@@ -168,7 +168,7 @@ impl SecuredAurora for SecuredAuroraContractState {
 
     /// See [`Aurora::execute`].
     #[query]
-    #[secured("engg.weil")]
+    #[secured_user("engg.weil")]
     async fn execute(&self, db_name: String, statement: String) -> Result<u64, String> {
         let config = self.secrets.config();
 
@@ -191,7 +191,7 @@ impl SecuredAurora for SecuredAuroraContractState {
 
     /// See [`Aurora::run_query_and_export`].
     #[query]
-    #[secured("engg.weil")]
+    #[secured_user("engg.weil")]
     async fn run_query_and_export(
         &self,
         query_str: String,

@@ -15,7 +15,7 @@ trait Yutaka {
     async fn total_supply(&self) -> u64;
     async fn balance_for(&self, addr: String) -> Result<u64, String>;
     async fn transfer(&mut self, to_addr: String, amount: u64) -> Result<(), String>;
-    async fn approve(&mut self, spender: String, amount: u64);
+    async fn approve(&mut self, spender: String, amount: u64) -> Result<(), String>;
     async fn transfer_from(&mut self, from_addr: String, to_addr: String, amount: u64) -> Result<(), String>;
     async fn allowance(&self, owner: String, spender: String) -> u64;
 }
@@ -81,8 +81,10 @@ impl Yutaka for YutakaContractState {
     }
 
     #[mutate]
-    async fn approve(&mut self, spender: String, amount: u64) {
-        self.inner.approve(spender, amount)
+    async fn approve(&mut self, spender: String, amount: u64) -> Result<(), String> {
+        self.inner
+            .approve(spender, amount)
+            .map_err(|err| err.to_string())
     }
 
     #[mutate]

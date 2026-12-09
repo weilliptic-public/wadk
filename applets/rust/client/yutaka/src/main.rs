@@ -2,7 +2,7 @@ use serde::Serialize;
 use weil_rs::errors::WeilError;
 use weil_wallet::{
     contract::ContractId,
-    wallet::{PrivateKey, Wallet},
+    wallet::Wallet,
     WeilClient, WeilContractClient,
 };
 
@@ -25,7 +25,7 @@ impl YutakaClient {
 
         let resp = self
             .client
-            .execute("name".to_string(), serde_json::to_string(&args).unwrap())
+            .execute("name".to_string(), serde_json::to_string(&args).unwrap(), None, None)
             .await?;
 
         let txn_result = serde_json::from_str::<Result<String, WeilError>>(&resp.txn_result)?;
@@ -43,7 +43,7 @@ impl YutakaClient {
 
         let resp = self
             .client
-            .execute("symbol".to_string(), serde_json::to_string(&args).unwrap())
+            .execute("symbol".to_string(), serde_json::to_string(&args).unwrap(), None, None)
             .await?;
 
         let txn_result = serde_json::from_str::<Result<String, WeilError>>(&resp.txn_result)?;
@@ -64,6 +64,8 @@ impl YutakaClient {
             .execute(
                 "decimals".to_string(),
                 serde_json::to_string(&args).unwrap(),
+                None,
+                None,
             )
             .await?;
 
@@ -82,7 +84,7 @@ impl YutakaClient {
 
         let resp = self
             .client
-            .execute("details".to_string(), serde_json::to_string(&args).unwrap())
+            .execute("details".to_string(), serde_json::to_string(&args).unwrap(), None, None)
             .await?;
 
         let txn_result = serde_json::from_str::<Result<String, WeilError>>(&resp.txn_result)?;
@@ -103,6 +105,8 @@ impl YutakaClient {
             .execute(
                 "total_supply".to_string(),
                 serde_json::to_string(&args).unwrap(),
+                None,
+                None,
             )
             .await?;
 
@@ -126,6 +130,8 @@ impl YutakaClient {
             .execute(
                 "balance_for".to_string(),
                 serde_json::to_string(&args).unwrap(),
+                None,
+                None,
             )
             .await?;
 
@@ -150,6 +156,8 @@ impl YutakaClient {
             .execute(
                 "transfer".to_string(),
                 serde_json::to_string(&args).unwrap(),
+                None,
+                None,
             )
             .await?;
 
@@ -171,7 +179,7 @@ impl YutakaClient {
 
         let resp = self
             .client
-            .execute("approve".to_string(), serde_json::to_string(&args).unwrap())
+            .execute("approve".to_string(), serde_json::to_string(&args).unwrap(), None, None)
             .await?;
 
         let txn_result = serde_json::from_str::<Result<String, WeilError>>(&resp.txn_result)?;
@@ -205,6 +213,8 @@ impl YutakaClient {
             .execute(
                 "transfer_from".to_string(),
                 serde_json::to_string(&args).unwrap(),
+                None,
+                None,
             )
             .await?;
 
@@ -229,6 +239,8 @@ impl YutakaClient {
             .execute(
                 "allowance".to_string(),
                 serde_json::to_string(&args).unwrap(),
+                None,
+                None,
             )
             .await?;
 

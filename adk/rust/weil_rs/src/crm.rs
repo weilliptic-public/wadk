@@ -173,7 +173,8 @@ impl Salesforce {
         // synchronous host call, and `salesforce_crud` only reads from it.
         let ptr = unsafe { salesforce_crud(raw_params.as_ptr() as _) };
 
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 
@@ -209,7 +210,8 @@ impl Salesforce {
         // synchronous host call, and `salesforce_soql_query` only reads from it.
         let ptr = unsafe { salesforce_soql_query(raw_params.as_ptr() as _) };
 
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 
@@ -244,7 +246,8 @@ impl Salesforce {
         // synchronous host call, and `salesforce_describe_object` only reads from it.
         let ptr = unsafe { salesforce_describe_object(raw_params.as_ptr() as _) };
 
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 }

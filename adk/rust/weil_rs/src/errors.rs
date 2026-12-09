@@ -34,11 +34,12 @@ pub struct InvalidChunkSizeError {
     pub received_size: u32,
 }
 
-/// Error returned when a single memory chunk exceeds the allowed WASM page limit.
+/// Error returned when a `WeilMemory` chunk size is out of range.
 ///
-/// In this runtime, a `WeilMemory` chunk must be ≤ 64 KiB (1 WASM page).
+/// In this runtime, a `WeilMemory` chunk must be between 1 byte and 64 KiB
+/// (1 WASM page).
 #[derive(Debug, Error)]
-#[error("`WeilMemory` chunk size should be less than equal to 64 KiB (1 WASM Page), got {}", self.received_size)]
+#[error("`WeilMemory` chunk size must be between 1 byte and 64 KiB (1 WASM page), got {}", self.received_size)]
 pub struct ChunkSizeError {
     /// Size (in bytes) actually received for the chunk.
     pub received_size: u32,

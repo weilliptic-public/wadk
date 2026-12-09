@@ -42,7 +42,7 @@ impl WeilMemory {
     /// A new `WeilMemory` instance initialized with `num_chunks` zero-filled chunks
     ///
     /// # Error
-    /// This returns error if chunk size is beyond 64 KiB (1 WASM page).
+    /// This returns error if chunk size is 0 or beyond 64 KiB (1 WASM page).
     ///
     /// # Note
     /// For most programs chunk size of 4 KiB or 8 KiB or 16 KiB is good enough to attain optimal tradeoff between space and time.
@@ -54,11 +54,7 @@ impl WeilMemory {
         num_chunks: u32,
         chunk_size: u32,
     ) -> Result<Self, ChunkSizeError> {
-        if chunk_size as u64 > 64 * KIB {
-            return Err(ChunkSizeError {
-                received_size: chunk_size,
-            });
-        }
+        validate_chunk_size(chunk_size)?;
 
         let mut mem = WeilMemory {
             memory: WeilVec::new(id),
@@ -128,12 +124,15 @@ impl WeilMemory {
         ChunkIndex(chunk_index)
     }
 
+    /// `critical_len` is at most the bytes available after `offset` (callers
+    /// clamp it to `mem_len - offset`), so every value below fits in `u32`;
+    /// the sum that could exceed it is done in `u64`.
     fn compute_chunk_span(&self, offset: u32, critical_len: usize) -> ChunkSpanResult {
         let chunk_index = self.chunk_index(offset);
         let start_index = chunk_index.0 * self.chunk_size;
         let relative_offset = offset - start_index;
 
-        if relative_offset + critical_len as u32 <= self.chunk_size {
+        if relative_offset as u64 + critical_len as u64 <= self.chunk_size as u64 {
             ChunkSpanResult::SameChunk {
                 start_chunk_index: chunk_index.0,
                 start_index: relative_offset,
@@ -156,19 +155,16 @@ impl WeilMemory {
     /// Reads the data from the offset to the destination buffer (`WeilMemory` viewed as `Vec<u8>`).
     /// This signature follows the `io::Read` convention. See `WeilMemoryReader` for more info.
     pub fn read(&self, offset: u32, dst: &mut [u8]) -> usize {
-        let mem_len = self.total_chunks() * self.chunk_size;
+        // In u64: `total_chunks * chunk_size` can exceed `u32::MAX`.
+        let mem_len = self.total_chunks() as u64 * self.chunk_size as u64;
 
-        if offset >= mem_len {
+        if offset as u64 >= mem_len {
             return 0;
         }
 
-        let available = mem_len - offset;
-
-        let bytes_to_read = if available as usize >= dst.len() {
-            dst.len()
-        } else {
-            available as usize
-        };
+        let available = mem_len - offset as u64;
+        // The span math works in `u32`, so never touch more than fits in it.
+        let bytes_to_read = dst.len().min(available.min(u32::MAX as u64) as usize);
 
         let chunk_span_result = self.compute_chunk_span(offset, bytes_to_read);
 
@@ -235,19 +231,16 @@ impl WeilMemory {
     /// Writes the data at the offset from the source buffer (`WeilMemory` viewed as `Vec<u8>`).
     /// This signature follows the `io::Write` convention. See `WeilMemoryWriter` for more info.
     pub fn write(&self, offset: u32, src: &[u8]) -> usize {
-        let mem_len = self.total_chunks() * self.chunk_size;
+        // In u64: `total_chunks * chunk_size` can exceed `u32::MAX`.
+        let mem_len = self.total_chunks() as u64 * self.chunk_size as u64;
 
-        if offset >= mem_len {
+        if offset as u64 >= mem_len {
             return 0;
         }
 
-        let available = mem_len - offset;
-
-        let bytes_to_write = if available as usize >= src.len() {
-            src.len()
-        } else {
-            available as usize
-        };
+        let available = mem_len - offset as u64;
+        // The span math works in `u32`, so never touch more than fits in it.
+        let bytes_to_write = src.len().min(available.min(u32::MAX as u64) as usize);
 
         let chunk_span_result = self.compute_chunk_span(offset, bytes_to_write);
 
@@ -353,6 +346,18 @@ impl Clone for WeilMemory {
     }
 }
 
+/// A chunk must hold at least one byte (the span math divides by it) and fit
+/// in one 64 KiB WASM page.
+fn validate_chunk_size(chunk_size: u32) -> Result<(), ChunkSizeError> {
+    if chunk_size == 0 || chunk_size as u64 > 64 * KIB {
+        return Err(ChunkSizeError {
+            received_size: chunk_size,
+        });
+    }
+
+    Ok(())
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum ChunkSpanResult {
     SameChunk {
@@ -365,4 +370,65 @@ enum ChunkSpanResult {
         in_between_chunks: u32,
         end_index: u32,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn memory(total_chunks: u32, chunk_size: u32) -> WeilMemory {
+        let mut memory = WeilVec::new(WeilId(1));
+        // Only the length is consulted by the span math; no host access.
+        memory.set_len_for_tests(total_chunks as usize);
+        WeilMemory { memory, chunk_size }
+    }
+
+    #[test]
+    fn rejects_zero_and_oversized_chunks() {
+        assert!(validate_chunk_size(0).is_err());
+        assert!(validate_chunk_size(64 * 1024 + 1).is_err());
+        assert!(validate_chunk_size(1).is_ok());
+        assert!(validate_chunk_size(64 * 1024).is_ok());
+    }
+
+    #[test]
+    fn span_within_one_chunk() {
+        let mem = memory(4, 16);
+        assert!(matches!(
+            mem.compute_chunk_span(18, 10),
+            ChunkSpanResult::SameChunk {
+                start_chunk_index: 1,
+                start_index: 2
+            }
+        ));
+    }
+
+    #[test]
+    fn span_across_chunks() {
+        let mem = memory(4, 16);
+        // offset 10, 40 bytes: 6 in chunk 0, 16 in chunk 1, 16 in chunk 2, 2 in chunk 3.
+        let ChunkSpanResult::MultipleChunks {
+            start_chunk_index,
+            start_index,
+            in_between_chunks,
+            end_index,
+        } = mem.compute_chunk_span(10, 40)
+        else {
+            panic!("expected a multi-chunk span");
+        };
+        assert_eq!(
+            (start_chunk_index, start_index, in_between_chunks, end_index),
+            (0, 10, 2, 2)
+        );
+    }
+
+    #[test]
+    fn huge_memories_do_not_overflow_the_bounds_math() {
+        // 70_000 chunks of 64 KiB is more than `u32::MAX` bytes.
+        let mem = memory(70_000, 64 * 1024);
+        assert!(matches!(
+            mem.compute_chunk_span(u32::MAX - 10, 5),
+            ChunkSpanResult::SameChunk { .. }
+        ));
+    }
 }

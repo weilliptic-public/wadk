@@ -33,10 +33,30 @@ First release on crates.io.
 - Every `unsafe` block carries a `// SAFETY:` justification (enforced by
   `clippy::undocumented_unsafe_blocks`).
 
+- `Runtime::deallocate` is now an `unsafe fn` (it frees whatever pointer it is
+  given); only the generated `__free` export calls it.
+- `WeilIdGenerator::next_id` and `WeilVec::push` panic instead of silently
+  wrapping on overflow, which would have reused a collection id.
+- `ai::agents::Model` is `#[non_exhaustive]`.
+- `#[event]`'s `emit()` returns `Err` when publishing fails, instead of
+  `Ok(null)`.
+
 ### Fixed
+- `WeilMemory` rejects a chunk size of 0 (which divided by zero later) and
+  computes bounds in `u64`, so memories larger than 4 GiB no longer overflow.
 - `WebServer` no longer panics on file paths without an extension; they are
   served as `application/octet-stream`.
-- `KeyManager::execute` (in `weil-contracts`) records the execution instead of
-  panicking with `todo!()`.
+- `weil-contracts`:
+  - `KeyManager::execute` records the execution instead of panicking with
+    `todo!()`.
+  - `FungibleToken::mint`/`credit` return an error instead of silently
+    wrapping `total_supply` on overflow; `burn` now decreases `total_supply`
+    and no longer treats a failed balance lookup as a zero balance.
+  - `NonFungibleToken::mint` reports the Ledger's error instead of a generic
+    message.
+  - New `FungibleToken::with_allowances_id` and
+    `NonFungibleToken::with_id_generator` avoid the fixed collection ids
+    (`WeilId(0)` / `WeilId(1..=4)`) used by `new`; the docs now state that
+    minting performs no authorization.
 - `Debug` output for credential types (`SalesforceCredentials`, S3/SQS/STS
   credentials) no longer includes secrets.

@@ -35,7 +35,8 @@ impl S3 {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `s3_upload` only reads it.
         let ptr = unsafe { s3_upload(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 
@@ -46,7 +47,8 @@ impl S3 {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `s3_download` only reads it.
         let ptr = unsafe { s3_download(raw_params.as_ptr() as _) };
-        let base32_result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let base32_result = unsafe { read_bytes_from_memory(ptr) }?;
         let bytes = decode(Alphabet::Rfc4648Lower { padding: false }, &base32_result)
             .ok_or_else(|| anyhow::anyhow!(String::from("Base32 decoding failed")))?;
         let text = String::from_utf8(bytes)?;
@@ -60,7 +62,8 @@ impl S3 {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `s3_list` only reads it.
         let ptr = unsafe { s3_list(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         let keys: Vec<String> = serde_json::from_str(&result)?;
         Ok(keys)
     }
@@ -72,7 +75,8 @@ impl S3 {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `s3_delete` only reads it.
         let ptr = unsafe { s3_delete(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 
@@ -82,7 +86,8 @@ impl S3 {
         // SAFETY: `url_bytes` is a live length-prefixed buffer
         // that outlives this synchronous host call; `stream_file_download` only reads it.
         let ptr = unsafe { stream_file_download(url_bytes.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         let id: u32 = result.parse()?;
         Ok(File(id))
     }
@@ -97,7 +102,8 @@ impl S3 {
         // SAFETY: `raw_params` is a live length-prefixed buffer that outlives this
         // synchronous host call and is only read; the file handle is passed by value.
         let ptr = unsafe { stream_file_upload_to_s3(file.0 as i32, raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 
@@ -108,7 +114,8 @@ impl S3 {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `s3_list_buckets` only reads it.
         let ptr = unsafe { s3_list_buckets(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         let buckets: Vec<String> = serde_json::from_str(&result)?;
         Ok(buckets)
     }
@@ -120,7 +127,8 @@ impl S3 {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `s3_create_bucket` only reads it.
         let ptr = unsafe { s3_create_bucket(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 
@@ -131,7 +139,8 @@ impl S3 {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `s3_delete_bucket` only reads it.
         let ptr = unsafe { s3_delete_bucket(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 
@@ -142,7 +151,8 @@ impl S3 {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `s3_get_bucket_location` only reads it.
         let ptr = unsafe { s3_get_bucket_location(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 
@@ -153,7 +163,8 @@ impl S3 {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `s3_get_bucket_acl` only reads it.
         let ptr = unsafe { s3_get_bucket_acl(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 
@@ -164,7 +175,8 @@ impl S3 {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `s3_get_bucket_versioning` only reads it.
         let ptr = unsafe { s3_get_bucket_versioning(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 
@@ -175,7 +187,8 @@ impl S3 {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `s3_set_bucket_versioning` only reads it.
         let ptr = unsafe { s3_set_bucket_versioning(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 
@@ -260,7 +273,8 @@ impl STS {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `sts_get_session_token` only reads it.
         let ptr = unsafe { sts_get_session_token(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         let response: STSSessionTokenResponse = serde_json::from_str(&result)?;
         Ok(response)
     }
@@ -276,7 +290,8 @@ impl File {
         // SAFETY: `read_file_chunk` takes a host-issued file handle by value; no guest memory
         // is passed, and the returned pointer is validated by `read_bytes_from_memory`.
         let ptr = unsafe { read_file_chunk(self.0 as i32) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         // The platform returns a JSON Option<FileChunk> where FileChunk { data: Vec<u8>, is_last: bool }
         #[derive(Deserialize)]
         struct FileChunk {

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize, Deserialize, Clone)]
 // Variant names are the platform wire names, kept as-is for compatibility.
 #[allow(non_camel_case_types)]
+#[non_exhaustive]
 pub enum Model {
     /// OpenAI GPT-5.1.
     GPT_5POINT1,

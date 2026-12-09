@@ -113,6 +113,10 @@ pub fn impl_event_macro(
                 let create_topic_payload = ::weil_rs::__private::serde_json::to_string(&create_topic_args)
                     .map_err(|err| err.to_string())?;
 
+                // `create_topic` fails when the topic already exists, which is
+                // the normal case after the first event, so its result is not
+                // an error here; a genuinely unreachable publisher surfaces
+                // from `emit` instead.
                 let _ = ::weil_rs::runtime::Runtime::call_contract::<()>(
                     __weil_publisher_address.clone(),
                     "create_topic".to_string(),
@@ -130,11 +134,11 @@ pub fn impl_event_macro(
                 &self.publisher_address
             }
 
-            /// Publishes this event and returns the publisher's receipt
-            /// (`null` if the publisher call failed).
+            /// Publishes this event and returns the publisher's receipt.
             ///
             /// # Errors
-            /// If the event payload cannot be serialized.
+            /// If the event payload cannot be serialized, or the publisher
+            /// applet rejects or cannot be reached.
             pub fn emit(&self) -> ::std::result::Result<::weil_rs::__private::serde_json::Value, ::std::string::String> {
                 #[derive(::weil_rs::__private::serde::Serialize)]
                 #[serde(crate = "::weil_rs::__private::serde")]
@@ -166,7 +170,7 @@ pub fn impl_event_macro(
                     "publish".to_string(),
                     Some(publish_payload),
                 )
-                .unwrap_or(::weil_rs::__private::serde_json::Value::Null);
+                .map_err(|err| format!("publishing `{}` failed: {}", Self::TOPIC, err))?;
 
                 Ok(receipt)
             }

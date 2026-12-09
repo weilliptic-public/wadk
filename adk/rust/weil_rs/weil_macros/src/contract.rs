@@ -651,7 +651,9 @@ pub fn impl_smart_contract_macro(impl_smart_contract: ItemImpl) -> proc_macro::T
         #[doc(hidden)]
                 #[no_mangle]
         pub extern "C" fn __free(ptr: usize, len: usize) {
-            ::weil_rs::runtime::Runtime::deallocate(ptr, len);
+            // SAFETY: only the host calls `__free`, and only with a pointer it
+            // obtained from `__new(len)` for this same `len`, exactly once.
+            unsafe { ::weil_rs::runtime::Runtime::deallocate(ptr, len) };
         }
     };
 

@@ -28,6 +28,8 @@ First release on crates.io.
   instead of panicking.
 - OpenSSL is no longer required; SHA-256 uses the pure-Rust `sha2` crate.
 
+- `transaction::TransactionStatus` is `#[non_exhaustive]`.
+
 ### Security
 - Secret keys are wiped from memory when an `Account` is dropped (best effort,
   see `libsecp256k1::SecretKey::clear`), as are the wallet-file contents,
@@ -36,6 +38,10 @@ First release on crates.io.
   header values.
 
 ### Fixed
+- `audit`, `persist_receipt_for_commit`, `get_receipt_for_commit`,
+  `persist_receipt_in_s3`, `index_prompt_in_bigquery` and
+  `batch_index_prompts` return an error when the transaction failed or the
+  applet returned `Err`; previously they reported success.
 - `ContractId` deserialization validates the id, like `ContractId::new`.
 - A poisoned wallet lock no longer turns every later call into a panic.
 - Request-building and serialization failures are returned as errors instead

@@ -208,7 +208,8 @@ impl RequestBuilder {
         // SAFETY: `args_buf` is a live length-prefixed buffer that outlives this
         // synchronous host call, and `make_http_outcall` only reads from it.
         let result_ptr = unsafe { make_http_outcall(args_buf.as_ptr() as i32) };
-        let serialized_result = read_bytes_from_memory(result_ptr)?;
+        // SAFETY: `result_ptr` was just returned by the host import called above.
+        let serialized_result = unsafe { read_bytes_from_memory(result_ptr) }?;
         let response: OutcallResponse = serde_json::from_str(&serialized_result)?;
         Ok(HttpResponse {
             status: response.status,

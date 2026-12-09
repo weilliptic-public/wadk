@@ -34,7 +34,8 @@ impl SQS {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `sqs_create_queue` only reads it.
         let ptr = unsafe { sqs_create_queue(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 
@@ -45,7 +46,8 @@ impl SQS {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `sqs_delete_queue` only reads it.
         let ptr = unsafe { sqs_delete_queue(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(result)
     }
 
@@ -56,7 +58,8 @@ impl SQS {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `sqs_list_queues` only reads it.
         let ptr = unsafe { sqs_list_queues(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         let response: ListQueuesResponse = serde_json::from_str(&result)?;
         Ok(response)
     }
@@ -70,7 +73,8 @@ impl SQS {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `sqs_send_messages` only reads it.
         let ptr = unsafe { sqs_send_messages(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         let response: SendMessagesResponse = serde_json::from_str(&result)?;
         Ok(response)
     }
@@ -84,7 +88,8 @@ impl SQS {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `sqs_receive_messages` only reads it.
         let ptr = unsafe { sqs_receive_messages(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         let response: ReceiveMessagesResponse = serde_json::from_str(&result)?;
         Ok(response)
     }
@@ -98,7 +103,8 @@ impl SQS {
         // SAFETY: `raw_params` is a live length-prefixed buffer
         // that outlives this synchronous host call; `sqs_delete_messages` only reads it.
         let ptr = unsafe { sqs_delete_messages(raw_params.as_ptr() as _) };
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         let response: DeleteMessagesResponse = serde_json::from_str(&result)?;
         Ok(response)
     }

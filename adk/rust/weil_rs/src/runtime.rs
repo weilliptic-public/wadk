@@ -179,11 +179,11 @@ impl<T: Serialize, U: Serialize> WeilValue<T, U> {
 /// Returns a `WeilError` if the host surface indicates an error or if the buffer fails to parse.
 ///
 /// # Safety
-/// - `ptr` must be a valid address returned by a host FFI function for the current call.
-/// - The buffer is read **once** and copied into guest memory.
-///
-/// (The function itself encapsulates the `unsafe` memory reads.)
-pub(crate) fn read_bytes_from_memory(ptr: i32) -> Result<String, WeilError> {
+/// `ptr` must be the return value of a WeilChain host import made during the
+/// current call: either one of the documented negative sentinels, or a pointer
+/// to a buffer the host allocated through this module's `__new` export holding
+/// `[flag: u8][len: u32 LE][len bytes]`. The buffer is read once and copied.
+pub(crate) unsafe fn read_bytes_from_memory(ptr: i32) -> Result<String, WeilError> {
     match ptr {
         -1 => {
             return Err(WeilError::InvalidWasmModuleError(
@@ -321,8 +321,12 @@ fn encode_stored_value<V: Serialize>(key: &str, val: &V) -> Result<Vec<u8>, Stri
 /// # Panics
 /// If the host call fails, which means the WeilChain VM broke its contract
 /// with the applet; there is nothing the applet could do to recover.
-fn host_value(what: &str, ptr: i32) -> String {
-    read_bytes_from_memory(ptr)
+///
+/// # Safety
+/// As for [`read_bytes_from_memory`].
+unsafe fn host_value(what: &str, ptr: i32) -> String {
+    // SAFETY: forwarded from this function's own contract.
+    unsafe { read_bytes_from_memory(ptr) }
         .unwrap_or_else(|err| panic!("host failed to provide {}: {}", what, err))
 }
 
@@ -363,7 +367,8 @@ impl Memory {
         // SAFETY: `raw_key` is a valid length-prefixed buffer; host returns a status/result pointer.
         let ptr = unsafe { delete_collection(raw_key.as_ptr() as _) };
 
-        match read_bytes_from_memory(ptr) {
+        // SAFETY: `ptr` was just returned by the host import called above.
+        match unsafe { read_bytes_from_memory(ptr) } {
             Ok(buffer) => Some(decode_stored::<V>(&key, &buffer)),
             Err(err) => {
                 let WeilError::NoValueReturnedFromDeletingCollectionItem(_) = err else {
@@ -387,7 +392,8 @@ impl Memory {
         // SAFETY: `raw_key` is a valid length-prefixed buffer; host returns a status/result pointer.
         let ptr = unsafe { read_collection(raw_key.as_ptr() as _) };
 
-        match read_bytes_from_memory(ptr) {
+        // SAFETY: `ptr` was just returned by the host import called above.
+        match unsafe { read_bytes_from_memory(ptr) } {
             Ok(buffer) => Some(decode_stored::<V>(&key, &buffer)),
             Err(err) => {
                 let WeilError::KeyNotFoundInCollection(_) = err else {
@@ -410,7 +416,8 @@ impl Memory {
         let raw_prefix = get_length_prefixed_bytes_from_string(prefix, 0);
         // SAFETY: `raw_prefix` is a valid length-prefixed buffer; host returns a status/result pointer.
         let ptr = unsafe { read_bulk_collection(raw_prefix.as_ptr() as _) };
-        let value = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let value = unsafe { read_bytes_from_memory(ptr) }?;
 
         Ok(value)
     }
@@ -474,7 +481,8 @@ impl Memory {
             delete_collection_with_suffix(raw_key.as_ptr() as _, raw_suffix.as_ptr() as _)
         };
 
-        match read_bytes_from_memory(ptr) {
+        // SAFETY: `ptr` was just returned by the host import called above.
+        match unsafe { read_bytes_from_memory(ptr) } {
             Ok(buffer) => Some(decode_stored::<V>(&key, &buffer)),
             Err(err) => {
                 let WeilError::NoValueReturnedFromDeletingCollectionItem(_) = err else {
@@ -501,7 +509,8 @@ impl Memory {
         let ptr =
             unsafe { read_collection_with_suffix(raw_key.as_ptr() as _, raw_suffix.as_ptr() as _) };
 
-        match read_bytes_from_memory(ptr) {
+        // SAFETY: `ptr` was just returned by the host import called above.
+        match unsafe { read_bytes_from_memory(ptr) } {
             Ok(buffer) => Some(decode_stored::<V>(&key, &buffer)),
             Err(err) => {
                 let WeilError::KeyNotFoundInCollection(_) = err else {
@@ -528,7 +537,8 @@ impl Memory {
         let ptr = unsafe {
             read_bulk_collection_with_suffix(raw_prefix.as_ptr() as _, raw_suffix.as_ptr() as _)
         };
-        let value = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let value = unsafe { read_bytes_from_memory(ptr) }?;
 
         Ok(value)
     }
@@ -565,7 +575,8 @@ impl Memory {
         // SAFETY: Both buffers are valid length-prefixed buffers; host returns a status/result pointer.
         let ptr =
             unsafe { read_items_with_suffix(raw_items.as_ptr() as _, raw_suffix.as_ptr() as _) };
-        let value = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let value = unsafe { read_bytes_from_memory(ptr) }?;
 
         Ok(value)
     }
@@ -579,7 +590,8 @@ impl Memory {
         let raw_items = get_length_prefixed_bytes_from_string(&items_json, 0);
         // SAFETY: `raw_items` is a valid length-prefixed buffer; host returns a status/result pointer.
         let ptr = unsafe { read_items(raw_items.as_ptr() as _) };
-        let value = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let value = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(value)
     }
 
@@ -666,7 +678,8 @@ impl Memory {
         // SAFETY: `raw_prefix` is a valid length-prefixed buffer; host returns a status/result pointer.
         let ptr = unsafe { read_collection_keys(raw_prefix.as_ptr() as _) };
 
-        match read_bytes_from_memory(ptr) {
+        // SAFETY: `ptr` was just returned by the host import called above.
+        match unsafe { read_bytes_from_memory(ptr) } {
             Ok(buffer) => parse_keys_as_vec(&buffer),
             Err(err) => {
                 let WeilError::EntriesNotFoundInCollectionForKeysWithPrefix(_) = err else {
@@ -693,7 +706,8 @@ impl Memory {
             read_collection_keys_with_suffix(raw_prefix.as_ptr() as _, raw_suffix.as_ptr() as _)
         };
 
-        match read_bytes_from_memory(ptr) {
+        // SAFETY: `ptr` was just returned by the host import called above.
+        match unsafe { read_bytes_from_memory(ptr) } {
             Ok(buffer) => parse_keys_as_vec(&buffer),
             Err(err) => {
                 let WeilError::EntriesNotFoundInCollectionForKeysWithPrefix(_) = err else {
@@ -735,7 +749,8 @@ impl Memory {
                 raw_suffix.as_ptr() as _,
             )
         };
-        let value = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let value = unsafe { read_bytes_from_memory(ptr) }?;
         Ok(value)
     }
 
@@ -888,8 +903,12 @@ impl Runtime {
     /// Called by the `__free` export that `#[smart_contract]` generates; not
     /// for applet code. `ptr` and `len` must come from a matching
     /// [`Runtime::allocate`] call that has not been freed yet.
+    ///
+    /// # Safety
+    /// `ptr` must have been returned by `Runtime::allocate(len)` with this
+    /// same `len`, and must not have been passed to `deallocate` before.
     #[doc(hidden)]
-    pub fn deallocate(ptr: usize, len: usize) {
+    pub unsafe fn deallocate(ptr: usize, len: usize) {
         let ptr = ptr as *mut u8;
         // SAFETY: the host only calls `__free` with a pointer it received from
         // `__new(len)` for this same `len`, i.e. a leaked
@@ -907,7 +926,8 @@ impl Runtime {
         // SAFETY: `get_state_and_args` returns a valid pointer to the shared state+args buffer.
         let ptr = unsafe { get_state_and_args() };
 
-        let raw_state_and_args = host_value("the contract state and arguments", ptr);
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let raw_state_and_args = unsafe { host_value("the contract state and arguments", ptr) };
         let state_args = serde_json::from_str::<StateArgsValue>(&raw_state_and_args)
             .unwrap_or_else(|err| {
                 panic!("host sent a malformed state/arguments envelope: {}", err)
@@ -927,7 +947,8 @@ impl Runtime {
         // SAFETY: `get_state_and_args` returns a valid pointer to the shared state+args buffer.
         let ptr = unsafe { get_state_and_args() };
 
-        let raw_state_and_args = host_value("the contract state and arguments", ptr);
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let raw_state_and_args = unsafe { host_value("the contract state and arguments", ptr) };
         let state_args = serde_json::from_str::<StateArgsValue>(&raw_state_and_args)
             .unwrap_or_else(|err| {
                 panic!("host sent a malformed state/arguments envelope: {}", err)
@@ -945,7 +966,8 @@ impl Runtime {
         // SAFETY: `get_state_and_args` returns a valid pointer to the shared state+args buffer.
         let ptr = unsafe { get_state_and_args() };
 
-        let raw_state_and_args = host_value("the contract state and arguments", ptr);
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let raw_state_and_args = unsafe { host_value("the contract state and arguments", ptr) };
         let state_args = serde_json::from_str::<StateArgsValue>(&raw_state_and_args)
             .unwrap_or_else(|err| {
                 panic!("host sent a malformed state/arguments envelope: {}", err)
@@ -962,7 +984,8 @@ impl Runtime {
         // SAFETY: `get_contract_id` returns a valid pointer to a UTF-8 JSON string.
         let ptr = unsafe { get_contract_id() };
 
-        host_value("the contract id", ptr)
+        // SAFETY: `ptr` was just returned by the host import called above.
+        unsafe { host_value("the contract id", ptr) }
     }
 
     /// Returns the address/identifier of the **caller** who invoked this method.
@@ -973,7 +996,8 @@ impl Runtime {
         // SAFETY: `get_sender` returns a valid pointer to a UTF-8 JSON string.
         let ptr = unsafe { get_sender() };
 
-        host_value("the sender", ptr)
+        // SAFETY: `ptr` was just returned by the host import called above.
+        unsafe { host_value("the sender", ptr) }
     }
 
     /// Returns the address of the wallet that initiated the transaction.
@@ -987,11 +1011,13 @@ impl Runtime {
         // returns a pointer, which `read_bytes_from_memory` validates.
         let ptr = unsafe { get_txn_instantiator_addr() };
 
-        host_value("the transaction origin", ptr)
+        // SAFETY: `ptr` was just returned by the host import called above.
+        unsafe { host_value("the transaction origin", ptr) }
     }
 
     /// Returns the organization context the signing wallet is acting under, or
-    /// `None` when the transaction carries no org.
+    /// `None` when the transaction carries no org. A host failure or malformed
+    /// org also reads as `None`, so code that requires an org fails closed.
     ///
     /// Follows [`Runtime::origin`] semantics, not [`Runtime::sender`]: the value
     /// comes from the transaction header, so it stays the originating wallet's
@@ -1017,7 +1043,8 @@ impl Runtime {
         // SAFETY: `get_org` is a WeilChain host import taking no arguments; it only
         // returns a pointer, which `read_bytes_from_memory` validates.
         let ptr = unsafe { get_org() };
-        let json = read_bytes_from_memory(ptr).ok()?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let json = unsafe { read_bytes_from_memory(ptr) }.ok()?;
 
         serde_json::from_str(&json).ok()?
     }
@@ -1031,7 +1058,8 @@ impl Runtime {
         // returns a pointer, which `read_bytes_from_memory` validates.
         let ptr = unsafe { get_txn_id() };
 
-        host_value("the transaction id", ptr)
+        // SAFETY: `ptr` was just returned by the host import called above.
+        unsafe { host_value("the transaction id", ptr) }
     }
 
     /// Resolve an applet name to its contract identifier.
@@ -1039,7 +1067,8 @@ impl Runtime {
         let raw_name = get_length_prefixed_bytes_from_string(name, 0);
         // SAFETY: `raw_name` is a valid length-prefixed buffer; host returns a pointer to the ID string.
         let ptr = unsafe { applet_addr_for_name(raw_name.as_ptr() as _) };
-        let Ok(applet_id) = read_bytes_from_memory(ptr) else {
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let Ok(applet_id) = (unsafe { read_bytes_from_memory(ptr) }) else {
             return Err(format!("Failed to resolve applet name '{}'", name));
         };
 
@@ -1054,7 +1083,8 @@ impl Runtime {
         let raw_applet_id = get_length_prefixed_bytes_from_string(applet_id, 0);
         // SAFETY: `raw_applet_id` is a valid length-prefixed buffer; host returns a JSON pointer.
         let ptr = unsafe { get_applet_details(raw_applet_id.as_ptr() as _) };
-        let applet_details_serialized = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let applet_details_serialized = unsafe { read_bytes_from_memory(ptr) }?;
 
         let applet_details = serde_json::from_str::<AppletDetails>(&applet_details_serialized)
             .map_err(|err| {
@@ -1076,7 +1106,8 @@ impl Runtime {
     pub fn block_height() -> u64 {
         // SAFETY: `get_block_height` returns a pointer to a UTF-8 stringified integer.
         let ptr = unsafe { get_block_height() };
-        let value = host_value("the block height", ptr);
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let value = unsafe { host_value("the block height", ptr) };
 
         value.parse().unwrap_or_else(|err| {
             panic!("host sent a non-numeric block height `{}`: {}", value, err)
@@ -1088,7 +1119,8 @@ impl Runtime {
         // SAFETY: `get_block_timestamp` returns a pointer to a UTF-8 JSON string timestamp.
         let ptr = unsafe { get_block_timestamp() };
 
-        host_value("the block timestamp", ptr)
+        // SAFETY: `ptr` was just returned by the host import called above.
+        unsafe { host_value("the block timestamp", ptr) }
     }
 
     /// Call a method of another **WeilApplet on the same pod** and deserialize its result to `R`.
@@ -1115,7 +1147,8 @@ impl Runtime {
         let args_buf = get_length_prefixed_bytes_from_result(Ok(args));
         // SAFETY: `args_buf` is a valid length-prefixed buffer; host returns a JSON result pointer.
         let result_ptr = unsafe { call_contract(args_buf.as_ptr() as _) };
-        let serialized_result = read_bytes_from_memory(result_ptr)?;
+        // SAFETY: `result_ptr` was just returned by the host import called above.
+        let serialized_result = unsafe { read_bytes_from_memory(result_ptr) }?;
 
         match serde_json::from_str::<R>(&serialized_result) {
             Ok(result) => Ok(result),
@@ -1151,7 +1184,8 @@ impl Runtime {
         let args_buf = get_length_prefixed_bytes_from_result(Ok(args));
         // SAFETY: `args_buf` is a valid length-prefixed buffer; host returns a string ID pointer.
         let result_ptr = unsafe { call_xpod_contract(args_buf.as_ptr() as _) };
-        let xpod_id = read_bytes_from_memory(result_ptr)?;
+        // SAFETY: `result_ptr` was just returned by the host import called above.
+        let xpod_id = unsafe { read_bytes_from_memory(result_ptr) }?;
 
         Ok(xpod_id)
     }
@@ -1172,7 +1206,8 @@ impl Runtime {
         // SAFETY: `raw_txn_id` is a live length-prefixed buffer
         // that outlives this synchronous host call; `get_txn_from_addr` only reads it.
         let ptr = unsafe { get_txn_from_addr(raw_txn_id.as_ptr() as _) };
-        match read_bytes_from_memory(ptr) {
+        // SAFETY: `ptr` was just returned by the host import called above.
+        match unsafe { read_bytes_from_memory(ptr) } {
             Ok(addr) => Ok(addr),
             Err(err) => Err(WeilError::InvalidWasmModuleError(format!(
                 "Failed to get txn from address for txn_id '{}': {}",
@@ -1190,7 +1225,8 @@ impl Runtime {
         // SAFETY: `raw_wallet_addr` is a live length-prefixed buffer
         // that outlives this synchronous host call; `get_pod_id_from_address` only reads it.
         let ptr = unsafe { get_pod_id_from_address(raw_wallet_addr.as_ptr() as _) };
-        match read_bytes_from_memory(ptr) {
+        // SAFETY: `ptr` was just returned by the host import called above.
+        match unsafe { read_bytes_from_memory(ptr) } {
             Ok(addr) => Ok(addr),
             Err(err) => Err(WeilError::InvalidWasmModuleError(format!(
                 "Failed to get pod id from address for wallet_addr '{}': {}",
@@ -1224,7 +1260,8 @@ impl Runtime {
         // SAFETY: `raw_args` is a live length-prefixed buffer
         // that outlives this synchronous host call; `list_contract_transactions` only reads it.
         let ptr = unsafe { list_contract_transactions(raw_args.as_ptr() as _) };
-        read_bytes_from_memory(ptr)
+        // SAFETY: `ptr` was just returned by the host import called above.
+        unsafe { read_bytes_from_memory(ptr) }
     }
 
     /// Aggregate transaction data for the current contract from the block indexer.
@@ -1255,7 +1292,8 @@ impl Runtime {
         // SAFETY: `raw_args` is a live length-prefixed buffer
         // that outlives this synchronous host call; `aggregate_contract_transactions` only reads it.
         let ptr = unsafe { aggregate_contract_transactions(raw_args.as_ptr() as _) };
-        read_bytes_from_memory(ptr)
+        // SAFETY: `ptr` was just returned by the host import called above.
+        unsafe { read_bytes_from_memory(ptr) }
     }
 
     /// Run a future to completion on a local single-threaded executor and return its output.
@@ -1294,7 +1332,8 @@ impl Runtime {
     pub fn uuid() -> String {
         // SAFETY: `uuid` returns a pointer to a UTF-8 string; host does not signal errors here.
         let ptr = unsafe { uuid() };
-        host_value("a uuid", ptr)
+        // SAFETY: `ptr` was just returned by the host import called above.
+        unsafe { host_value("a uuid", ptr) }
     }
 
     /// Submits an attestation of `claim_data` for `wallet_addr` in `org`, tied to
@@ -1327,7 +1366,8 @@ impl Runtime {
             )
         };
 
-        let _ = read_bytes_from_memory(result_ptr)?;
+        // SAFETY: `result_ptr` was just returned by the host import called above.
+        let _ = unsafe { read_bytes_from_memory(result_ptr) }?;
 
         Ok(())
     }
@@ -1377,7 +1417,8 @@ impl Runtime {
             // this statement, i.e. for the whole synchronous `audit` call, which only reads it.
             unsafe { audit(get_length_prefixed_bytes_from_result(Ok(audit_params)).as_ptr() as _) };
 
-        let _ = read_bytes_from_memory(result_ptr)?;
+        // SAFETY: `result_ptr` was just returned by the host import called above.
+        let _ = unsafe { read_bytes_from_memory(result_ptr) }?;
 
         Ok(())
     }

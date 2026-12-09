@@ -137,6 +137,7 @@ impl TransactionHeader {
 
 /// Lifecycle states for a transaction.
 #[derive(PartialEq, Eq, Clone, Deserialize, Serialize, Debug, Default)]
+#[non_exhaustive]
 pub enum TransactionStatus {
     /// Transaction is submitted and awaiting confirmation.
     #[default]

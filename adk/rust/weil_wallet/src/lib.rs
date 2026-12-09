@@ -50,6 +50,7 @@ use streaming::ByteStream;
 use tokio::sync::{Mutex, Semaphore};
 use transaction::{
     value_to_btreemap, BaseTransaction, OrgContext, TransactionHeader, TransactionResult,
+    TransactionStatus,
 };
 use utils::{current_time_millis, hash_sha256};
 use wallet::{SelectedAccount, Wallet};
@@ -313,6 +314,10 @@ impl WeilClient {
     /// Execute a contract method and wait for the normal (non-streaming) result.
     ///
     /// Convenience wrapper around [`WeilContractClient::execute`].
+    ///
+    /// `Ok` means the transaction was submitted and answered, not that it
+    /// succeeded: check [`TransactionResult::status`] and the `{"Ok"|"Err": ..}`
+    /// envelope in [`TransactionResult::txn_result`].
     pub async fn execute(
         &self,
         contract_id: ContractId,
@@ -417,6 +422,7 @@ impl WeilClient {
                 Some(true),
             )
             .await?;
+        let resp = ensure_succeeded("audit", resp)?;
 
         let txn_result = resp.txn_result;
 
@@ -503,6 +509,7 @@ impl WeilClient {
                 Some(false),
             )
             .await?;
+        let resp = ensure_succeeded("persist_receipt_for_commit", resp)?;
 
         let txn_result = resp.txn_result;
 
@@ -541,6 +548,7 @@ impl WeilClient {
                 Some(false),
             )
             .await?;
+        let resp = ensure_succeeded("get_receipt_for_commit", resp)?;
 
         // `txn_result` is double-wrapped: the platform puts every contract
         // call's result in a `{"Ok": ...}`/`{"Err": ...}` envelope, and "Ok"'s
@@ -616,6 +624,7 @@ impl WeilClient {
                 Some(false),
             )
             .await?;
+        let resp = ensure_succeeded("persist_receipt_in_s3", resp)?;
 
         let txn_result = resp.txn_result;
 
@@ -655,7 +664,7 @@ impl WeilClient {
             receipts,
         };
 
-        let _ = self
+        let resp = self
             .execute(
                 contract_id,
                 "index_prompt".to_string(),
@@ -664,6 +673,7 @@ impl WeilClient {
                 None,
             )
             .await?;
+        ensure_succeeded("index_prompt_in_bigquery", resp)?;
 
         Ok(())
     }
@@ -714,7 +724,7 @@ impl WeilClient {
             prompts: entries,
         };
 
-        let _ = self
+        let resp = self
             .execute(
                 contract_id,
                 "batch_index_prompts".to_string(),
@@ -723,6 +733,7 @@ impl WeilClient {
                 None,
             )
             .await?;
+        ensure_succeeded("batch_index_prompts", resp)?;
 
         Ok(())
     }
@@ -740,6 +751,23 @@ struct ExecuteArgs {
     /// JSON-encoded input payload (if any), wrapped for cheap cloning.
     contract_input_bytes: Option<Arc<String>>,
     should_hide_args: bool,
+}
+
+/// Turn a submitted transaction that the chain rejected, or whose applet
+/// method returned `Err`, into an error. Non-blocking submissions (still
+/// `InProgress`, empty result) pass through.
+fn ensure_succeeded(method: &str, resp: TransactionResult) -> anyhow::Result<TransactionResult> {
+    if resp.status == TransactionStatus::Failed {
+        anyhow::bail!("`{}` transaction failed: {}", method, resp.txn_result);
+    }
+
+    if let Ok(envelope) = serde_json::from_str::<Value>(&resp.txn_result) {
+        if let Some(err) = envelope.get("Err") {
+            anyhow::bail!("`{}` returned an error: {}", method, err);
+        }
+    }
+
+    Ok(resp)
 }
 
 /// Per-contract view over a [`WeilClient`], used to call methods on a single applet.
@@ -1072,5 +1100,40 @@ impl WeilContractClient {
         drop(_permit);
 
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn result(status: TransactionStatus, txn_result: &str) -> TransactionResult {
+        TransactionResult {
+            status,
+            txn_result: txn_result.to_string(),
+            ..TransactionResult::default()
+        }
+    }
+
+    #[test]
+    fn successful_and_pending_transactions_pass() {
+        assert!(
+            ensure_succeeded("m", result(TransactionStatus::Finalized, r#"{"Ok":"1"}"#)).is_ok()
+        );
+        assert!(ensure_succeeded("m", result(TransactionStatus::InProgress, "")).is_ok());
+    }
+
+    #[test]
+    fn failed_status_or_err_envelope_is_an_error() {
+        assert!(ensure_succeeded("m", result(TransactionStatus::Failed, "rejected")).is_err());
+        let err = ensure_succeeded(
+            "m",
+            result(
+                TransactionStatus::Finalized,
+                r#"{"Err":{"GenericError":"nope"}}"#,
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("nope"));
     }
 }

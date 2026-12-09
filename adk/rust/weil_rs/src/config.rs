@@ -82,7 +82,8 @@ impl<T: DeserializeOwned + Default> Secrets<T> {
         // length-prefixed UTF-8 JSON buffer. The pointer is consumed once by
         // `read_bytes_from_memory`, per the runtime contract.
         let ptr = unsafe { get_config() };
-        let serialized_value = read_bytes_from_memory(ptr)
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let serialized_value = unsafe { read_bytes_from_memory(ptr) }
             .unwrap_or_else(|err| panic!("host failed to provide the applet config: {}", err));
         let config = serde_json::from_str::<Option<T>>(&serialized_value).unwrap_or_else(|err| {
             panic!(

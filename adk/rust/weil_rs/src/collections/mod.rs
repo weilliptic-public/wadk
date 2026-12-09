@@ -59,8 +59,15 @@ impl WeilIdGenerator {
     }
 
     /// Returns unique `WeilId`
+    ///
+    /// # Panics
+    /// If all `u32` ids have been handed out. Wrapping around would reuse an
+    /// id and silently merge two collections' storage.
     pub fn next_id(&mut self) -> WeilId {
-        self.curr_id += 1;
+        self.curr_id = self
+            .curr_id
+            .checked_add(1)
+            .expect("WeilIdGenerator exhausted the u32 id space");
 
         WeilId(self.curr_id)
     }

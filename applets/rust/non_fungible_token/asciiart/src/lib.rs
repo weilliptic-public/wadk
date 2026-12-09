@@ -23,7 +23,7 @@ trait AsciiArt {
     async fn owner_of(&self, token_id: String) -> Result<String, String>;
     async fn details(&self, token_id: String) -> Result<TokenDetails, String>;
     async fn approve(&mut self, spender: String, token_id: String) -> Result<(), String>;
-    async fn set_approve_for_all(&mut self, spender: String, approval: bool);
+    async fn set_approve_for_all(&mut self, spender: String, approval: bool) -> Result<(), String>;
     async fn transfer(&mut self, to_addr: String, token_id: String) -> Result<(), String>;
     async fn transfer_from(
         &mut self,
@@ -182,8 +182,10 @@ impl AsciiArt for AsciiArtContractState {
     }
 
     #[mutate]
-    async fn set_approve_for_all(&mut self, spender: String, approval: bool) {
-        self.inner.set_approve_for_all(spender, approval)
+    async fn set_approve_for_all(&mut self, spender: String, approval: bool) -> Result<(), String> {
+        self.inner
+            .set_approve_for_all(spender, approval)
+            .map_err(|err| err.to_string())
     }
 
     #[mutate]

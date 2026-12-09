@@ -2361,6 +2361,7 @@ dependencies = [
  "url",
  "uuid",
  "weil-rs",
+ "zeroize",
 ]
 
 [[package]]

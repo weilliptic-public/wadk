@@ -1,10 +1,20 @@
 use serde::{Deserialize, Serialize};
 use weil_macros::{WeilType, constructor, mutate, query, smart_contract};
 use weil_rs::runtime::Runtime;
-use weil_rs::ai::agents::{multi::MultiAgentHelper, Model};
+use weil_rs::ai::agents::{base::BaseAgentHelper, Model};
 
 
-const MULTI_AGENT_HELPER_NAME: &str = "multi_agent_helper::weil";
+const BASE_AGENT_HELPER_NAME: &str = "base_agent_helper::weil";
+
+/// Returned (serialized) when a task fails, so the caller can fix the cause
+/// and resume from `resume_task_index` via `update_resume_task_index`.
+#[derive(Serialize)]
+struct TaskError<'a> {
+    resume_task_index: u32,
+    previous_task_result: Option<String>,
+    remaining_task_descriptions: &'a [String],
+    error: String,
+}
 
 trait MultiAgent {
     fn new(description: String, agent_addresses: Vec<String>) -> Result<Self, String>
@@ -55,21 +65,51 @@ impl MultiAgent for MultiAgentContractState {
     #[query]
     async fn run_tasks(&self, task_descriptions: Vec<String>) -> Result<String, String> {
         // safe to unwrap here.
-        let multi_agent_helper_address =
-            Runtime::contract_id_for_name(MULTI_AGENT_HELPER_NAME).unwrap();
-        let multi_agent = MultiAgentHelper::new(multi_agent_helper_address);
+        let base_agent_helper_address =
+            Runtime::contract_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
+        let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
         let resume_task_index = self.resume_task_index as usize;
 
-        let resp = multi_agent
-            .run_tasks(
-                &task_descriptions[resume_task_index..],
-                self.agent_addresses.clone(),
-                Model::GPT_5POINT1,
-                Some("<api_key>".to_string())
-            )
-            .map_err(|err| err.to_string())?;
+        let Some(tasks) = task_descriptions.get(resume_task_index..) else {
+            return Err(format!(
+                "resume task index {} is past the {} task descriptions",
+                resume_task_index,
+                task_descriptions.len()
+            ));
+        };
 
-        Ok(resp)
+        // Tasks run in order; each one sees the previous task's result.
+        let mut previous_task_result = self.optional_task_previous_result.clone();
+
+        for (offset, task) in tasks.iter().enumerate() {
+            let task_prompt = match &previous_task_result {
+                Some(previous) => format!("{}\n\nResult of the previous task:\n{}", task, previous),
+                None => task.clone(),
+            };
+
+            let result = base_agent_helper.run_task(
+                self.agent_addresses.clone(),
+                vec![],
+                Model::GPT_5POINT1,
+                Some("<api_key>".to_string()),
+                task_prompt,
+            );
+
+            match result {
+                Ok(result) => previous_task_result = Some(result),
+                Err(err) => {
+                    return Err(serde_json::to_string(&TaskError {
+                        resume_task_index: (resume_task_index + offset) as u32,
+                        previous_task_result,
+                        remaining_task_descriptions: &tasks[offset..],
+                        error: err.to_string(),
+                    })
+                    .map_err(|err| err.to_string())?);
+                }
+            }
+        }
+
+        Ok(previous_task_result.unwrap_or_default())
     }
 
     /// Updates the resume task index to allow continuing from a specific task

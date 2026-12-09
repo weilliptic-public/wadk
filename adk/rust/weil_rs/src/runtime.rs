@@ -27,7 +27,7 @@
 use crate::{
     basicutils::{is_valid_key, INVALID_KEY_ERROR},
     errors::WeilError,
-    utils::{AppletDetails, StateArgsValue, StateResultValue},
+    utils::{AppletDetails, ParsedTimeInterval, StateArgsValue, StateResultValue},
 };
 use crate::{collections::trie::map::WeilTriePrefixMap, traits::WeilType};
 use anyhow::Result;
@@ -94,6 +94,7 @@ extern "C" {
     fn list_contract_transactions(ptr: i32) -> i32;
     fn aggregate_contract_transactions(ptr: i32) -> i32;
     fn audit(audit_params: i32) -> i32;
+    fn parse_human_time(s: i32) -> i32;
 }
 
 /// Wrapper for returning an optional state and a success value from a contract call.
@@ -1073,6 +1074,27 @@ impl Runtime {
         };
 
         Ok(applet_id)
+    }
+
+    /// Parse a human-readable time span (e.g. `"last 24 hours"`, `"yesterday"`)
+    /// into an absolute interval, using the host's time parser.
+    ///
+    /// # Errors
+    /// If the host reports an error, or its reply is not a [`ParsedTimeInterval`].
+    pub fn parse_human_time(s: &str) -> Result<ParsedTimeInterval, WeilError> {
+        let raw_input = get_length_prefixed_bytes_from_string(s, 0);
+        // SAFETY: `raw_input` is a valid length-prefixed buffer that outlives this
+        // synchronous host call; the host returns a pointer to a JSON reply.
+        let ptr = unsafe { parse_human_time(raw_input.as_ptr() as _) };
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let serialized = unsafe { read_bytes_from_memory(ptr) }?;
+
+        serde_json::from_str(&serialized).map_err(|err| {
+            WeilError::InvalidDataReceivedError(format!(
+                "host returned an invalid time interval: {}",
+                err
+            ))
+        })
     }
 
     /// Returns meta details for the provided applet id.

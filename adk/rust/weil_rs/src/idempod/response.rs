@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// # Example
 /// ```
-/// use your_crate::OutcallResponse;
+/// use weil_rs::idempod::response::OutcallResponse;
 ///
 /// let resp = OutcallResponse { status: 200, body: "ok".into() };
 /// assert!(resp.is_success());

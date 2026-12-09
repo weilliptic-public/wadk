@@ -9,11 +9,11 @@
 //!   specific [`ContractId`], offering `execute` and `execute_with_streaming`.
 //!
 //! ## How it works
-//! 1. Build an [`ExecuteArgs`] payload for the target applet method.
-//! 2. Construct a [`TransactionHeader`] with a nonce and addressing metadata.
+//! 1. Build an `ExecuteArgs` payload for the target applet method.
+//! 2. Construct a `TransactionHeader` with a nonce and addressing metadata.
 //! 3. Canonicalize the payload (sorted `BTreeMap`), JSON-encode, and **sign** with
 //!    the wallet's secp256k1 key.
-//! 4. Wrap into a [`BaseTransaction`] with a default TTL.
+//! 4. Wrap into a `BaseTransaction` with a default TTL.
 //! 5. Submit via the platform API, optionally obtaining a streaming response
 //!    ([`streaming::ByteStream`]).
 //!
@@ -162,6 +162,8 @@ pub struct WeilClient {
     sentinel_host: String,
     agent_id: Option<String>,
     auth_signer: Option<Arc<dyn AuthSigner>>,
+    default_headers: reqwest::header::HeaderMap,
+    accept_invalid_certs: bool,
 }
 
 impl WeilClient {
@@ -172,14 +174,11 @@ impl WeilClient {
     /// - `concurrency`: optional maximum number of concurrent HTTP submissions.
     ///   Defaults to [`DEFAULT_CONCURRENCY`].
     ///
-    /// # Notes
-    /// - TLS certificate verification is disabled (`danger_accept_invalid_certs(true)`),
-    ///   which is convenient for dev/test environments with self-signed certs.
+    /// TLS certificates are verified. For a development gateway with a
+    /// self-signed certificate, see [`WeilClient::danger_accept_invalid_certs`].
     pub fn new(wallet: Wallet, concurrency: Option<usize>) -> Result<Self, anyhow::Error> {
         Ok(Self {
-            http_client: Client::builder()
-                .danger_accept_invalid_certs(true)
-                .build()?,
+            http_client: Client::builder().build()?,
             wallet: Arc::new(std::sync::Mutex::new(wallet)),
             semaphore: Arc::new(Semaphore::new(match concurrency {
                 Some(c) => c,
@@ -189,6 +188,8 @@ impl WeilClient {
             sentinel_host: SENTINEL_HOST.to_string(),
             agent_id: None,
             auth_signer: None,
+            default_headers: reqwest::header::HeaderMap::new(),
+            accept_invalid_certs: false,
         })
     }
 
@@ -212,9 +213,7 @@ impl WeilClient {
         let wallet = Wallet::from_identity(identity, &auth_signer, sentinel_host.clone()).await?;
         let auth_signer: Arc<dyn AuthSigner> = Arc::new(auth_signer);
         Ok(Self {
-            http_client: Client::builder()
-                .danger_accept_invalid_certs(true)
-                .build()?,
+            http_client: Client::builder().build()?,
             wallet: Arc::new(std::sync::Mutex::new(wallet)),
             semaphore: Arc::new(Semaphore::new(match concurrency {
                 Some(c) => c,
@@ -228,6 +227,8 @@ impl WeilClient {
                 .to_string(),
             agent_id: Some(identity.to_owned()),
             auth_signer: Some(auth_signer),
+            default_headers: reqwest::header::HeaderMap::new(),
+            accept_invalid_certs: false,
         })
     }
 
@@ -405,11 +406,28 @@ impl WeilClient {
             );
         }
         let mut client = self.clone();
-        client.http_client = Client::builder()
-            .danger_accept_invalid_certs(true)
-            .default_headers(map)
-            .build()?;
+        client.default_headers = map;
+        client.http_client = client.build_http_client()?;
         Ok(client)
+    }
+
+    /// Return a copy of this client that skips TLS certificate verification.
+    ///
+    /// **Only** for local development against a gateway with a self-signed
+    /// certificate. Never use this in production: anyone on the network path
+    /// could then read and tamper with your transactions.
+    pub fn danger_accept_invalid_certs(&self, accept: bool) -> anyhow::Result<Self> {
+        let mut client = self.clone();
+        client.accept_invalid_certs = accept;
+        client.http_client = client.build_http_client()?;
+        Ok(client)
+    }
+
+    fn build_http_client(&self) -> anyhow::Result<Client> {
+        Ok(Client::builder()
+            .danger_accept_invalid_certs(self.accept_invalid_certs)
+            .default_headers(self.default_headers.clone())
+            .build()?)
     }
 
     /// Create a [`WeilContractClient`] bound to a specific [`ContractId`].
@@ -866,11 +884,7 @@ impl WeilContractClient {
         is_non_blocking: Option<bool>,
     ) -> anyhow::Result<TransactionResult> {
         let (base_txn, signature, args) = self
-            .sign_and_construct_txn(
-                method_name,
-                method_args,
-                should_hide_args.unwrap_or(true)
-            )
+            .sign_and_construct_txn(method_name, method_args, should_hide_args.unwrap_or(true))
             .await?;
 
         let resp = self
@@ -879,8 +893,11 @@ impl WeilContractClient {
                 &base_txn,
                 args,
                 is_non_blocking.unwrap_or(false),
-                |payload: SubmitTxnRequest, http_client: Client, is_non_blocking: bool| {
-                    PlatformApi::submit_transaction(self.client.sentinel_host.clone(), payload, http_client, is_non_blocking)
+                |payload: SubmitTxnRequest,
+                 http_client: Client,
+                 host: String,
+                 is_non_blocking: bool| {
+                    PlatformApi::submit_transaction(host, payload, http_client, is_non_blocking)
                 },
             )
             .await;
@@ -897,11 +914,7 @@ impl WeilContractClient {
         should_hide_args: Option<bool>,
     ) -> anyhow::Result<String> {
         let (base_txn, signature, args) = self
-            .sign_and_construct_txn(
-                method_name,
-                method_args,
-                should_hide_args.unwrap_or(true)
-            )
+            .sign_and_construct_txn(method_name, method_args, should_hide_args.unwrap_or(true))
             .await?;
 
         self.hit_api(
@@ -909,8 +922,11 @@ impl WeilContractClient {
             &base_txn,
             args,
             true,
-            |payload: SubmitTxnRequest, http_client: Client, _is_non_blocking: bool| {
-                PlatformApi::submit_transaction_non_blocking(self.client.sentinel_host.clone(), payload, http_client)
+            |payload: SubmitTxnRequest,
+             http_client: Client,
+             host: String,
+             _is_non_blocking: bool| {
+                PlatformApi::submit_transaction_non_blocking(host, payload, http_client)
             },
         )
         .await
@@ -956,8 +972,11 @@ impl WeilContractClient {
                 &base_txn,
                 args,
                 false,
-                |payload: SubmitTxnRequest, http_client: Client, _is_non_blocking: bool| {
-                    PlatformApi::submit_transaction_with_streaming(self.client.sentinel_host.clone(), payload, http_client)
+                |payload: SubmitTxnRequest,
+                 http_client: Client,
+                 host: String,
+                 _is_non_blocking: bool| {
+                    PlatformApi::submit_transaction_with_streaming(host, payload, http_client)
                 },
             )
             .await;
@@ -1076,11 +1095,11 @@ impl WeilContractClient {
     ) -> Result<R, anyhow::Error>
     where
         T: Future<Output = Result<R, anyhow::Error>>,
-        F: Fn(SubmitTxnRequest, Client, bool) -> T,
+        F: Fn(SubmitTxnRequest, Client, String, bool) -> T,
     {
         // Re-encode the public key to ensure canonical on-wire format.
         let public_key = txn.header.parsed_public_key()?;
-        let public_key = hex::encode(&public_key.serialize());
+        let public_key = hex::encode(public_key.serialize());
 
         let payload = SubmitTxnRequest {
             transaction: Transaction {
@@ -1114,7 +1133,13 @@ impl WeilContractClient {
 
         let _permit = self.client.semaphore.acquire().await.unwrap();
 
-        let result = api(payload, self.client.http_client.clone(), is_non_blocking).await;
+        let result = api(
+            payload,
+            self.client.http_client.clone(),
+            self.client.sentinel_host.clone(),
+            is_non_blocking,
+        )
+        .await;
 
         drop(_permit);
 

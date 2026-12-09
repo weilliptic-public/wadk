@@ -1,7 +1,4 @@
-use crate::{
-    streaming::ByteStream, transaction::TransactionResult,
-    utils::compress,
-};
+use crate::{streaming::ByteStream, transaction::TransactionResult, utils::compress};
 use request::SubmitTxnRequest;
 use reqwest::{multipart, Client, Response};
 
@@ -55,7 +52,8 @@ impl PlatformApi {
         is_non_blocking: bool,
     ) -> anyhow::Result<TransactionResult> {
         let response =
-            PlatformApi::submit_transaction_inner(sentinel_host, payload, client, is_non_blocking).await?;
+            PlatformApi::submit_transaction_inner(sentinel_host, payload, client, is_non_blocking)
+                .await?;
 
         if is_non_blocking {
             return Ok(TransactionResult::default());
@@ -73,7 +71,8 @@ impl PlatformApi {
         payload: SubmitTxnRequest,
         client: Client,
     ) -> anyhow::Result<String> {
-        let response = PlatformApi::submit_transaction_inner(sentinel_host, payload, client, true).await?;
+        let response =
+            PlatformApi::submit_transaction_inner(sentinel_host, payload, client, true).await?;
         let body: serde_json::Value = response.json().await?;
 
         body.get("txn_ticket")
@@ -109,7 +108,8 @@ impl PlatformApi {
         payload: SubmitTxnRequest,
         client: Client,
     ) -> anyhow::Result<ByteStream> {
-        let response = PlatformApi::submit_transaction_inner(sentinel_host, payload, client, false).await?;
+        let response =
+            PlatformApi::submit_transaction_inner(sentinel_host, payload, client, false).await?;
         let stream = response.bytes_stream();
 
         Ok(ByteStream::new(stream))

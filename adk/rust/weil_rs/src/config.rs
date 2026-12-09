@@ -8,13 +8,13 @@
 //! host provides no value (i.e., `null`), or when the type cannot be found.
 //!
 //! ## Data flow
-//! 1. Call into the host with [`get_config`] (FFI).
-//! 2. Read the returned pointer with [`read_bytes_from_memory`] to obtain a JSON string.
+//! 1. Call into the host with `get_config` (FFI).
+//! 2. Read the returned pointer with `read_bytes_from_memory` to obtain a JSON string.
 //! 3. Deserialize as `Option<T>`; fall back to `T::default()` if `None`.
 //!
 //! ## FFI/memory safety
 //! The host returns a pointer to a length-prefixed buffer. Callers must read the
-//! pointer exactly once with [`read_bytes_from_memory`]. Each `unsafe` block is
+//! pointer exactly once with `read_bytes_from_memory`. Each `unsafe` block is
 //! annotated with a `// SAFETY:` comment describing assumptions.
 
 use crate::runtime::read_bytes_from_memory;
@@ -45,6 +45,12 @@ extern "C" {
 #[derive(Serialize, Deserialize)]
 pub struct Secrets<T>(PhantomData<T>);
 
+impl<T: DeserializeOwned + Default> Default for Secrets<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T: DeserializeOwned + Default> Secrets<T> {
     /// Construct a new, zero-sized secrets handle for type `T`.
     ///
@@ -61,12 +67,12 @@ impl<T: DeserializeOwned + Default> Secrets<T> {
     /// - `None`/`null` → `T::default()` is returned
     ///
     /// # Panics
-    /// - If reading host memory fails (`unwrap()` on [`read_bytes_from_memory`])
+    /// - If reading host memory fails (`unwrap()` on `read_bytes_from_memory`)
     /// - If JSON decoding into `Option<T>` fails (`unwrap()` on `serde_json::from_str`)
     ///
     /// # Safety
-    /// - The pointer returned by [`get_config`] must be a valid length-prefixed buffer.
-    /// - We immediately consume it via [`read_bytes_from_memory`], which copies into
+    /// - The pointer returned by `get_config` must be a valid length-prefixed buffer.
+    /// - We immediately consume it via `read_bytes_from_memory`, which copies into
     ///   guest memory and frees/handles host state according to the runtime contract.
     pub fn config(&self) -> T {
         // SAFETY: `get_config` is an FFI call that returns a pointer to a host-managed,
@@ -76,10 +82,6 @@ impl<T: DeserializeOwned + Default> Secrets<T> {
         let serialized_value = read_bytes_from_memory(ptr).unwrap();
         let config = serde_json::from_str::<Option<T>>(&serialized_value).unwrap();
 
-        if let Some(config) = config {
-            config
-        } else {
-            T::default()
-        }
+        config.unwrap_or_default()
     }
 }

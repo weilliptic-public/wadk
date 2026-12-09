@@ -60,7 +60,9 @@ where
     ///
     /// # Example
     ///
-    /// ```
+    /// ```no_run
+    /// use weil_rs::collections::{map::WeilMap, WeilId};
+    ///
     /// let mut map: WeilMap<String, Vec<usize>> = WeilMap::new(WeilId(0));
     ///
     /// map.insert("key1".to_string(), vec![1, 2, 3]);
@@ -172,6 +174,7 @@ where
     /// `KeyManager` (one host call returns both purpose buckets), or
     /// `records.getN(None, &owned_namehashes)` on Registry for
     /// `get_owner_summary`.
+    #[allow(non_snake_case)]
     pub fn getN<Q>(&self, suffix: Option<String>, keys: &[Q]) -> std::collections::HashMap<K, V>
     where
         K: Borrow<Q> + Clone,

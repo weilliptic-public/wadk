@@ -7,12 +7,12 @@
 //! - **SAP HANA** via structured params: [`HanaDB::schema`], [`HanaDB::query`], [`HanaDB::execute`]
 //!
 //! Data crosses the WASM boundary as **length-prefixed UTF-8** byte buffers. Helpers
-//! [`get_length_prefixed_bytes_from_string`] and [`read_bytes_from_memory`] are used to
+//! `get_length_prefixed_bytes_from_string` and `read_bytes_from_memory` are used to
 //! safely serialize inputs and read host responses.
 //!
 //! ## FFI/Memory Safety
 //! Each host function returns an `i32` pointer to a length-prefixed buffer that must be
-//! read exactly once via [`read_bytes_from_memory`]. All `unsafe` blocks are annotated
+//! read exactly once via `read_bytes_from_memory`. All `unsafe` blocks are annotated
 //! with `// SAFETY:` comments describing the assumptions.
 
 use crate::runtime::{get_length_prefixed_bytes_from_string, read_bytes_from_memory};
@@ -100,7 +100,7 @@ impl DB {
     /// # Errors
     /// Propagates failures to read host memory or deserialize response text.
     pub fn schema(url: &str) -> Result<String, anyhow::Error> {
-        let raw_url = get_length_prefixed_bytes_from_string(&url, 0);
+        let raw_url = get_length_prefixed_bytes_from_string(url, 0);
         // SAFETY: `raw_url` is a valid length-prefixed buffer; host returns a pointer to a
         // length-prefixed UTF-8 JSON string which we immediately read.
         let ptr = unsafe { schema(raw_url.as_ptr() as _) };
@@ -251,7 +251,7 @@ impl HanaDB {
     pub fn execute(conn_str: &str, statement: String) -> Result<u64, anyhow::Error> {
         let params = HanaExecuteParams {
             connection_string: conn_str.to_string(),
-            statement: statement,
+            statement,
         };
 
         let params_json = serde_json::to_string(&params)?;

@@ -1,0 +1,70 @@
+name: Rust crates
+
+on:
+  push:
+    branches: [main]
+    paths: ["adk/rust/**", ".github/workflows/rust-crates.yml"]
+  pull_request:
+    paths: ["adk/rust/**", ".github/workflows/rust-crates.yml"]
+
+defaults:
+  run:
+    working-directory: adk/rust
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  RUSTDOCFLAGS: -D warnings
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: adk/rust
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      # weil-rs, weil-macros and weil-contracts are for wasm32 applets.
+      - name: Clippy (applet crates, wasm32)
+        run: cargo clippy -p weil-rs -p weil-macros -p weil-contracts --all-targets --target wasm32-unknown-unknown
+      - name: Clippy (weil-wallet)
+        run: cargo clippy -p weil-wallet --all-targets
+
+      - name: Build example applet (wasm32)
+        run: cargo build -p weil-rs --example counter --target wasm32-unknown-unknown --release
+
+      # Unit, integration and doc tests. The `counter` example is a
+      # wasm32-only applet, so it is built above instead of here.
+      - name: Tests
+        run: cargo test --workspace --lib --tests
+      - name: Doc tests
+        run: cargo test --workspace --doc
+
+      - name: Docs (applet crates, wasm32)
+        run: cargo doc -p weil-rs -p weil-macros -p weil-contracts --no-deps --target wasm32-unknown-unknown
+      - name: Docs (weil-wallet)
+        run: cargo doc -p weil-wallet --no-deps
+
+      - name: Package
+        run: cargo package --workspace
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.89
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: adk/rust
+      - run: cargo check -p weil-rs -p weil-contracts --target wasm32-unknown-unknown
+      - run: cargo check -p weil-wallet

@@ -10,13 +10,25 @@ extern "C" {
 }
 
 // These structs need to match exactly with the host side
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct SalesforceCredentials {
     pub client_id: String,
     pub client_secret: String,
     pub username: String,
     pub password: String,
     pub security_token: String,
+}
+
+impl std::fmt::Debug for SalesforceCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SalesforceCredentials")
+            .field("client_id", &self.client_id)
+            .field("client_secret", &"<redacted>")
+            .field("username", &self.username)
+            .field("password", &"<redacted>")
+            .field("security_token", &"<redacted>")
+            .finish()
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -60,7 +72,7 @@ pub struct Salesforce {
 impl Salesforce {
     /// Creates a SalesforceCredentials struct from the client's stored credentials.
     /// This is a convenience method to avoid code duplication across API calls.
-    /// 
+    ///
     /// # Returns
     /// A SalesforceCredentials struct populated with this client's credentials
     fn get_credentials(&self) -> SalesforceCredentials {
@@ -74,25 +86,29 @@ impl Salesforce {
     }
 
     /// Performs CRUD operations on Salesforce objects.
-    /// 
+    ///
     /// # Parameters
     /// * `object` - Salesforce object API name (e.g., "Account", "Contact")
     /// * `record_id` - Record ID for read/update/delete operations (use empty string for create)
     /// * `fields` - JSON string containing field names and values
     /// * `operation` - The CRUD operation to perform
-    /// 
+    ///
     /// # Returns
     /// * `Ok(String)` - JSON response from Salesforce API
     /// * `Err(anyhow::Error)` - Error if operation fails
-    /// 
+    ///
     /// # Example
-    /// ```
+    /// ```no_run
+    /// # use weil_rs::crm::{CrudOperation, Salesforce};
+    /// # fn example(client: &Salesforce) -> anyhow::Result<()> {
     /// let result = client.call_salesforce_crud(
-    ///     "Account", 
-    ///     "001XXXXXXXXXXXXXXX", 
+    ///     "Account",
+    ///     "001XXXXXXXXXXXXXXX",
     ///     r#"{"Name": "Updated Account Name"}"#,
     ///     CrudOperation::Update
     /// )?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub fn call_salesforce_crud(
         &self,
@@ -106,7 +122,7 @@ impl Salesforce {
             object: object.to_string(),
             record_id: record_id.to_string(),
             fields: fields.to_string(),
-            operation: operation, // Direct enum, no serialization
+            operation, // Direct enum, no serialization
         };
 
         let params_json = serde_json::to_string(&params)?;
@@ -119,19 +135,23 @@ impl Salesforce {
     }
 
     /// Executes a SOQL (Salesforce Object Query Language) query.
-    /// 
+    ///
     /// # Parameters
     /// * `soql_query` - The SOQL query string to execute
-    /// 
+    ///
     /// # Returns
     /// * `Ok(String)` - JSON response containing query results
     /// * `Err(anyhow::Error)` - Error if query fails
-    /// 
+    ///
     /// # Example
-    /// ```
+    /// ```no_run
+    /// # use weil_rs::crm::Salesforce;
+    /// # fn example(client: &Salesforce) -> anyhow::Result<()> {
     /// let result = client.call_salesforce_soql_query(
     ///     "SELECT Id, Name FROM Account LIMIT 10"
     /// )?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub fn call_salesforce_soql_query(&self, soql_query: &str) -> Result<String, anyhow::Error> {
         let params = SalesforceQueryParams {
@@ -147,20 +167,24 @@ impl Salesforce {
         let result = read_bytes_from_memory(ptr)?;
         Ok(result)
     }
-    
+
     /// Retrieves metadata and schema information for a Salesforce object.
     /// This includes field definitions, relationships, permissions, etc.
-    /// 
+    ///
     /// # Parameters
     /// * `object` - Salesforce object API name to describe
-    /// 
+    ///
     /// # Returns
     /// * `Ok(String)` - JSON response containing object metadata
     /// * `Err(anyhow::Error)` - Error if describe operation fails
-    /// 
+    ///
     /// # Example
-    /// ```
+    /// ```no_run
+    /// # use weil_rs::crm::Salesforce;
+    /// # fn example(client: &Salesforce) -> anyhow::Result<()> {
     /// let metadata = client.call_salesforce_describe_object("Account")?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub fn call_salesforce_describe_object(&self, object: &str) -> Result<String, anyhow::Error> {
         let params = SalesforceDescribeParams {

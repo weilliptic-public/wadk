@@ -1,18 +1,43 @@
 [package]
+name = "weil-rs"
+description = "SDK for writing WeilChain applets (WASM smart contracts) in Rust"
+readme = "README.md"
+documentation = "https://docs.rs/weil-rs"
+keywords = ["weilchain", "wasm", "smart-contract", "blockchain", "sdk"]
+categories = ["wasm", "cryptography::cryptocurrencies", "api-bindings"]
+include = ["src/**/*.rs", "examples/**/*.rs", "README.md", "CHANGELOG.md", "LICENSE"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lib]
 name = "weil_rs"
-version = "0.1.0"
-edition = "2021"
 
 [dependencies]
 anyhow.workspace = true
 async-executor.workspace = true
 base32.workspace = true
-bincode2.workspace = true
 bytesize.workspace = true
 futures-lite.workspace = true
 mime_guess.workspace = true
 rustc-hash.workspace = true
-serde.workspace = true 
-serde_json.workspace = true 
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
-hex.workspace = true
+
+[dev-dependencies]
+weil-macros.workspace = true
+
+[package.metadata.docs.rs]
+default-target = "wasm32-unknown-unknown"
+targets = ["wasm32-unknown-unknown"]
+
+# A wasm32-only applet: build it with `--target wasm32-unknown-unknown`.
+[[example]]
+name = "counter"
+crate-type = ["cdylib"]
+test = false

@@ -88,7 +88,8 @@ pub fn impl_event_macro(
             pub fn new(#address_parameter #(#field_names: #field_types),*) -> ::std::result::Result<Self, ::std::string::String> {
                 let __weil_publisher_address: ::std::string::String = #address_value;
 
-                #[derive(::serde::Serialize)]
+                #[derive(::weil_rs::__private::serde::Serialize)]
+                #[serde(crate = "::weil_rs::__private::serde")]
                 struct CreateTopicArgs {
                     topic: ::std::string::String,
                     description: ::std::string::String,
@@ -100,7 +101,7 @@ pub fn impl_event_macro(
                     description: Self::TOPIC.to_string(),
                     retention_in_bytes: ::weil_rs::event::DEFAULT_RETENTION_BYTES,
                 };
-                let create_topic_payload = ::serde_json::to_string(&create_topic_args)
+                let create_topic_payload = ::weil_rs::__private::serde_json::to_string(&create_topic_args)
                     .map_err(|err| err.to_string())?;
 
                 let _ = ::weil_rs::runtime::Runtime::call_contract::<()>(
@@ -119,13 +120,15 @@ pub fn impl_event_macro(
                 &self.publisher_address
             }
 
-            pub fn emit(&self) -> ::std::result::Result<::serde_json::Value, ::std::string::String> {
-                #[derive(::serde::Serialize)]
+            pub fn emit(&self) -> ::std::result::Result<::weil_rs::__private::serde_json::Value, ::std::string::String> {
+                #[derive(::weil_rs::__private::serde::Serialize)]
+                #[serde(crate = "::weil_rs::__private::serde")]
                 struct #payload_ident<'a> {
                     #(#field_names: &'a #field_types,)*
                 }
 
-                #[derive(::serde::Serialize)]
+                #[derive(::weil_rs::__private::serde::Serialize)]
+                #[serde(crate = "::weil_rs::__private::serde")]
                 struct PublishArgs {
                     topic: ::std::string::String,
                     payload: ::std::string::String,
@@ -134,21 +137,21 @@ pub fn impl_event_macro(
                 let payload = #payload_ident {
                     #(#field_names: &self.#field_names,)*
                 };
-                let serialized_payload = ::serde_json::to_string(&payload)
+                let serialized_payload = ::weil_rs::__private::serde_json::to_string(&payload)
                     .map_err(|err| err.to_string())?;
                 let publish_args = PublishArgs {
                     topic: Self::TOPIC.to_string(),
                     payload: serialized_payload,
                 };
-                let publish_payload = ::serde_json::to_string(&publish_args)
+                let publish_payload = ::weil_rs::__private::serde_json::to_string(&publish_args)
                     .map_err(|err| err.to_string())?;
 
-                let receipt = ::weil_rs::runtime::Runtime::call_contract::<::serde_json::Value>(
+                let receipt = ::weil_rs::runtime::Runtime::call_contract::<::weil_rs::__private::serde_json::Value>(
                     self.publisher_address.clone(),
                     "publish".to_string(),
                     Some(publish_payload),
                 )
-                .unwrap_or(::serde_json::Value::Null);
+                .unwrap_or(::weil_rs::__private::serde_json::Value::Null);
 
                 Ok(receipt)
             }

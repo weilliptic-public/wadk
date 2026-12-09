@@ -11,7 +11,7 @@
 //!
 //! Internally, each helper serializes its call arguments as JSON and invokes the
 //! appropriate Ledger method via [`Runtime::call_contract`], resolving the
-//! Ledger's contract ID using [`Runtime::ledger_contract_id`].
+//! Ledger's contract ID using `Runtime::ledger_contract_id`.
 
 use crate::{collections::trie::map::WeilTriePrefixMap, runtime::Runtime};
 use anyhow::Result;

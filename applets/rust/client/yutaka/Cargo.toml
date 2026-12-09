@@ -6,9 +6,9 @@ edition = "2021"
 [workspace]
 
 [dependencies]
-weil_rs        = { path = "../../../../adk/rust/weil_rs/" }
-weil_contracts = { path = "../../../../adk/rust/weil_rs/weil_contracts" }
-weil_wallet    = { path = "../../../../adk/rust/weil_rs/weil_wallet" }
+weil_rs        = { package = "weil-rs", path = "../../../../adk/rust/weil_rs/" }
+weil_contracts = { package = "weil-contracts", path = "../../../../adk/rust/weil_rs/weil_contracts" }
+weil_wallet    = { package = "weil-wallet", path = "../../../../adk/rust/weil_wallet" }
 
 anyhow = "1.0.98"
 getrandom = { version = "0.3", features = ["wasm_js"] }

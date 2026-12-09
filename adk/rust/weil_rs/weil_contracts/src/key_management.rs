@@ -16,8 +16,8 @@
 //! - `executions: WeilMap<u128, Execution>` — queued/executed operations (placeholder here)
 //!
 //! ## Notes
-//! - `execute` is left as `todo!()` for now; it typically enforces approvals and triggers
-//!   value/data dispatch.
+//! - `execute` records a pending execution intent; enforcing approvals and
+//!   dispatching value/data is up to the embedding applet.
 //! - `KeyType` is captured but not yet enforced in this implementation; retained for spec parity.
 
 use anyhow::Result;
@@ -51,6 +51,7 @@ impl KeyPurpose {
     ///
     /// # Errors
     /// Returns `"invalid purpose"` if the input is not a known variant.
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(purpose: String) -> Result<KeyPurpose, String> {
         let purpose = match purpose.as_str() {
             "Management" => KeyPurpose::Management,
@@ -72,17 +73,6 @@ pub type KeyType = u32;
 
 /// String alias for an address/identifier (wallet, contract, etc.).
 pub type Address = String;
-
-/// Composite identity of a key entry: (purpose, type).
-///
-/// Used to track purpose assignments; the actual key material is the map key (`String`).
-#[derive(Serialize, Deserialize, WeilType, Hash, PartialEq, PartialOrd, Eq, Ord)]
-struct Key {
-    /// Granted purpose for this key.
-    purpose: KeyPurpose,
-    /// Key type (e.g., 1 = ECDSA, 2 = RSA).
-    key_type: KeyType, // e.g. 1 = ECDSA, 2 = RSA, etc.
-}
 
 /// Execution intent/record for value and data dispatch.
 ///
@@ -118,10 +108,7 @@ pub trait WRC734 {
     /// Batch sibling of [`Self::get_keys_by_purpose`]. ONE host read
     /// returns every requested purpose bucket. Missing purposes are
     /// absent from the returned map (no empty-vec stand-ins).
-    fn get_keys_by_purposes(
-        &self,
-        purposes: Vec<KeyPurpose>,
-    ) -> HashMap<KeyPurpose, Vec<String>>;
+    fn get_keys_by_purposes(&self, purposes: Vec<KeyPurpose>) -> HashMap<KeyPurpose, Vec<String>>;
 
     /// Add (or extend) a `key` with a `purpose` and `key_type`.
     ///
@@ -175,26 +162,25 @@ impl KeyManager {
 impl WRC734 for KeyManager {
     /// Get the set of purposes associated with `key`.
     fn get_key(&self, key: String) -> Option<BTreeSet<KeyPurpose>> {
-        if let Some(key_entry) = self.keys.get(&key) {
-            return Some(key_entry);
-        } else {
-            return None;
+        {
+            let key_entry = self.keys.get(&key)?;
+            Some(key_entry)
         }
     }
 
     /// Return whether `key` has a specific `purpose`.
     fn key_has_purpose(&self, key: String, purpose: KeyPurpose) -> bool {
         if let Some(key_entry) = self.keys.get(&key) {
-            return key_entry.contains(&purpose);
+            key_entry.contains(&purpose)
         } else {
-            return false;
+            false
         }
     }
 
     /// List all keys that have been granted `purpose`.
     fn get_keys_by_purpose(&self, purpose: KeyPurpose) -> Vec<String> {
         if let Some(keys) = self.keys_by_purpose.get(&purpose) {
-            return keys.into_iter().collect();
+            keys.into_iter().collect()
         } else {
             Vec::new()
         }
@@ -203,10 +189,7 @@ impl WRC734 for KeyManager {
     /// Batch fetch of `purpose → keys` for several purposes in ONE
     /// host read, via [`WeilMap::getN`] on the unpartitioned
     /// `keys_by_purpose` row.
-    fn get_keys_by_purposes(
-        &self,
-        purposes: Vec<KeyPurpose>,
-    ) -> HashMap<KeyPurpose, Vec<String>> {
+    fn get_keys_by_purposes(&self, purposes: Vec<KeyPurpose>) -> HashMap<KeyPurpose, Vec<String>> {
         self.keys_by_purpose
             .getN(None, &purposes)
             .into_iter()
@@ -221,7 +204,7 @@ impl WRC734 for KeyManager {
         &mut self,
         key: String,
         purpose: KeyPurpose,
-        key_type: KeyType,
+        _key_type: KeyType,
     ) -> Result<(), anyhow::Error> {
         if let Some(mut key_entry) = self.keys.get(&key) {
             if key_entry.insert(purpose) {
@@ -231,7 +214,7 @@ impl WRC734 for KeyManager {
             }
         } else {
             self.keys
-                .insert(key.clone(), BTreeSet::from([purpose.clone()]))
+                .insert(key.clone(), BTreeSet::from([purpose]))
                 .map_err(anyhow::Error::msg)?;
         }
 
@@ -260,8 +243,8 @@ impl WRC734 for KeyManager {
             }
         }
 
-        if errs.len() != 0 {
-            return Err(anyhow::Error::msg(format!("{}", errs[0].to_string())));
+        if !errs.is_empty() {
+            return Err(anyhow::Error::msg(format!("{}", errs[0])));
         }
 
         Ok(())
@@ -288,10 +271,25 @@ impl WRC734 for KeyManager {
         Ok(true)
     }
 
-    /// Queue/record an execution intent. Returns a unique execution ID.
-    ///
-    /// **Note:** This is currently unimplemented and will be wired to approval/dispatch logic.
+    /// Record an execution intent as pending (neither approved nor executed)
+    /// and return its unique ID. Approval and dispatch are left to the applet
+    /// embedding this manager.
     fn execute(&mut self, to: Address, value: u128, data: Vec<u8>) -> Result<u128, anyhow::Error> {
-        todo!()
+        let id = self.execution_id;
+        let execution = Execution {
+            to,
+            value,
+            data,
+            approved: false,
+            executed: false,
+        };
+        self.executions
+            .insert(id, execution)
+            .map_err(anyhow::Error::msg)?;
+        self.execution_id = id
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("execution id overflow"))?;
+
+        Ok(id)
     }
 }

@@ -30,7 +30,9 @@ use weil_rs::collections::{map::WeilMap, WeilIdGenerator};
 pub type Bytes32 = [u8; 32];
 
 /// Role/purpose that a key can be granted within the identity/agent.
-#[derive(Serialize, Deserialize, WeilType, PartialEq, Eq, PartialOrd, Ord, Hash, Clone, Copy)]
+#[derive(
+    Debug, Serialize, Deserialize, WeilType, PartialEq, Eq, PartialOrd, Ord, Hash, Clone, Copy,
+)]
 pub enum KeyPurpose {
     /// Admin/owner-level authority (can manage keys/policies).
     Management,
@@ -77,7 +79,7 @@ pub type Address = String;
 /// Execution intent/record for value and data dispatch.
 ///
 /// In a full implementation, this would be queued, approved, and executed according to policy.
-#[derive(Serialize, Deserialize, WeilType)]
+#[derive(Debug, Serialize, Deserialize, WeilType)]
 struct Execution {
     /// Destination address.
     to: Address,
@@ -135,7 +137,7 @@ pub trait WRC734 {
 }
 
 /// Concrete key manager implementing [`WRC734`].
-#[derive(Serialize, Deserialize, WeilType)]
+#[derive(Debug, Serialize, Deserialize, WeilType)]
 pub struct KeyManager {
     /// Next execution identifier (monotonic counter).
     execution_id: u128,

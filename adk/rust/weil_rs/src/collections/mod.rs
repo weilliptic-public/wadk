@@ -2,11 +2,17 @@ use crate::traits::WeilType;
 use serde::{Deserialize, Serialize};
 use std::{borrow::Borrow, fmt::Display};
 
+/// [`WeilMap`](map::WeilMap), a persistent key-value map.
 pub mod map;
+/// [`WeilMemory`](memory::WeilMemory), a chunked byte store, with reader and writer adapters.
 pub mod memory;
+/// [`Plottable`](plottable::Plottable), graph data that MCP clients can plot.
 pub mod plottable;
+/// [`WeilSet`](set::WeilSet), a persistent set.
 pub mod set;
+/// [`WeilTrieMap`](trie::trie::WeilTrieMap), a string-keyed map supporting prefix queries.
 pub mod trie;
+/// [`WeilVec`](vec::WeilVec), a persistent growable array.
 pub mod vec;
 
 /// Unique Identifier for a particular Weil Collection.
@@ -41,12 +47,13 @@ impl Display for WeilId {
 ///
 /// # Note
 /// There should be one `WeilIdGenerator` per applet (inside applet state).
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct WeilIdGenerator {
     curr_id: u32,
 }
 
 impl WeilIdGenerator {
+    /// Creates a generator whose first `next_id` returns `base_id + 1`.
     pub fn new(base_id: WeilId) -> Self {
         Self { curr_id: base_id.0 }
     }

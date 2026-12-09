@@ -127,7 +127,7 @@ impl TransactionHeader {
     /// - If the hex string cannot be decoded.
     /// - If the resulting bytes are not a valid secp256k1 public key.
     pub fn parsed_public_key(&self) -> anyhow::Result<PublicKey> {
-        let public_key_as_vec = hex::decode(self.public_key.as_bytes()).unwrap();
+        let public_key_as_vec = hex::decode(self.public_key.as_bytes())?;
         let public_key =
             PublicKey::parse_slice(public_key_as_vec.as_slice(), Some(PublicKeyFormat::Full))?;
 

@@ -25,6 +25,7 @@ use libsecp256k1::{Message, PublicKey, SecretKey};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{fs::File, io::Read, path::Path, str::FromStr};
+use zeroize::{Zeroize, Zeroizing};
 
 // ── Organization info ─────────────────────────────────────────────────────────
 
@@ -32,9 +33,12 @@ use std::{fs::File, io::Read, path::Path, str::FromStr};
 /// Used for v1 wallet files (backward compat) and as the public return type.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct OrgInfo {
+    /// Organization name.
     pub name: String,
+    /// Subgroup within the organization, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subgroup: Option<String>,
+    /// Key purpose recorded for v1 wallet files; empty for v2 memberships.
     #[serde(default)]
     pub purpose: String,
 }
@@ -141,8 +145,42 @@ pub struct Account {
     account_address: String,
 }
 
-// Key material must never end up in logs, so `Account` (and the private
-// wallet-file structs, which get no `Debug` at all) don't derive it.
+// Key material must not outlive its use: secret-bearing structs wipe it on
+// drop, and none of them print it in `Debug`.
+
+impl Drop for WalletFile {
+    fn drop(&mut self) {
+        self.xprv.zeroize();
+    }
+}
+
+impl Drop for WalletExternalAccountEntry {
+    fn drop(&mut self) {
+        self.secret_key.zeroize();
+    }
+}
+
+impl std::fmt::Debug for Wallet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Wallet")
+            .field("derived_accounts", &self.derived_accounts)
+            .field("added_accounts", &self.added_accounts)
+            .field("current_account_index", &self.current_account_index)
+            .field("org", &self.org)
+            .field("is_agent_identity", &self.wallet_file.is_some())
+            .finish()
+    }
+}
+
+impl Drop for Account {
+    fn drop(&mut self) {
+        // Best effort: `libsecp256k1::SecretKey` is `Copy`, so transient
+        // copies made while signing are not covered.
+        if let Some(secret_key) = self.secret_key.as_mut() {
+            secret_key.clear();
+        }
+    }
+}
 impl std::fmt::Debug for Account {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Account")
@@ -181,8 +219,8 @@ impl Account {
     /// Wallets loaded through [`Wallet::from_identity`] have masked xprv: So
     /// we have only public keys and cant derive the secret keys from
     /// masked xprv. Accounts built here therefore hold `secret_key: None` and
-    /// cannot sign locally — [`Account::get_secret_key`] panics on them by
-    /// design, and signing must be routed through [`Wallet::remote_sign`].
+    /// cannot sign locally — [`Account::get_secret_key`] returns an error for
+    /// them, and signing must be routed through Sentinel (remote signing).
     fn from_public_key_hex(pk_hex: &str, address: String) -> anyhow::Result<Self> {
         let pk_bytes =
             hex::decode(pk_hex).map_err(|e| anyhow::anyhow!("invalid public_key hex: {}", e))?;
@@ -207,9 +245,13 @@ impl Account {
 
     /// Returns the account's secp256k1 secret key.
     ///
-    /// Panics for agent identity accounts: they are public-only and sign remotely.
-    pub fn get_secret_key(&self) -> &SecretKey {
-        self.secret_key.as_ref().expect("secret key is missing")
+    /// # Errors
+    /// Agent identity accounts are public-only (they sign remotely) and have no
+    /// local secret key.
+    pub fn get_secret_key(&self) -> anyhow::Result<&SecretKey> {
+        self.secret_key.as_ref().ok_or_else(|| {
+            anyhow::anyhow!("account has no local secret key; it must be signed remotely")
+        })
     }
 
     /// Signs `buf` with ECDSA over secp256k1 (SHA-256 hashed). Returns the
@@ -217,10 +259,7 @@ impl Account {
     pub fn sign(&self, buf: &[u8]) -> anyhow::Result<String> {
         let digest = hash_sha256(buf);
         let msg = Message::parse_slice(&digest)?;
-        let secret_key = self.secret_key.as_ref().ok_or_else(|| {
-            anyhow::anyhow!("account has no local secret key; it must be signed remotely")
-        })?;
-        let (sig, _) = libsecp256k1::sign(&msg, secret_key);
+        let (sig, _) = libsecp256k1::sign(&msg, self.get_secret_key()?);
         Ok(hex::encode(sig.serialize()))
     }
 }
@@ -253,7 +292,7 @@ impl Wallet {
     /// to the first derived account when absent).
     pub fn from_wallet_file<P: AsRef<Path>>(path: P) -> anyhow::Result<Self> {
         let mut fs = File::open(&path)?;
-        let mut buf = String::new();
+        let mut buf = Zeroizing::new(String::new());
         fs.read_to_string(&mut buf)?;
 
         let wf: WalletFile = serde_json::from_str(&buf)?;
@@ -270,14 +309,14 @@ impl Wallet {
         for entry in &wf.derived_accounts {
             let sk = derive_child_secret(&master, entry.index as usize)?;
             derived_accounts.push(Account::from_secret_bytes_and_address(
-                &sk.serialize(),
+                Zeroizing::new(sk.serialize()).as_slice(),
                 entry.account_address.clone(),
             )?);
         }
 
         let mut added_accounts: Vec<Account> = Vec::new();
         for entry in &wf.external_accounts {
-            let bytes = hex::decode(&entry.secret_key)?;
+            let bytes = Zeroizing::new(hex::decode(&entry.secret_key)?);
             added_accounts.push(Account::from_secret_bytes_and_address(
                 &bytes,
                 entry.account_address.clone(),
@@ -357,7 +396,7 @@ impl Wallet {
             })
         } else {
             // v1 single org field
-            wf.org
+            wf.org.clone()
         };
 
         Ok(Self {
@@ -422,8 +461,11 @@ impl Wallet {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string();
-                let secret_bytes = hex::decode(&sk)
-                    .map_err(|e| anyhow::anyhow!("invalid external secret_key hex: {}", e))?;
+                let sk = Zeroizing::new(sk);
+                let secret_bytes = Zeroizing::new(
+                    hex::decode(sk.as_str())
+                        .map_err(|e| anyhow::anyhow!("invalid external secret_key hex: {}", e))?,
+                );
                 Account::from_secret_bytes_and_address(&secret_bytes, addr)
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
@@ -482,7 +524,9 @@ impl Wallet {
         sentinel_host: Option<String>,
     ) -> anyhow::Result<String> {
         let sentinel_host = sentinel_host.unwrap_or_else(|| SENTINEL_HOST.to_string());
-        let client = reqwest::Client::builder().build()?;
+        let client = reqwest::Client::builder()
+            .connect_timeout(crate::constants::CONNECT_TIMEOUT)
+            .build()?;
         let challenge = Self::get_agent_wallet_challenge(identity, &sentinel_host, &client).await?;
         let signature = Self::sign_agent_wallet_challenge(secret_key, identity, &challenge)?;
         let payload = serde_json::json!({
@@ -772,10 +816,10 @@ fn parse_xprv_with_path_fallback(
 
         // Root xprv — traverse m/44'/9345'/0'/0 first.
         let path: [ChildNumber; 4] = [
-            ChildNumber::new(44, true).unwrap(),
-            ChildNumber::new(9345, true).unwrap(),
-            ChildNumber::new(0, true).unwrap(),
-            ChildNumber::new(0, false).unwrap(),
+            ChildNumber::new(44, true)?,
+            ChildNumber::new(9345, true)?,
+            ChildNumber::new(0, true)?,
+            ChildNumber::new(0, false)?,
         ];
         let mut key = parsed;
         for child in &path {

@@ -34,6 +34,14 @@ where
         self.do_insert(None, key, value)
     }
 
+    /// Like [`Self::insert`], but writes to the partitioned row `{contract_id}_{suffix}`.
+    ///
+    /// # Errors
+    /// If the storage key contains reserved characters or the value cannot be
+    /// serialized to JSON.
+    ///
+    /// # Panics
+    /// If `key` cannot be serialized to JSON.
     pub fn insert_with_suffix(&mut self, suffix: String, key: K, value: V) -> Result<(), String> {
         self.do_insert(Some(suffix), key, value)
     }
@@ -88,6 +96,11 @@ where
         self.do_get(key, None)
     }
 
+    /// Like [`Self::get`], but reads from the partitioned row `{contract_id}_{suffix}`.
+    ///
+    /// # Panics
+    /// If `key` cannot be serialized to JSON, the stored value does not deserialize
+    /// as `V`, or the host reports an error other than a missing key.
     pub fn get_with_suffix<Q>(&self, suffix: String, key: &Q) -> Option<V>
     where
         K: Borrow<Q>,
@@ -117,6 +130,11 @@ where
         self.do_remove(None, key)
     }
 
+    /// Like [`Self::remove`], but removes from the partitioned row `{contract_id}_{suffix}`.
+    ///
+    /// # Panics
+    /// If `key` cannot be serialized to JSON, the removed value does not deserialize
+    /// as `V`, or the host reports an error other than a missing value.
     pub fn remove_with_suffix<Q>(&self, suffix: String, key: &Q) -> Option<V>
     where
         K: Borrow<Q>,
@@ -241,7 +259,7 @@ where
         format!(
             "{}_{}",
             <WeilMap<K, V> as WeilCollection<'_, Q>>::base_state_path(self),
-            serde_json::to_string(suffix).unwrap()
+            serde_json::to_string(suffix).expect("WeilMap keys must serialize to JSON")
         )
     }
 }

@@ -2,11 +2,17 @@ use crate::{contract::ContractId, wallet::Wallet, WeilClient, WeilContractClient
 use serde::Serialize;
 use weil_rs::errors::WeilError;
 
+/// Client for reading execution contexts from a flow registry applet.
+#[derive(Debug)]
 pub struct FlowRegistryClient {
     client: WeilContractClient,
 }
 
 impl FlowRegistryClient {
+    /// Creates a client for the flow registry applet at `contract_id`, signing with `wallet`.
+    ///
+    /// # Errors
+    /// If the underlying HTTP client cannot be built.
     pub fn new(contract_id: ContractId, wallet: Wallet) -> Result<Self, anyhow::Error> {
         Ok(FlowRegistryClient {
             client: WeilClient::new(wallet, None)?.to_contract_client(contract_id),
@@ -58,7 +64,7 @@ impl FlowRegistryClient {
             .client
             .execute(
                 "get_execution_context".to_string(),
-                serde_json::to_string(&args).unwrap(),
+                serde_json::to_string(&args)?,
                 None,
                 None,
             )
@@ -129,7 +135,7 @@ impl FlowRegistryClient {
             .client
             .execute(
                 "persist_execution_context".to_string(),
-                serde_json::to_string(&args).unwrap(),
+                serde_json::to_string(&args)?,
                 None,
                 None,
             )
@@ -191,7 +197,7 @@ impl FlowRegistryClient {
             .client
             .execute(
                 "delete_context".to_string(),
-                serde_json::to_string(&args).unwrap(),
+                serde_json::to_string(&args)?,
                 None,
                 None,
             )

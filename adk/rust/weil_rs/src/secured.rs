@@ -16,7 +16,9 @@
 //! select which Identity applet and key to check — a caller can only ever
 //! act as the org/subgroup they actually signed for, never one they merely
 //! pass as an argument.
+/// Org name argument checked by the `#[tenancy_*]` macros against `Runtime::org()`.
 pub type SecuredOrg = String;
+/// Optional subgroup argument checked by the `#[tenancy_*]` macros against `Runtime::org()`.
 pub type SecuredSubgroup = Option<String>;
 
 /// Outcome of one `#[secured_user]`/`#[secured_admin]` condition, or of a

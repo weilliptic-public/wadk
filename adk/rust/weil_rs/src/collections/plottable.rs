@@ -1,11 +1,11 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 struct AxisData {
     label: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 struct Series {
     label: String,
     data: Vec<(f32, f32)>,
@@ -14,7 +14,7 @@ struct Series {
 /// A graph plotting data-structure providing APIs to add sequence of two dimensional data-points.
 /// This plottable then can be consumed by the MCP clients like Weilliptic Icarus chatbot to plot the
 /// graph using the data.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Plottable {
     #[serde(rename = "type")]
     ty: String,

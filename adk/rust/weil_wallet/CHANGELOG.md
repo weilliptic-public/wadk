@@ -11,6 +11,14 @@ to [Semantic Versioning](https://semver.org/).
 First release on crates.io.
 
 ### Changed
+- `ByteStream` now yields `Result<Vec<u8>, StreamError>`: a transport error
+  part-way through a streaming response is reported (once, then the stream
+  ends) instead of looking like a normal end of stream. `ByteStream` is also
+  `Send`, so it can be held across `.await` in spawned tasks.
+- `Account::get_secret_key` returns `anyhow::Result<&SecretKey>` instead of
+  panicking for public-only (agent identity) accounts.
+- HTTP connections to the gateway time out after 30 seconds
+  (`constants::CONNECT_TIMEOUT`); previously a stalled connection hung forever.
 - TLS certificates are now verified by default. Use
   `WeilClient::danger_accept_invalid_certs(true)` for self-signed development
   gateways.
@@ -20,7 +28,18 @@ First release on crates.io.
   instead of panicking.
 - OpenSSL is no longer required; SHA-256 uses the pure-Rust `sha2` crate.
 
+### Security
+- Secret keys are wiped from memory when an `Account` is dropped (best effort,
+  see `libsecp256k1::SecretKey::clear`), as are the wallet-file contents,
+  `xprv` and external secret keys after loading.
+- `Debug` for `Wallet`, `Account` and `WeilClient` never prints key material or
+  header values.
+
 ### Fixed
+- `ContractId` deserialization validates the id, like `ContractId::new`.
+- A poisoned wallet lock no longer turns every later call into a panic.
+- Request-building and serialization failures are returned as errors instead
+  of panicking.
 - A custom Sentinel host passed to `WeilClient::from_identity` is now used for
   every request, not only some of them.
 - `Debug` output for `Account` no longer includes the secret key.

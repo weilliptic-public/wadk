@@ -114,17 +114,10 @@ fn ok_err_ty_from_result(ty: &Type) -> Option<(&Type, &Type)> {
         return None;
     };
 
-    let args = &path.args;
-
-    if args.len() != 2 {
-        return None;
-    }
-
-    let GenericArgument::Type(ok_ty) = args.first().unwrap() else {
-        return None;
-    };
-
-    let GenericArgument::Type(err_ty) = args.last().unwrap() else {
+    let mut args = path.args.iter();
+    let (Some(GenericArgument::Type(ok_ty)), Some(GenericArgument::Type(err_ty)), None) =
+        (args.next(), args.next(), args.next())
+    else {
         return None;
     };
 
@@ -147,11 +140,10 @@ fn process_method_macro(meta: &Meta) -> Option<(String, Option<String>)> {
         Meta::NameValue(_) => return None,
     };
 
-    if path.segments.len() != 1 {
+    let mut segments = path.segments.iter();
+    let (Some(macro_name_path_seg), None) = (segments.next(), segments.next()) else {
         return None;
-    }
-
-    let macro_name_path_seg = path.segments.first().unwrap();
+    };
 
     if !macro_name_path_seg.arguments.is_none() {
         return None;
@@ -162,9 +154,12 @@ fn process_method_macro(meta: &Meta) -> Option<(String, Option<String>)> {
     Some((macro_name, meta_arg))
 }
 
+/// Exported methods take named arguments (decoded from a JSON object by
+/// name), so destructuring patterns like `(a, b): (u32, u32)` are rejected.
+#[allow(clippy::type_complexity)]
 fn struct_fields_from_method_args(
     args: &Punctuated<FnArg, Comma>,
-) -> (Vec<TokenStream>, Vec<&Ident>, Vec<&Type>) {
+) -> syn::Result<(Vec<TokenStream>, Vec<&Ident>, Vec<&Type>)> {
     let mut struct_fields = vec![];
     let mut args_name_vec = vec![];
     let mut args_ty_vec = vec![];
@@ -180,14 +175,19 @@ fn struct_fields_from_method_args(
                 args_name_vec.push(&pat_ident.ident);
                 args_ty_vec.push(pat_ty.ty.as_ref());
             }
-            _ => unreachable!(),
+            other => {
+                return Err(syn::Error::new_spanned(
+                    other,
+                    "arguments of an exported applet method must be plain identifiers, e.g. `amount: u64`",
+                ))
+            }
         }
         struct_fields.push(quote! {
             #pat_ty,
         });
     }
 
-    (struct_fields, args_name_vec, args_ty_vec)
+    Ok((struct_fields, args_name_vec, args_ty_vec))
 }
 
 // for example: for method `fn add(name: String, number: u64)` gives `contract.add(args.name, args.number)`
@@ -311,7 +311,7 @@ fn try_method_call_or_return_control_flow(
                 return resp;
             }
 
-            let GenericArgument::Type(ty) = generic_args_segment.first().unwrap() else {
+            let Some(GenericArgument::Type(ty)) = generic_args_segment.first() else {
                 return resp;
             };
 
@@ -434,6 +434,7 @@ fn wasm_inteface_template(
                     Ok(::weil_rs::runtime::WeilValue::new_with_state_and_ok_value(smart_contract, result))
                 }
 
+                #[doc(hidden)]
                 #[no_mangle]
                 pub extern "C" fn #method_name() {
                     let result = #core_method_name();
@@ -463,6 +464,7 @@ fn wasm_inteface_template(
                     Ok(result)
                 }
 
+                #[doc(hidden)]
                 #[no_mangle]
                 pub extern "C" fn #method_name() {
                     let result = #core_method_name();
@@ -497,6 +499,7 @@ fn wasm_inteface_template(
                     Ok(::weil_rs::runtime::WeilValue::new_with_state_and_ok_value(result, ()))
                 }
 
+                #[doc(hidden)]
                 #[no_mangle]
                 pub extern "C" fn init() {
                     let result = core_init();
@@ -601,7 +604,10 @@ pub fn impl_smart_contract_macro(impl_smart_contract: ItemImpl) -> proc_macro::T
         );
 
         let (struct_fields, args_name_vec, args_ty_vec) =
-            struct_fields_from_method_args(&method.sig.inputs);
+            match struct_fields_from_method_args(&method.sig.inputs) {
+                Ok(fields) => fields,
+                Err(err) => return err.to_compile_error().into(),
+            };
 
         method_args_struct_vec.push(quote! {
             #[derive(Debug, ::weil_rs::__private::serde::Deserialize)]
@@ -634,21 +640,24 @@ pub fn impl_smart_contract_macro(impl_smart_contract: ItemImpl) -> proc_macro::T
             xpod_id: String,
         }
 
-        #[no_mangle]
+        #[doc(hidden)]
+                #[no_mangle]
         pub extern "C" fn __new(len: usize, _id: u8) -> i32 {
             let ptr = ::weil_rs::runtime::Runtime::allocate(len);
 
             ptr as _
         }
 
-        #[no_mangle]
+        #[doc(hidden)]
+                #[no_mangle]
         pub extern "C" fn __free(ptr: usize, len: usize) {
             ::weil_rs::runtime::Runtime::deallocate(ptr, len);
         }
     };
 
     let method_kind_data_func = quote! {
-        #[no_mangle]
+        #[doc(hidden)]
+                #[no_mangle]
         pub extern "C" fn method_kind_data() {
             let mut method_kind_mapping: std::collections::BTreeMap<&'static str, &'static str> = std::collections::BTreeMap::default();
 
@@ -660,7 +669,8 @@ pub fn impl_smart_contract_macro(impl_smart_contract: ItemImpl) -> proc_macro::T
 
     let init_func = if has_constructor.is_none() {
         quote! {
-            #[no_mangle]
+            #[doc(hidden)]
+                #[no_mangle]
             pub extern "C" fn init() {
                 let smart_contract_state = #struct_path::default();
                 let result = Ok(::weil_rs::runtime::WeilValue::new_with_state_and_ok_value(smart_contract_state, ()));
@@ -966,7 +976,7 @@ fn build_secured_method(
                 let identity_args = ::weil_rs::__private::serde_json::to_string(&IdentityArgs {
                     key: "key_management_addr".to_string(),
                 })
-                .unwrap();
+                .expect("identity lookup arguments always serialize");
 
                 let key_manager_addr = match ::weil_rs::runtime::Runtime::call_contract::<Option<String>>(
                     identity_addr,
@@ -1004,7 +1014,10 @@ fn build_secured_method(
                     match ::weil_rs::runtime::Runtime::call_contract::<bool>(
                         key_manager_addr.clone(),
                         "key_has_purpose".to_string(),
-                        Some(::weil_rs::__private::serde_json::to_string(&args).unwrap()),
+                        Some(
+                            ::weil_rs::__private::serde_json::to_string(&args)
+                                .expect("purpose check arguments always serialize"),
+                        ),
                     ) {
                         Ok(result) => Some(result),
                         Err(err) => {
@@ -1072,7 +1085,10 @@ fn build_secured_method(
         }
     };
 
-    let mut new_block = parse::<Block>(stream.into()).unwrap();
+    let mut new_block = match parse::<Block>(stream.into()) {
+        Ok(block) => block,
+        Err(err) => return err.to_compile_error().into(),
+    };
     new_block.stmts.append(&mut curr_block.stmts);
 
     let mut new_func = smart_contract_method.clone();
@@ -1208,21 +1224,27 @@ pub fn impl_smart_contract_tenancy_macro(
 }
 
 fn type_is_bytestream(ty: &Type) -> bool {
-    if let Type::Path(ty_path) = ty {
-        let last_token = ty_path.path.segments.last().unwrap();
-        last_token.ident.eq("ByteStream")
-    } else {
-        false
-    }
+    let Type::Path(ty_path) = ty else {
+        return false;
+    };
+
+    ty_path
+        .path
+        .segments
+        .last()
+        .is_some_and(|segment| segment.ident == "ByteStream")
 }
 
 fn type_is_plottable(ty: &Type) -> bool {
-    if let Type::Path(ty_path) = ty {
-        let last_token = ty_path.path.segments.last().unwrap();
-        last_token.ident.eq("Plottable")
-    } else {
-        false
-    }
+    let Type::Path(ty_path) = ty else {
+        return false;
+    };
+
+    ty_path
+        .path
+        .segments
+        .last()
+        .is_some_and(|segment| segment.ident == "Plottable")
 }
 
 fn validate_query_opaque_return_type(return_type: &ReturnType) -> bool {
@@ -1235,8 +1257,10 @@ fn validate_query_opaque_return_type(return_type: &ReturnType) -> bool {
     };
 
     let segments = &ty_path.path.segments;
-    let first_token = segments.first().unwrap();
-    let last_token = &segments.last().unwrap().ident;
+    let (Some(first_token), Some(last_token)) = (segments.first(), segments.last()) else {
+        return false;
+    };
+    let last_token = &last_token.ident;
 
     // when solely ByteStream is returned
     if !first_token.ident.eq("Result") {
@@ -1251,10 +1275,8 @@ fn validate_query_opaque_return_type(return_type: &ReturnType) -> bool {
         return false;
     };
 
-    let args = &generic_args.args;
-    let first_arg = args.first().unwrap(); // After angle-bracker(<),
-                                           // first argument will be the path of ByteStream
-    if let GenericArgument::Type(ty) = first_arg {
+    // `Result<ByteStream, _>`: the first generic argument is the payload type.
+    if let Some(GenericArgument::Type(ty)) = generic_args.args.first() {
         type_is_bytestream(ty) || type_is_plottable(ty)
     } else {
         false
@@ -1306,15 +1328,16 @@ pub fn impl_smart_contract_callback_macro(
         .to_compile_error(),
     );
 
-    if sig.inputs.len() != 3 {
-        return err_tokens;
-    }
-
+    // `&mut self`, `xpod_id`, `result` and nothing else.
     let mut params_iter = sig.inputs.iter();
-    params_iter.next().unwrap(); // ignore the first param with is `&mut self`
-
-    let xpod_id_param = params_iter.next().unwrap();
-    let result_param = params_iter.next().unwrap();
+    let (Some(_receiver), Some(xpod_id_param), Some(result_param), None) = (
+        params_iter.next(),
+        params_iter.next(),
+        params_iter.next(),
+        params_iter.next(),
+    ) else {
+        return err_tokens;
+    };
 
     let FnArg::Typed(xpod_id_ty) = xpod_id_param else {
         return err_tokens;
@@ -1375,6 +1398,59 @@ pub fn impl_smart_contract_constructor_macro(
         #smart_contract_constructor
     }
     .into()
+}
+
+#[cfg(test)]
+mod signature_tests {
+    use super::*;
+
+    fn inputs(sig: &str) -> Punctuated<FnArg, Comma> {
+        syn::parse_str::<Signature>(sig).unwrap().inputs
+    }
+
+    #[test]
+    fn named_arguments_become_struct_fields() {
+        let inputs = inputs("fn f(&mut self, amount: u64, to: String)");
+        let (fields, names, _) = struct_fields_from_method_args(&inputs).unwrap();
+        assert_eq!(fields.len(), 2);
+        assert_eq!(
+            names.iter().map(|n| n.to_string()).collect::<Vec<_>>(),
+            ["amount", "to"]
+        );
+    }
+
+    #[test]
+    fn destructuring_arguments_are_a_compile_error_not_a_panic() {
+        let inputs = inputs("fn f(&self, (a, b): (u32, u32))");
+        let Err(err) = struct_fields_from_method_args(&inputs) else {
+            panic!("destructuring argument was accepted");
+        };
+        assert!(err.to_string().contains("plain identifiers"));
+    }
+
+    #[test]
+    fn result_types_split_into_ok_and_err() {
+        let ty: Type = syn::parse_str("Result<u64, String>").unwrap();
+        assert!(ok_err_ty_from_result(&ty).is_some());
+        for not_split in ["Result<u64>", "Result<>", "Option<u64>", "u64"] {
+            let ty: Type = syn::parse_str(not_split).unwrap();
+            assert!(ok_err_ty_from_result(&ty).is_none(), "{not_split}");
+        }
+    }
+
+    #[test]
+    fn opaque_query_return_types() {
+        for (src, ok) in [
+            ("fn f(&self) -> ByteStream", true),
+            ("fn f(&self) -> Result<Plottable, String>", true),
+            ("fn f(&self) -> Result<u64, String>", false),
+            ("fn f(&self) -> Result<>", false),
+            ("fn f(&self)", false),
+        ] {
+            let sig = syn::parse_str::<Signature>(src).unwrap();
+            assert_eq!(validate_query_opaque_return_type(&sig.output), ok, "{src}");
+        }
+    }
 }
 
 #[cfg(test)]

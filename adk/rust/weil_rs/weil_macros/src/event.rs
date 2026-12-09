@@ -18,7 +18,10 @@ pub fn impl_event_macro(
     // time; the local emit! macro evaluates the attribute at its call site.
     let (address_constant, address_parameter, address_value, emit_address) = if literal_address {
         (
-            quote! { pub const PUBLISHER_ADDRESS: &'static str = #publisher_address; },
+            quote! {
+                /// Address of the applet this event is published through.
+                pub const PUBLISHER_ADDRESS: &'static str = #publisher_address;
+            },
             quote! {},
             quote! { Self::PUBLISHER_ADDRESS.to_string() },
             quote! {},
@@ -82,9 +85,15 @@ pub fn impl_event_macro(
         }
 
         impl #ident {
+            /// Topic this event is published under (the struct's name).
             pub const TOPIC: &'static str = #topic;
             #address_constant
 
+            /// Builds the event and makes sure its topic exists on the
+            /// publisher applet.
+            ///
+            /// # Errors
+            /// If the topic registration arguments cannot be serialized.
             pub fn new(#address_parameter #(#field_names: #field_types),*) -> ::std::result::Result<Self, ::std::string::String> {
                 let __weil_publisher_address: ::std::string::String = #address_value;
 
@@ -116,10 +125,16 @@ pub fn impl_event_macro(
                 })
             }
 
+            /// Address of the applet this event is published through.
             pub fn publisher_address(&self) -> &str {
                 &self.publisher_address
             }
 
+            /// Publishes this event and returns the publisher's receipt
+            /// (`null` if the publisher call failed).
+            ///
+            /// # Errors
+            /// If the event payload cannot be serialized.
             pub fn emit(&self) -> ::std::result::Result<::weil_rs::__private::serde_json::Value, ::std::string::String> {
                 #[derive(::weil_rs::__private::serde::Serialize)]
                 #[serde(crate = "::weil_rs::__private::serde")]

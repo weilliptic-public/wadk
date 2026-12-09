@@ -10,13 +10,31 @@ extern "C" {
 }
 
 // These structs need to match exactly with the host side
+/// Salesforce credentials sent to the host with each Salesforce request.
 #[derive(Serialize, Deserialize)]
 pub struct SalesforceCredentials {
+    /// OAuth client (consumer) ID of the Salesforce connected app.
     pub client_id: String,
+    /// OAuth client (consumer) secret of the Salesforce connected app.
     pub client_secret: String,
+    /// Salesforce username.
     pub username: String,
+    /// Salesforce password.
     pub password: String,
+    /// Salesforce security token for the user.
     pub security_token: String,
+}
+
+impl std::fmt::Debug for Salesforce {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Salesforce")
+            .field("client_id", &self.client_id)
+            .field("client_secret", &"<redacted>")
+            .field("username", &self.username)
+            .field("password", &"<redacted>")
+            .field("security_token", &"<redacted>")
+            .finish()
+    }
 }
 
 impl std::fmt::Debug for SalesforceCredentials {
@@ -31,41 +49,64 @@ impl std::fmt::Debug for SalesforceCredentials {
     }
 }
 
+/// Parameters for a Salesforce CRUD host call (see [`Salesforce::call_salesforce_crud`]).
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SalesforceCrudParams {
+    /// Credentials used to authenticate the request.
     pub credentials: SalesforceCredentials,
+    /// Salesforce object API name (e.g. "Account").
     pub object: String,
+    /// Record ID for read/update/delete operations (empty for create).
     pub record_id: String,
+    /// JSON string of field names and values.
     pub fields: String,
+    /// CRUD operation to perform.
     pub operation: CrudOperation,
 }
 
+/// Parameters for a Salesforce SOQL query host call (see [`Salesforce::call_salesforce_soql_query`]).
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SalesforceQueryParams {
+    /// Credentials used to authenticate the request.
     pub credentials: SalesforceCredentials,
+    /// SOQL query string to execute.
     pub soql_query: String,
 }
 
+/// Parameters for a Salesforce describe-object host call (see [`Salesforce::call_salesforce_describe_object`]).
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SalesforceDescribeParams {
+    /// Credentials used to authenticate the request.
     pub credentials: SalesforceCredentials,
+    /// Salesforce object API name to describe.
     pub object: String,
 }
 
+/// CRUD operation to perform on a Salesforce record; serialized in lowercase.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CrudOperation {
+    /// Create a new record.
     Create,
+    /// Read an existing record.
     Read,
+    /// Update an existing record.
     Update,
+    /// Delete an existing record.
     Delete,
 }
 
+/// Salesforce client that performs CRUD, SOQL query and describe operations through WeilChain host calls.
 pub struct Salesforce {
+    /// OAuth client (consumer) ID of the Salesforce connected app.
     pub client_id: String,
+    /// OAuth client (consumer) secret of the Salesforce connected app.
     pub client_secret: String,
+    /// Salesforce username.
     pub username: String,
+    /// Salesforce password.
     pub password: String,
+    /// Salesforce security token for the user.
     pub security_token: String,
 }
 
@@ -128,6 +169,8 @@ impl Salesforce {
         let params_json = serde_json::to_string(&params)?;
         let raw_params = get_length_prefixed_bytes_from_string(&params_json, 0);
 
+        // SAFETY: `raw_params` is a live length-prefixed buffer that outlives this
+        // synchronous host call, and `salesforce_crud` only reads from it.
         let ptr = unsafe { salesforce_crud(raw_params.as_ptr() as _) };
 
         let result = read_bytes_from_memory(ptr)?;
@@ -162,6 +205,8 @@ impl Salesforce {
         let params_json = serde_json::to_string(&params)?;
         let raw_params = get_length_prefixed_bytes_from_string(&params_json, 0);
 
+        // SAFETY: `raw_params` is a live length-prefixed buffer that outlives this
+        // synchronous host call, and `salesforce_soql_query` only reads from it.
         let ptr = unsafe { salesforce_soql_query(raw_params.as_ptr() as _) };
 
         let result = read_bytes_from_memory(ptr)?;
@@ -195,6 +240,8 @@ impl Salesforce {
         let params_json = serde_json::to_string(&params)?;
         let raw_params = get_length_prefixed_bytes_from_string(&params_json, 0);
 
+        // SAFETY: `raw_params` is a live length-prefixed buffer that outlives this
+        // synchronous host call, and `salesforce_describe_object` only reads from it.
         let ptr = unsafe { salesforce_describe_object(raw_params.as_ptr() as _) };
 
         let result = read_bytes_from_memory(ptr)?;

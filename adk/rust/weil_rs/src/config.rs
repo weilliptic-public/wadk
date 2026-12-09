@@ -42,7 +42,7 @@ extern "C" {
 /// `Secrets<T>` carries the target type `T` at compile time (via [`PhantomData`]) and
 /// provides a simple API to pull and deserialize configuration. If the host returns
 /// `null`, [`Secrets::config`] falls back to `T::default()`.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Secrets<T>(PhantomData<T>);
 
 impl<T: DeserializeOwned + Default> Default for Secrets<T> {
@@ -74,13 +74,23 @@ impl<T: DeserializeOwned + Default> Secrets<T> {
     /// - The pointer returned by `get_config` must be a valid length-prefixed buffer.
     /// - We immediately consume it via `read_bytes_from_memory`, which copies into
     ///   guest memory and frees/handles host state according to the runtime contract.
+    ///
+    /// # Panics
+    /// If the host does not provide the config, or it does not deserialize as `T`.
     pub fn config(&self) -> T {
         // SAFETY: `get_config` is an FFI call that returns a pointer to a host-managed,
         // length-prefixed UTF-8 JSON buffer. The pointer is consumed once by
         // `read_bytes_from_memory`, per the runtime contract.
         let ptr = unsafe { get_config() };
-        let serialized_value = read_bytes_from_memory(ptr).unwrap();
-        let config = serde_json::from_str::<Option<T>>(&serialized_value).unwrap();
+        let serialized_value = read_bytes_from_memory(ptr)
+            .unwrap_or_else(|err| panic!("host failed to provide the applet config: {}", err));
+        let config = serde_json::from_str::<Option<T>>(&serialized_value).unwrap_or_else(|err| {
+            panic!(
+                "applet config does not deserialize as `{}`: {}",
+                std::any::type_name::<T>(),
+                err
+            )
+        });
 
         config.unwrap_or_default()
     }

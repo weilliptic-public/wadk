@@ -120,7 +120,7 @@ pub fn cleanse_input_string(input: &str) -> String {
 }
 
 /// Parsed absolute time interval derived from a human-readable phrase.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ParsedTimeInterval {
     /// Start of the interval (typically RFC3339, as defined by the host).
     pub from: String,
@@ -299,6 +299,7 @@ impl AppletDetails {
 /// - `MethodNotFound`   → -32601
 /// - `InvalidParams`    → -32602
 /// - `InternalError`    → -32603
+#[derive(Debug)]
 pub enum ErrorCode {
     /// Invalid JSON was received by the server.
     ParseError,

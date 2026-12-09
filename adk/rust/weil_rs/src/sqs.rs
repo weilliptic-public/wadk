@@ -14,11 +14,16 @@ extern "C" {
     fn sqs_delete_messages(params: i32) -> i32;
 }
 
+/// Response of [`SQS::list_queues`].
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ListQueuesResponse {
+    /// URLs of the queues returned in this page.
     pub queues: Vec<String>,
+    /// Continuation token for fetching the next page, if there are more queues.
     pub next_token: Option<String>,
 }
+/// Namespace for Amazon SQS operations performed through WeilChain host calls.
+#[derive(Debug)]
 pub struct SQS;
 
 impl SQS {
@@ -26,6 +31,8 @@ impl SQS {
     pub fn create_queue(params: CreateQueueParams) -> Result<String, anyhow::Error> {
         let params_json = serde_json::to_string(&params)?;
         let raw_params = get_length_prefixed_bytes_from_string(&params_json, 0);
+        // SAFETY: `raw_params` is a live length-prefixed buffer
+        // that outlives this synchronous host call; `sqs_create_queue` only reads it.
         let ptr = unsafe { sqs_create_queue(raw_params.as_ptr() as _) };
         let result = read_bytes_from_memory(ptr)?;
         Ok(result)
@@ -35,6 +42,8 @@ impl SQS {
     pub fn delete_queue(params: CreateQueueParams) -> Result<String, anyhow::Error> {
         let params_json = serde_json::to_string(&params)?;
         let raw_params = get_length_prefixed_bytes_from_string(&params_json, 0);
+        // SAFETY: `raw_params` is a live length-prefixed buffer
+        // that outlives this synchronous host call; `sqs_delete_queue` only reads it.
         let ptr = unsafe { sqs_delete_queue(raw_params.as_ptr() as _) };
         let result = read_bytes_from_memory(ptr)?;
         Ok(result)
@@ -44,6 +53,8 @@ impl SQS {
     pub fn list_queues(params: ListQueuesParams) -> Result<ListQueuesResponse, anyhow::Error> {
         let params_json = serde_json::to_string(&params)?;
         let raw_params = get_length_prefixed_bytes_from_string(&params_json, 0);
+        // SAFETY: `raw_params` is a live length-prefixed buffer
+        // that outlives this synchronous host call; `sqs_list_queues` only reads it.
         let ptr = unsafe { sqs_list_queues(raw_params.as_ptr() as _) };
         let result = read_bytes_from_memory(ptr)?;
         let response: ListQueuesResponse = serde_json::from_str(&result)?;
@@ -56,6 +67,8 @@ impl SQS {
     ) -> Result<SendMessagesResponse, anyhow::Error> {
         let params_json = serde_json::to_string(&params)?;
         let raw_params = get_length_prefixed_bytes_from_string(&params_json, 0);
+        // SAFETY: `raw_params` is a live length-prefixed buffer
+        // that outlives this synchronous host call; `sqs_send_messages` only reads it.
         let ptr = unsafe { sqs_send_messages(raw_params.as_ptr() as _) };
         let result = read_bytes_from_memory(ptr)?;
         let response: SendMessagesResponse = serde_json::from_str(&result)?;
@@ -68,6 +81,8 @@ impl SQS {
     ) -> Result<ReceiveMessagesResponse, anyhow::Error> {
         let params_json = serde_json::to_string(&params)?;
         let raw_params = get_length_prefixed_bytes_from_string(&params_json, 0);
+        // SAFETY: `raw_params` is a live length-prefixed buffer
+        // that outlives this synchronous host call; `sqs_receive_messages` only reads it.
         let ptr = unsafe { sqs_receive_messages(raw_params.as_ptr() as _) };
         let result = read_bytes_from_memory(ptr)?;
         let response: ReceiveMessagesResponse = serde_json::from_str(&result)?;
@@ -80,6 +95,8 @@ impl SQS {
     ) -> Result<DeleteMessagesResponse, anyhow::Error> {
         let params_json = serde_json::to_string(&params)?;
         let raw_params = get_length_prefixed_bytes_from_string(&params_json, 0);
+        // SAFETY: `raw_params` is a live length-prefixed buffer
+        // that outlives this synchronous host call; `sqs_delete_messages` only reads it.
         let ptr = unsafe { sqs_delete_messages(raw_params.as_ptr() as _) };
         let result = read_bytes_from_memory(ptr)?;
         let response: DeleteMessagesResponse = serde_json::from_str(&result)?;

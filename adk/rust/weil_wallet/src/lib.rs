@@ -34,12 +34,13 @@
 //! # Ok(())
 //! # }
 //! ```
+#![forbid(unsafe_code)]
 
 use api::{
     request::{SubmitTxnRequest, Transaction, UserTransaction, Verifier},
     PlatformApi,
 };
-use constants::{DEFAULT_CONCURRENCY, SENTINEL_HOST};
+use constants::{CONNECT_TIMEOUT, DEFAULT_CONCURRENCY, SENTINEL_HOST};
 use contract::ContractId;
 use reqwest::Client;
 use serde::Serialize;
@@ -56,11 +57,15 @@ use wallet::{SelectedAccount, Wallet};
 const AUDIT_APPLET_SVC_NAME: &str = "auditor::weil";
 const COMMIT_DETAILS_COLLECTION: &str = "COMMIT_DETAILS";
 
+/// Request types submitted to the platform API.
 pub mod api;
 pub mod constants;
+/// [`ContractId`], the address of an applet.
 pub mod contract;
 pub mod errors;
+/// Client for the flow registry applet.
 pub mod flow_registry;
+/// [`ByteStream`], streaming responses from applet calls.
 pub mod streaming;
 pub mod transaction;
 pub mod utils;
@@ -82,6 +87,23 @@ pub struct WeilClient {
     accept_invalid_certs: bool,
 }
 
+// Default headers may carry session keys, so only their names are printed;
+// the wallet's own `Debug` already redacts key material.
+impl std::fmt::Debug for WeilClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WeilClient")
+            .field("wallet", &self.wallet)
+            .field("sentinel_host", &self.sentinel_host)
+            .field(
+                "default_headers",
+                &self.default_headers.keys().collect::<Vec<_>>(),
+            )
+            .field("accept_invalid_certs", &self.accept_invalid_certs)
+            .field("available_permits", &self.semaphore.available_permits())
+            .finish_non_exhaustive()
+    }
+}
+
 impl WeilClient {
     /// Construct a new [`WeilClient`].
     ///
@@ -94,7 +116,7 @@ impl WeilClient {
     /// self-signed certificate, see [`WeilClient::danger_accept_invalid_certs`].
     pub fn new(wallet: Wallet, concurrency: Option<usize>) -> Result<Self, anyhow::Error> {
         Ok(Self {
-            http_client: Client::builder().build()?,
+            http_client: Client::builder().connect_timeout(CONNECT_TIMEOUT).build()?,
             wallet: Arc::new(std::sync::Mutex::new(wallet)),
             semaphore: Arc::new(Semaphore::new(match concurrency {
                 Some(c) => c,
@@ -127,7 +149,7 @@ impl WeilClient {
     ) -> Result<Self, anyhow::Error> {
         let wallet = Wallet::from_identity(identity, secret_key, sentinel_host.clone()).await?;
         Ok(Self {
-            http_client: Client::builder().build()?,
+            http_client: Client::builder().connect_timeout(CONNECT_TIMEOUT).build()?,
             wallet: Arc::new(std::sync::Mutex::new(wallet)),
             semaphore: Arc::new(Semaphore::new(match concurrency {
                 Some(c) => c,
@@ -160,7 +182,7 @@ impl WeilClient {
     /// previous account must not leak into calls made under the new one.
     pub async fn set_account(&self, selected: &SelectedAccount) -> anyhow::Result<()> {
         {
-            let mut wallet = self.wallet.lock().unwrap();
+            let mut wallet = self.lock_wallet();
             wallet.set_index(selected)?;
         }
         *self.audit_contract_id.lock().await = None;
@@ -174,17 +196,17 @@ impl WeilClient {
     /// silently get the wrong wallet whenever `selected_account.type ==
     /// "external"`.
     pub fn current_address(&self) -> String {
-        self.wallet.lock().unwrap().get_address().to_string()
+        self.lock_wallet().get_address().to_string()
     }
 
     /// Return the number of derived (HD) accounts in the wallet.
     pub async fn derived_account_count(&self) -> usize {
-        self.wallet.lock().unwrap().derived_account_count()
+        self.lock_wallet().derived_account_count()
     }
 
     /// Return the number of externally added accounts in the wallet.
     pub async fn external_account_count(&self) -> usize {
-        self.wallet.lock().unwrap().external_account_count()
+        self.lock_wallet().external_account_count()
     }
 
     // ── Internal ─────────────────────────────────────────────────────────────
@@ -204,7 +226,7 @@ impl WeilClient {
         if let Some(ref id) = *guard {
             return Ok(id.clone());
         }
-        let wallet_address = self.wallet.lock().unwrap().get_address().to_string();
+        let wallet_address = self.lock_wallet().get_address().to_string();
         let url = format!("{}/get_applet_address", self.sentinel_host);
         let body = json!({ "svc_name": AUDIT_APPLET_SVC_NAME, "wallet_address": wallet_address });
         let resp = self.http_client.post(&url).json(&body).send().await?;
@@ -263,8 +285,18 @@ impl WeilClient {
         Ok(client)
     }
 
+    /// Lock the wallet. A panic while the lock was held cannot leave a
+    /// `Wallet` half-updated (every mutation is a single assignment), so a
+    /// poisoned lock is recovered instead of propagating the panic.
+    fn lock_wallet(&self) -> std::sync::MutexGuard<'_, Wallet> {
+        self.wallet
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn build_http_client(&self) -> anyhow::Result<Client> {
         Ok(Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
             .danger_accept_invalid_certs(self.accept_invalid_certs)
             .default_headers(self.default_headers.clone())
             .build()?)
@@ -372,9 +404,9 @@ impl WeilClient {
             org: Option<String>,
         }
 
-        let org = self.wallet.lock().unwrap().org().map(|o| o.name.clone());
+        let org = self.lock_wallet().org().map(|o| o.name.clone());
 
-        let method_args = serde_json::to_string(&AuditArgs { log, org }).unwrap();
+        let method_args = serde_json::to_string(&AuditArgs { log, org })?;
 
         let resp = self
             .execute(
@@ -561,7 +593,7 @@ impl WeilClient {
 
         let hash = hex::encode(hash_sha256(content.as_bytes()));
         let (org, subgroup) = {
-            let wallet = self.wallet.lock().unwrap();
+            let wallet = self.lock_wallet();
             (
                 wallet.org().map(|o| o.name.clone()),
                 wallet.org().and_then(|o| o.subgroup.clone()),
@@ -573,8 +605,7 @@ impl WeilClient {
             subgroup,
             hash,
             content,
-        })
-        .unwrap();
+        })?;
 
         let resp = self
             .execute(
@@ -591,13 +622,19 @@ impl WeilClient {
         Ok(txn_result)
     }
 
+    /// Indexes one prompt and its receipts through the audit contract's
+    /// `index_prompt` method, using the SHA-256 of `prompt_text` as the prompt id
+    /// and the wallet's org name as namespace.
+    ///
+    /// # Errors
+    /// If the audit contract cannot be resolved or the transaction fails.
     pub async fn index_prompt_in_bigquery(
         &self,
         prompt_text: String,
         receipts: Vec<String>,
     ) -> Result<(), anyhow::Error> {
         let contract_id = self.get_audit_contract_id().await?;
-        let org = self.wallet.lock().unwrap().org().map(|o| o.name.clone());
+        let org = self.lock_wallet().org().map(|o| o.name.clone());
         let prompt_id = hex::encode(hash_sha256(prompt_text.as_bytes()));
         let namespace = org.clone().unwrap_or_default();
 
@@ -622,7 +659,7 @@ impl WeilClient {
             .execute(
                 contract_id,
                 "index_prompt".to_string(),
-                serde_json::to_string(&args).unwrap(),
+                serde_json::to_string(&args)?,
                 None,
                 None,
             )
@@ -642,7 +679,7 @@ impl WeilClient {
         prompts: Vec<(String, Vec<String>)>,
     ) -> Result<(), anyhow::Error> {
         let contract_id = self.get_audit_contract_id().await?;
-        let org = self.wallet.lock().unwrap().org().map(|o| o.name.clone());
+        let org = self.lock_wallet().org().map(|o| o.name.clone());
         let namespace = org.clone().unwrap_or_default();
 
         #[derive(Serialize)]
@@ -681,7 +718,7 @@ impl WeilClient {
             .execute(
                 contract_id,
                 "batch_index_prompts".to_string(),
-                serde_json::to_string(&args).unwrap(),
+                serde_json::to_string(&args)?,
                 None,
                 None,
             )
@@ -706,7 +743,7 @@ struct ExecuteArgs {
 }
 
 /// Per-contract view over a [`WeilClient`], used to call methods on a single applet.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct WeilContractClient {
     contract_id: ContractId,
     client: WeilClient,
@@ -882,7 +919,7 @@ impl WeilContractClient {
 
         let nonce = current_time_millis() as usize;
         let (wallet, mut txn_header) = {
-            let wallet = self.client.wallet.lock().unwrap();
+            let wallet = self.client.lock_wallet();
             let from_addr = Arc::new(wallet.get_address().to_string());
             let to_addr = from_addr.clone();
             let public_key_hex = hex::encode(wallet.get_public_key().serialize());
@@ -1022,7 +1059,7 @@ impl WeilContractClient {
             },
         };
 
-        let _permit = self.client.semaphore.acquire().await.unwrap();
+        let _permit = self.client.semaphore.acquire().await?;
 
         let result = api(
             payload,

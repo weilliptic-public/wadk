@@ -2,6 +2,7 @@ use crate::{streaming::ByteStream, transaction::TransactionResult, utils::compre
 use request::SubmitTxnRequest;
 use reqwest::{multipart, Client, Response};
 
+/// Transaction request types sent to the platform.
 pub mod request;
 
 pub(crate) struct PlatformApi;
@@ -20,8 +21,7 @@ impl PlatformApi {
             "transaction",
             multipart::Part::bytes(tx_payload)
                 .file_name("transaction_data")
-                .mime_str("application/octet-stream")
-                .unwrap(),
+                .mime_str("application/octet-stream")?,
         );
 
         let mut request = client

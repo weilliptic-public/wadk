@@ -33,7 +33,7 @@ flate2 = "1.1.10"
 futures-lite = "2.6.1"
 futures-util = "0.3.34"
 hex = "0.4.3"
-libsecp256k1 = "0.7.2"
+k256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
 mime_guess = "2.0.5"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"

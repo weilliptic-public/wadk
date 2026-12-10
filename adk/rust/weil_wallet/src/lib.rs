@@ -72,6 +72,10 @@ pub mod transaction;
 pub mod utils;
 pub mod wallet;
 
+/// The secp256k1 implementation whose key types appear in this crate's API
+/// (e.g. [`wallet::Wallet::get_public_key`]).
+pub use k256;
+
 /// High-level client for interacting with **WeilChain** applet methods.
 ///
 /// Internally wraps a `reqwest::Client`, a signer [`Wallet`] (behind a `Mutex`
@@ -950,7 +954,8 @@ impl WeilContractClient {
             let wallet = self.client.lock_wallet();
             let from_addr = Arc::new(wallet.get_address().to_string());
             let to_addr = from_addr.clone();
-            let public_key_hex = hex::encode(wallet.get_public_key().serialize());
+            let public_key_hex =
+                hex::encode(wallet.get_public_key().to_sec1_point(false).as_bytes());
             let mut header =
                 TransactionHeader::new(nonce, public_key_hex, from_addr, to_addr, weilpod_counter);
             // Stamp the wallet's active org before signing — org is part of
@@ -1055,7 +1060,7 @@ impl WeilContractClient {
     {
         // Re-encode the public key to ensure canonical on-wire format.
         let public_key = txn.header.parsed_public_key()?;
-        let public_key = hex::encode(public_key.serialize());
+        let public_key = hex::encode(public_key.to_sec1_point(false).as_bytes());
 
         let payload = SubmitTxnRequest {
             transaction: Transaction {

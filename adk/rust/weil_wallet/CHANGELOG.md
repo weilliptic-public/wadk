@@ -11,11 +11,16 @@ to [Semantic Versioning](https://semver.org/).
 First release on crates.io.
 
 ### Changed
+- Signing uses `k256` instead of the unmaintained `libsecp256k1`
+  (RUSTSEC-2025-0161). Signatures and public keys are byte-identical to
+  before (RFC 6979, low-S), which a known-answer test enforces. Key types in
+  the API are now `k256::ecdsa::{SigningKey, VerifyingKey}`, re-exported as
+  `weil_wallet::k256`; secret keys are wiped from memory when dropped.
 - `ByteStream` now yields `Result<Vec<u8>, StreamError>`: a transport error
   part-way through a streaming response is reported (once, then the stream
   ends) instead of looking like a normal end of stream. `ByteStream` is also
   `Send`, so it can be held across `.await` in spawned tasks.
-- `Account::get_secret_key` returns `anyhow::Result<&SecretKey>` instead of
+- `Account::get_secret_key` returns `anyhow::Result<&SigningKey>` instead of
   panicking for public-only (agent identity) accounts.
 - HTTP connections to the gateway time out after 30 seconds
   (`constants::CONNECT_TIMEOUT`); previously a stalled connection hung forever.

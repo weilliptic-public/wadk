@@ -21,7 +21,7 @@
 use crate::constants::SENTINEL_HOST;
 use crate::utils::hash_sha256;
 use bip32::{ChildNumber, ExtendedPrivateKey};
-use libsecp256k1::{Message, PublicKey, SecretKey};
+use k256::ecdsa::{signature::hazmat::PrehashSigner, Signature, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{fs::File, io::Read, path::Path, str::FromStr};
@@ -140,8 +140,8 @@ impl std::fmt::Display for SelectedAccount {
 /// The address is a sentinel-minted 72-char hex string.
 #[derive(Clone)]
 pub struct Account {
-    secret_key: Option<SecretKey>,
-    public_key: PublicKey,
+    secret_key: Option<SigningKey>,
+    public_key: VerifyingKey,
     account_address: String,
 }
 
@@ -172,15 +172,8 @@ impl std::fmt::Debug for Wallet {
     }
 }
 
-impl Drop for Account {
-    fn drop(&mut self) {
-        // Best effort: `libsecp256k1::SecretKey` is `Copy`, so transient
-        // copies made while signing are not covered.
-        if let Some(secret_key) = self.secret_key.as_mut() {
-            secret_key.clear();
-        }
-    }
-}
+// `Account` needs no `Drop`: `SigningKey` zeroizes itself when dropped.
+
 impl std::fmt::Debug for Account {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Account")
@@ -190,7 +183,7 @@ impl std::fmt::Debug for Account {
             )
             .field(
                 "public_key",
-                &hex::encode(self.public_key.serialize_compressed()),
+                &hex::encode(self.public_key.to_sec1_point(true).as_bytes()),
             )
             .field("account_address", &self.account_address)
             .finish()
@@ -199,13 +192,17 @@ impl std::fmt::Debug for Account {
 
 impl Account {
     fn from_secret_bytes_and_address(secret_bytes: &[u8], address: String) -> anyhow::Result<Self> {
-        let secret_key = SecretKey::parse_slice(secret_bytes)?;
-        let public_key = PublicKey::from_secret_key(&secret_key);
-        Ok(Account {
+        let secret_key = SigningKey::from_slice(secret_bytes)
+            .map_err(|e| anyhow::anyhow!("invalid secret key: {}", e))?;
+        Ok(Self::from_signing_key(secret_key, address))
+    }
+
+    fn from_signing_key(secret_key: SigningKey, address: String) -> Self {
+        Account {
+            public_key: *secret_key.verifying_key(),
             secret_key: Some(secret_key),
-            public_key,
             account_address: address,
-        })
+        }
     }
 
     /// Construct a [`Account`] from a hex-encoded secp256k1
@@ -224,7 +221,7 @@ impl Account {
     fn from_public_key_hex(pk_hex: &str, address: String) -> anyhow::Result<Self> {
         let pk_bytes =
             hex::decode(pk_hex).map_err(|e| anyhow::anyhow!("invalid public_key hex: {}", e))?;
-        let public_key = PublicKey::parse_slice(&pk_bytes, None)
+        let public_key = VerifyingKey::from_sec1_bytes(&pk_bytes)
             .map_err(|e| anyhow::anyhow!("invalid public key: {}", e))?;
         Ok(Account {
             secret_key: None,
@@ -234,7 +231,7 @@ impl Account {
     }
 
     /// Return the secp256k1 public key of this account.
-    pub fn get_public_key(&self) -> PublicKey {
+    pub fn get_public_key(&self) -> VerifyingKey {
         self.public_key
     }
 
@@ -248,7 +245,7 @@ impl Account {
     /// # Errors
     /// Agent identity accounts are public-only (they sign remotely) and have no
     /// local secret key.
-    pub fn get_secret_key(&self) -> anyhow::Result<&SecretKey> {
+    pub fn get_secret_key(&self) -> anyhow::Result<&SigningKey> {
         self.secret_key.as_ref().ok_or_else(|| {
             anyhow::anyhow!("account has no local secret key; it must be signed remotely")
         })
@@ -257,10 +254,7 @@ impl Account {
     /// Signs `buf` with ECDSA over secp256k1 (SHA-256 hashed). Returns the
     /// hex-encoded 64-byte compact signature.
     pub fn sign(&self, buf: &[u8]) -> anyhow::Result<String> {
-        let digest = hash_sha256(buf);
-        let msg = Message::parse_slice(&digest)?;
-        let (sig, _) = libsecp256k1::sign(&msg, self.get_secret_key()?);
-        Ok(hex::encode(sig.serialize()))
+        sign_sha256(self.get_secret_key()?, buf)
     }
 }
 
@@ -308,10 +302,7 @@ impl Wallet {
         let mut derived_accounts: Vec<Account> = Vec::new();
         for entry in &wf.derived_accounts {
             let sk = derive_child_secret(&master, entry.index as usize)?;
-            derived_accounts.push(Account::from_secret_bytes_and_address(
-                Zeroizing::new(sk.serialize()).as_slice(),
-                entry.account_address.clone(),
-            )?);
+            derived_accounts.push(Account::from_signing_key(sk, entry.account_address.clone()));
         }
 
         let mut added_accounts: Vec<Account> = Vec::new();
@@ -626,16 +617,15 @@ impl Wallet {
         identity: &str,
         challenge: &str,
     ) -> anyhow::Result<String> {
-        let secret_bytes = hex::decode(secret_key.trim())
-            .map_err(|e| anyhow::anyhow!("invalid agent auth secret key hex: {}", e))?;
-        let secret_key = SecretKey::parse_slice(&secret_bytes)
+        let secret_bytes = Zeroizing::new(
+            hex::decode(secret_key.trim())
+                .map_err(|e| anyhow::anyhow!("invalid agent auth secret key hex: {}", e))?,
+        );
+        let secret_key = SigningKey::from_slice(&secret_bytes)
             .map_err(|e| anyhow::anyhow!("invalid agent auth secret key: {}", e))?;
         let signed_message =
             Self::encode_fields(&[b"WEIL-GETID-V1", identity.as_bytes(), challenge.as_bytes()]);
-        let digest = hash_sha256(&signed_message);
-        let msg = Message::parse_slice(&digest)?;
-        let (sig, _) = libsecp256k1::sign(&msg, &secret_key);
-        Ok(hex::encode(sig.serialize()))
+        sign_sha256(&secret_key, &signed_message)
     }
 
     /// Encodes variable-length fields as 4-byte big-endian length plus bytes.
@@ -688,7 +678,7 @@ impl Wallet {
     // ── Accessors ─────────────────────────────────────────────────────────────
 
     /// Return the secp256k1 public key of the currently selected account.
-    pub fn get_public_key(&self) -> PublicKey {
+    pub fn get_public_key(&self) -> VerifyingKey {
         self.current_account().get_public_key()
     }
 
@@ -777,18 +767,26 @@ impl Wallet {
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-/// Derive the libsecp256k1 `SecretKey` for child `index` from `master`.
+/// SHA-256 hashes `buf` and signs the digest with ECDSA over secp256k1
+/// (RFC 6979 nonces, low-S). Returns the hex-encoded 64-byte `r || s`.
+fn sign_sha256(secret_key: &SigningKey, buf: &[u8]) -> anyhow::Result<String> {
+    let signature: Signature = secret_key
+        .sign_prehash(&hash_sha256(buf))
+        .map_err(|e| anyhow::anyhow!("signing failed: {}", e))?;
+    Ok(hex::encode(signature.to_bytes()))
+}
+
+/// Derive the secret key for child `index` from `master`.
 fn derive_child_secret(
-    master: &ExtendedPrivateKey<bip32::secp256k1::ecdsa::SigningKey>,
+    master: &ExtendedPrivateKey<SigningKey>,
     index: usize,
-) -> anyhow::Result<SecretKey> {
+) -> anyhow::Result<SigningKey> {
     let child_num = ChildNumber::new(index as u32, false)
         .map_err(|e| anyhow::anyhow!("invalid child number {}: {}", index, e))?;
     let child_xprv = master
         .derive_child(child_num)
         .map_err(|e| anyhow::anyhow!("derive_child({}) failed: {}", index, e))?;
-    SecretKey::parse_slice(&child_xprv.to_bytes())
-        .map_err(|e| anyhow::anyhow!("parse derived secret key: {}", e))
+    Ok(child_xprv.private_key().clone())
 }
 
 /// Parse the `xprv` string from a wallet file, applying the BIP44 path
@@ -801,14 +799,13 @@ fn derive_child_secret(
 fn parse_xprv_with_path_fallback(
     xprv_str: &str,
     derived_accounts: &[WalletDerivedAccountEntry],
-) -> anyhow::Result<ExtendedPrivateKey<bip32::secp256k1::ecdsa::SigningKey>> {
+) -> anyhow::Result<ExtendedPrivateKey<SigningKey>> {
     let parsed = ExtendedPrivateKey::from_str(xprv_str)
         .map_err(|e| anyhow::anyhow!("could not parse xprv: {}", e))?;
 
     if let Some(first) = derived_accounts.first() {
         let sk_direct = derive_child_secret(&parsed, first.index as usize)?;
-        let pk_direct = PublicKey::from_secret_key(&sk_direct);
-        let pk_direct_hex = hex::encode(pk_direct.serialize_compressed());
+        let pk_direct_hex = hex::encode(sk_direct.verifying_key().to_sec1_point(true).as_bytes());
 
         if pk_direct_hex == first.public_key {
             return Ok(parsed);
@@ -836,7 +833,7 @@ fn parse_xprv_with_path_fallback(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libsecp256k1::{verify, Signature};
+    use k256::ecdsa::signature::hazmat::PrehashVerifier;
 
     const SECRET_HEX: &str = "0101010101010101010101010101010101010101010101010101010101010101";
 
@@ -851,7 +848,7 @@ mod tests {
         let master =
             ExtendedPrivateKey::<bip32::secp256k1::ecdsa::SigningKey>::new(&[7u8; 64]).unwrap();
         let child0 = derive_child_secret(&master, 0).unwrap();
-        let pk0 = hex::encode(PublicKey::from_secret_key(&child0).serialize_compressed());
+        let pk0 = hex::encode(child0.verifying_key().to_sec1_point(true).as_bytes());
         let json = serde_json::json!({
             "version": 2,
             "type": "wallet",
@@ -886,16 +883,36 @@ mod tests {
         let payload = br#"{"a":1,"b":2}"#;
         let sig_hex = account.sign(payload).unwrap();
 
-        let sig = Signature::parse_standard_slice(&hex::decode(&sig_hex).unwrap()).unwrap();
-        let msg = Message::parse_slice(&hash_sha256(payload)).unwrap();
-        assert!(verify(&msg, &sig, &account.get_public_key()));
+        let sig = Signature::from_slice(&hex::decode(&sig_hex).unwrap()).unwrap();
+        assert!(account
+            .get_public_key()
+            .verify_prehash(&hash_sha256(payload), &sig)
+            .is_ok());
         // RFC 6979 signing is deterministic.
         assert_eq!(account.sign(payload).unwrap(), sig_hex);
     }
 
+    /// Known-answer test: these values were produced by `libsecp256k1`, which
+    /// signed transactions before the move to `k256`. Signatures and public
+    /// keys must stay byte-identical, or nodes reject what this crate signs.
+    #[test]
+    fn signatures_match_the_previous_libsecp256k1_output() {
+        let account = account();
+        assert_eq!(
+            account.sign(br#"{"a":1,"b":2}"#).unwrap(),
+            "1e0d7635f20099072cfcda2bc13011099c4d1bc33662469743e5fa1eb5cc5578\
+             64a6bccf8b22bf70b0ed1c91b2565213c0bee36d00009de796d11a49737b4ad8"
+        );
+        assert_eq!(
+            hex::encode(account.get_public_key().to_sec1_point(false).as_bytes()),
+            "041b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f\
+             70beaf8f588b541507fed6a642c5ab42dfdf8120a7f639de5122d47a69a8e8d1"
+        );
+    }
+
     #[test]
     fn public_only_account_errors_instead_of_panicking() {
-        let pk = hex::encode(account().get_public_key().serialize_compressed());
+        let pk = hex::encode(account().get_public_key().to_sec1_point(true).as_bytes());
         let public_only = Account::from_public_key_hex(&pk, "addr".into()).unwrap();
         assert!(public_only.sign(b"payload").is_err());
     }

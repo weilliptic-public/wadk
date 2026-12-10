@@ -2,7 +2,7 @@ use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use syn::{Data, DataEnum, DataStruct, DeriveInput, Error, Ident, Type};
 
-pub fn impl_weil_type_for_struct<'a>(struct_data: &'a DataStruct) -> Vec<&'a Type> {
+pub fn impl_weil_type_for_struct(struct_data: &DataStruct) -> Vec<&Type> {
     let mut field_types = vec![];
 
     for field in struct_data.fields.iter() {
@@ -12,7 +12,7 @@ pub fn impl_weil_type_for_struct<'a>(struct_data: &'a DataStruct) -> Vec<&'a Typ
     field_types
 }
 
-pub fn impl_weil_type_for_enum<'a>(enum_data: &'a DataEnum) -> Vec<&'a Type> {
+pub fn impl_weil_type_for_enum(enum_data: &DataEnum) -> Vec<&Type> {
     let mut field_types: Vec<&Type> = vec![];
 
     for variant in enum_data.variants.iter() {
@@ -59,15 +59,14 @@ pub fn impl_weil_type_derive(input: DeriveInput) -> proc_macro::TokenStream {
         fn #assert_func_name() {
             fn assert_weil_type_bound_for_field_type<T>()
             where
-            T: weil_rs::traits::WeilType,
+            T: ::weil_rs::traits::WeilType,
             {}
 
             #(#assets)*
         }
 
-        impl weil_rs::traits::WeilType for #name {}
-    }
-    .into();
+        impl ::weil_rs::traits::WeilType for #name {}
+    };
 
     quote! {
         #derive_impls

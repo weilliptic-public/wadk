@@ -3,6 +3,7 @@ use bytesize::KIB;
 use serde::{Deserialize, Serialize};
 use std::ops::{Index, IndexMut};
 
+/// Default size of a `WeilMemory` chunk in bytes (4 KiB).
 pub const DEFAULT_CHUNK_SIZE: u32 = 4 * KIB as u32; // default max length of a Chunk
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -11,10 +12,6 @@ pub(crate) struct Chunk(Vec<u8>);
 impl Chunk {
     pub fn new(chunk: Vec<u8>) -> Self {
         Chunk(chunk)
-    }
-
-    pub fn chunk_size(&self) -> u32 {
-        self.0.len() as u32
     }
 
     pub fn into_vec(self) -> Vec<u8> {

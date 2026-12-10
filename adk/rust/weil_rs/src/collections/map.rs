@@ -34,6 +34,14 @@ where
         self.do_insert(None, key, value)
     }
 
+    /// Like [`Self::insert`], but writes to the partitioned row `{contract_id}_{suffix}`.
+    ///
+    /// # Errors
+    /// If the storage key contains reserved characters or the value cannot be
+    /// serialized to JSON.
+    ///
+    /// # Panics
+    /// If `key` cannot be serialized to JSON.
     pub fn insert_with_suffix(&mut self, suffix: String, key: K, value: V) -> Result<(), String> {
         self.do_insert(Some(suffix), key, value)
     }
@@ -60,7 +68,9 @@ where
     ///
     /// # Example
     ///
-    /// ```
+    /// ```no_run
+    /// use weil_rs::collections::{map::WeilMap, WeilId};
+    ///
     /// let mut map: WeilMap<String, Vec<usize>> = WeilMap::new(WeilId(0));
     ///
     /// map.insert("key1".to_string(), vec![1, 2, 3]);
@@ -86,6 +96,11 @@ where
         self.do_get(key, None)
     }
 
+    /// Like [`Self::get`], but reads from the partitioned row `{contract_id}_{suffix}`.
+    ///
+    /// # Panics
+    /// If `key` cannot be serialized to JSON, the stored value does not deserialize
+    /// as `V`, or the host reports an error other than a missing key.
     pub fn get_with_suffix<Q>(&self, suffix: String, key: &Q) -> Option<V>
     where
         K: Borrow<Q>,
@@ -115,6 +130,11 @@ where
         self.do_remove(None, key)
     }
 
+    /// Like [`Self::remove`], but removes from the partitioned row `{contract_id}_{suffix}`.
+    ///
+    /// # Panics
+    /// If `key` cannot be serialized to JSON, the removed value does not deserialize
+    /// as `V`, or the host reports an error other than a missing value.
     pub fn remove_with_suffix<Q>(&self, suffix: String, key: &Q) -> Option<V>
     where
         K: Borrow<Q>,
@@ -172,6 +192,7 @@ where
     /// `KeyManager` (one host call returns both purpose buckets), or
     /// `records.getN(None, &owned_namehashes)` on Registry for
     /// `get_owner_summary`.
+    #[allow(non_snake_case)]
     pub fn getN<Q>(&self, suffix: Option<String>, keys: &[Q]) -> std::collections::HashMap<K, V>
     where
         K: Borrow<Q> + Clone,
@@ -238,7 +259,7 @@ where
         format!(
             "{}_{}",
             <WeilMap<K, V> as WeilCollection<'_, Q>>::base_state_path(self),
-            serde_json::to_string(suffix).unwrap()
+            serde_json::to_string(suffix).expect("WeilMap keys must serialize to JSON")
         )
     }
 }

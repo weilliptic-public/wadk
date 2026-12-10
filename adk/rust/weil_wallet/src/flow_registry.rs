@@ -2,11 +2,17 @@ use crate::{contract::ContractId, wallet::Wallet, WeilClient, WeilContractClient
 use serde::Serialize;
 use weil_rs::errors::WeilError;
 
+/// Client for reading execution contexts from a flow registry applet.
+#[derive(Debug)]
 pub struct FlowRegistryClient {
     client: WeilContractClient,
 }
 
 impl FlowRegistryClient {
+    /// Creates a client for the flow registry applet at `contract_id`, signing with `wallet`.
+    ///
+    /// # Errors
+    /// If the underlying HTTP client cannot be built.
     pub fn new(contract_id: ContractId, wallet: Wallet) -> Result<Self, anyhow::Error> {
         Ok(FlowRegistryClient {
             client: WeilClient::new(wallet, None)?.to_contract_client(contract_id),
@@ -28,13 +34,17 @@ impl FlowRegistryClient {
     ///
     /// # Example
     ///
-    /// ```
+    /// ```no_run
+    /// # use weil_wallet::flow_registry::FlowRegistryClient;
+    /// # async fn example(flow_registry_client: FlowRegistryClient) -> anyhow::Result<()> {
     /// let context = flow_registry_client.get_execution_context("my_namespace".to_string(), "my_flow".to_string()).await?;
     /// if let Some(ctx) = context {
     ///     println!("Execution context: {}", ctx);
     /// } else {
     ///     println!("No execution context found.");
     /// }
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn get_execution_context(
         &self,
@@ -54,7 +64,7 @@ impl FlowRegistryClient {
             .client
             .execute(
                 "get_execution_context".to_string(),
-                serde_json::to_string(&args).unwrap(),
+                serde_json::to_string(&args)?,
                 None,
                 None,
             )
@@ -87,7 +97,9 @@ impl FlowRegistryClient {
     ///
     /// # Example
     ///
-    /// ```
+    /// ```no_run
+    /// # use weil_wallet::flow_registry::FlowRegistryClient;
+    /// # async fn example(flow_registry_client: FlowRegistryClient) -> anyhow::Result<()> {
     /// flow_registry_client
     ///     .persist_execution_context(
     ///         "my_namespace".to_string(),
@@ -96,6 +108,8 @@ impl FlowRegistryClient {
     ///     )
     ///     .await?;
     /// println!("Execution context persisted.");
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn persist_execution_context(
         &self,
@@ -121,7 +135,7 @@ impl FlowRegistryClient {
             .client
             .execute(
                 "persist_execution_context".to_string(),
-                serde_json::to_string(&args).unwrap(),
+                serde_json::to_string(&args)?,
                 None,
                 None,
             )
@@ -131,9 +145,9 @@ impl FlowRegistryClient {
         let txn_result = serde_json::from_str::<Result<String, WeilError>>(&resp.txn_result)?;
         let result = txn_result?;
         // The result should be a unit `()`, serialized as a string
-        let result = serde_json::from_str::<()>(&result)?;
+        serde_json::from_str::<()>(&result)?;
 
-        Ok(result)
+        Ok(())
     }
 
     /// Deletes a flow execution context for the specified namespace and flow ID.
@@ -147,7 +161,9 @@ impl FlowRegistryClient {
     /// * `flow_id` - The identifier for the flow whose context you wish to delete.
     ///
     /// # Examples
-    /// ```
+    /// ```no_run
+    /// # use weil_wallet::flow_registry::FlowRegistryClient;
+    /// # async fn example(flow_registry_client: FlowRegistryClient) -> anyhow::Result<()> {
     /// flow_registry_client
     ///     .delete_context(
     ///         "example_namespace".to_string(),
@@ -155,6 +171,8 @@ impl FlowRegistryClient {
     ///     )
     ///     .await?;
     /// println!("Execution context deleted.");
+    /// # Ok(())
+    /// # }
     /// ```
     ///
     /// # Errors
@@ -179,7 +197,7 @@ impl FlowRegistryClient {
             .client
             .execute(
                 "delete_context".to_string(),
-                serde_json::to_string(&args).unwrap(),
+                serde_json::to_string(&args)?,
                 None,
                 None,
             )
@@ -189,8 +207,8 @@ impl FlowRegistryClient {
         let txn_result = serde_json::from_str::<Result<String, WeilError>>(&resp.txn_result)?;
         let result = txn_result?;
         // The result should be a unit `()`, serialized as a string
-        let result = serde_json::from_str::<()>(&result)?;
+        serde_json::from_str::<()>(&result)?;
 
-        Ok(result)
+        Ok(())
     }
 }

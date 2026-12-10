@@ -31,7 +31,7 @@
 //! finished yet, the await pays the same latency the caller would have paid synchronously,
 //! so prefetch never makes things worse.
 
-use crate::proxy::{Checkpoint, CommitReceipt, S3Credentials, WeilStreamConsumerClient};
+use crate::proxy::{Checkpoint, CommitReceipt, WeilStreamConsumerClient};
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -147,11 +147,12 @@ impl WeilStreamConsumer {
         })
     }
 
-    pub async fn with_api_key(
+    pub async fn from_identity(
         applet_id: ContractId,
         max_count: u32,
-        api_key: String,
-        creds: Option<S3Credentials>,
+        identity: String,
+        secret_key: String,
+        sentinel_host: Option<String>,
     ) -> Result<Self, anyhow::Error> {
         Ok(WeilStreamConsumer {
             processed_offsets: FxHashMap::default(),
@@ -161,7 +162,13 @@ impl WeilStreamConsumer {
             prefetch: FxHashMap::default(),
             topics: vec![],
             weil_client: Arc::new(
-                WeilStreamConsumerClient::with_api_key(applet_id, api_key, creds).await?,
+                WeilStreamConsumerClient::from_identity(
+                    applet_id,
+                    identity,
+                    secret_key,
+                    sentinel_host,
+                )
+                .await?,
             ),
             max_count,
             offset_reset: OffsetReset::default(),
@@ -229,6 +236,16 @@ impl WeilStreamConsumer {
         weil_client: &WeilStreamConsumerClient,
     ) -> Result<Option<Checkpoint>, anyhow::Error> {
         weil_client.checkpoint(topic).await
+    }
+
+    /// List every topic currently available through the configured WeilstreamState.
+    ///
+    /// This is a read-only passthrough to the backing state applet: it exposes the topic
+    /// namespace without touching client cursor or checkpoint state.
+    async fn list_topics(
+        weil_client: &WeilStreamConsumerClient,
+    ) -> Result<Vec<String>, anyhow::Error> {
+        weil_client.list_topics().await
     }
 
     /// The durable checkpoint for `topic`, or `None` if it has never committed.

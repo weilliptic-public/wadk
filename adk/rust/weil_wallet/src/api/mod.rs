@@ -1,10 +1,8 @@
-use crate::{
-    constants::SENTINEL_HOST, streaming::ByteStream, transaction::TransactionResult,
-    utils::compress,
-};
+use crate::{streaming::ByteStream, transaction::TransactionResult, utils::compress};
 use request::SubmitTxnRequest;
 use reqwest::{multipart, Client, Response};
 
+/// Transaction request types sent to the platform.
 pub mod request;
 
 pub(crate) struct PlatformApi;
@@ -13,22 +11,21 @@ impl PlatformApi {
     async fn submit_transaction_inner(
         payload: SubmitTxnRequest,
         client: Client,
+        host: String,
         is_non_blocking: bool,
     ) -> Result<Response, anyhow::Error> {
-        let tx_payload = compress(&payload).map_err(|err| {
-            anyhow::Error::msg(format!("payload compression failed: {}", err.to_string()))
-        })?;
+        let tx_payload = compress(&payload)
+            .map_err(|err| anyhow::Error::msg(format!("payload compression failed: {}", err)))?;
 
         let form = multipart::Form::new().part(
             "transaction",
             multipart::Part::bytes(tx_payload)
                 .file_name("transaction_data")
-                .mime_str("application/octet-stream")
-                .unwrap(),
+                .mime_str("application/octet-stream")?,
         );
 
         let mut request = client
-            .post(format!("{}/contracts/execute_smartcontract", SENTINEL_HOST))
+            .post(format!("{}/contracts/execute_smartcontract", host))
             .multipart(form);
 
         if is_non_blocking {
@@ -50,10 +47,11 @@ impl PlatformApi {
     pub async fn submit_transaction(
         payload: SubmitTxnRequest,
         client: Client,
+        host: String,
         is_non_blocking: bool,
     ) -> anyhow::Result<TransactionResult> {
         let response =
-            PlatformApi::submit_transaction_inner(payload, client, is_non_blocking).await?;
+            PlatformApi::submit_transaction_inner(payload, client, host, is_non_blocking).await?;
 
         if is_non_blocking {
             return Ok(TransactionResult::default());
@@ -69,8 +67,9 @@ impl PlatformApi {
     pub async fn submit_transaction_non_blocking(
         payload: SubmitTxnRequest,
         client: Client,
+        host: String,
     ) -> anyhow::Result<String> {
-        let response = PlatformApi::submit_transaction_inner(payload, client, true).await?;
+        let response = PlatformApi::submit_transaction_inner(payload, client, host, true).await?;
         let body: serde_json::Value = response.json().await?;
 
         body.get("txn_ticket")
@@ -80,9 +79,13 @@ impl PlatformApi {
     }
 
     /// Returns the status of a transaction by its ticket.
-    pub async fn txn_status(client: Client, txn_ticket: &str) -> anyhow::Result<TransactionResult> {
+    pub async fn txn_status(
+        client: Client,
+        host: &str,
+        txn_ticket: &str,
+    ) -> anyhow::Result<TransactionResult> {
         let response = client
-            .post(format!("{}/txn_status", SENTINEL_HOST))
+            .post(format!("{}/txn_status", host))
             .json(&serde_json::json!({ "txn_ticket": txn_ticket }))
             .send()
             .await?;
@@ -100,8 +103,9 @@ impl PlatformApi {
     pub async fn submit_transaction_with_streaming(
         payload: SubmitTxnRequest,
         client: Client,
+        host: String,
     ) -> anyhow::Result<ByteStream> {
-        let response = PlatformApi::submit_transaction_inner(payload, client, false).await?;
+        let response = PlatformApi::submit_transaction_inner(payload, client, host, false).await?;
         let stream = response.bytes_stream();
 
         Ok(ByteStream::new(stream))

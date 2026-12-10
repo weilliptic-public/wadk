@@ -1,12 +1,27 @@
 [package]
-name = "weil_macros"
-version = "0.1.0"
-edition = "2021"
+name = "weil-macros"
+description = "Procedural macros for weil-rs (WeilChain applets). Use them through the `weil-rs` crate."
+readme = "README.md"
+documentation = "https://docs.rs/weil-macros"
+keywords = ["weilchain", "wasm", "smart-contract", "macros"]
+categories = ["development-tools::procedural-macro-helpers"]
+include = ["src/**/*.rs", "README.md", "LICENSE"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
 
 [lib]
+name = "weil_macros"
 proc-macro = true
 
 [dependencies]
-proc-macro2 = "1.0.107"
-syn = { version = "3.0.9", features = ["full"] }
-quote = "1.0.47"
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true
+
+[lints]
+workspace = true

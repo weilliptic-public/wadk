@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use weil_rs::errors::WeilError;
-use weil_wallet::{contract::ContractId, streaming::ByteStream, wallet::{PrivateKey, Wallet}, WeilClient, WeilContractClient};
+use weil_wallet::{contract::ContractId, streaming::ByteStream, wallet::Wallet, WeilClient, WeilContractClient};
 
 struct BaseAgentClient {
     client: WeilContractClient,
@@ -21,7 +21,7 @@ impl BaseAgentClient {
 
         let args = Args { task_prompt };
 
-        let resp = self.client.execute("run_task".to_string(), serde_json::to_string(&args).unwrap()).await?;
+        let resp = self.client.execute("run_task".to_string(), serde_json::to_string(&args).unwrap(), None, None).await?;
 
         let txn_result = serde_json::from_str::<Result<String, WeilError>>(&resp.txn_result)?;
         let result = txn_result?;

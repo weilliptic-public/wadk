@@ -37,6 +37,11 @@ impl<T> WeilTriePrefixMap<T> {
         WeilTriePrefixMap(Vec::new())
     }
 
+    /// Returns `true` if it holds no elements.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Returns the number of key-value pairs.
     pub fn len(&self) -> usize {
         self.0.len()
@@ -69,11 +74,12 @@ impl<'de, T: DeserializeOwned> Visitor<'de> for WeilTriePrefixMapVisitor<T> {
     {
         let mut map_seq: WeilTriePrefixMap<T> = WeilTriePrefixMap::new();
         while let Some((key, value)) = seq.next_element::<(String, String)>()? {
-            let pair = WeilTriePair::new(key, serde_json::from_str::<T>(&value).unwrap());
+            let value = serde_json::from_str::<T>(&value).map_err(serde::de::Error::custom)?;
+            let pair = WeilTriePair::new(key, value);
             map_seq.0.push(pair);
         }
 
-        return Ok(map_seq);
+        Ok(map_seq)
     }
 }
 

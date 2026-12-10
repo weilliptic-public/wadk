@@ -16,7 +16,9 @@
 //! select which Identity applet and key to check — a caller can only ever
 //! act as the org/subgroup they actually signed for, never one they merely
 //! pass as an argument.
+/// Org name argument checked by the `#[tenancy_*]` macros against `Runtime::org()`.
 pub type SecuredOrg = String;
+/// Optional subgroup argument checked by the `#[tenancy_*]` macros against `Runtime::org()`.
 pub type SecuredSubgroup = Option<String>;
 
 /// Outcome of one `#[secured_user]`/`#[secured_admin]` condition, or of a
@@ -78,9 +80,15 @@ mod tests {
     #[test]
     fn and_truth_table() {
         let table = [
-            (T, T, T), (T, F, F), (T, U, U),
-            (F, T, F), (F, F, F), (F, U, F),
-            (U, T, U), (U, F, F), (U, U, U),
+            (T, T, T),
+            (T, F, F),
+            (T, U, U),
+            (F, T, F),
+            (F, F, F),
+            (F, U, F),
+            (U, T, U),
+            (U, F, F),
+            (U, U, U),
         ];
         for (lhs, rhs, expected) in table {
             assert_eq!(secured_and(lhs, || rhs), expected, "{:?} & {:?}", lhs, rhs);
@@ -90,9 +98,15 @@ mod tests {
     #[test]
     fn or_truth_table() {
         let table = [
-            (T, T, T), (T, F, T), (T, U, T),
-            (F, T, T), (F, F, F), (F, U, U),
-            (U, T, T), (U, F, U), (U, U, U),
+            (T, T, T),
+            (T, F, T),
+            (T, U, T),
+            (F, T, T),
+            (F, F, F),
+            (F, U, U),
+            (U, T, T),
+            (U, F, U),
+            (U, U, U),
         ];
         for (lhs, rhs, expected) in table {
             assert_eq!(secured_or(lhs, || rhs), expected, "{:?} | {:?}", lhs, rhs);
@@ -108,7 +122,9 @@ mod tests {
 
     #[test]
     fn decided_left_operand_skips_the_right() {
-        for (lhs, skips_for_and, skips_for_or) in [(T, false, true), (F, true, false), (U, false, false)] {
+        for (lhs, skips_for_and, skips_for_or) in
+            [(T, false, true), (F, true, false), (U, false, false)]
+        {
             let called = Cell::new(false);
             secured_and(lhs, || {
                 called.set(true);

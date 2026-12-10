@@ -1,37 +1,31 @@
 use std::str::FromStr;
 use weil_wallet::contract::ContractId;
-use weilstream_sdk::{
-    consumer::WeilStreamConsumer, producer::WeilStreamProducer, proxy::S3Credentials,
-};
+use weilstream_sdk::{consumer::WeilStreamConsumer, producer::WeilStreamProducer};
 
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
-    let publisher_api_key = "weil_abcd";
-    let consumer_api_key = "weil_abcd";
-
-    let creds = S3Credentials {
-        access_key_id: "access_key".to_string(),
-        secret_access_key: "secret_key".to_string(),
-        region: "region".to_string(),
-        bucket_name: "bucket".to_string(),
-    };
+    // Agent identity and its secret key, as issued by the Agent Registry.
+    let identity = "<agent_identity>";
+    let secret_key = "<agent_secret_key>";
 
     let consumer_applet_id =
         ContractId::from_str("<consumer_applet_id>")?;
-    let mut consumer = WeilStreamConsumer::with_api_key(
+    let mut consumer = WeilStreamConsumer::from_identity(
         consumer_applet_id,
         10,
-        consumer_api_key.to_string(),
-        Some(creds.clone()),
+        identity.to_string(),
+        secret_key.to_string(),
+        None,
     )
     .await?;
 
     let producer_applet_id =
         ContractId::from_str("<producer_applet_id>")?;
-    let producer = WeilStreamProducer::with_apikey(
+    let producer = WeilStreamProducer::from_identity(
         producer_applet_id,
-        publisher_api_key.to_string(),
-        Some(creds),
+        identity.to_string(),
+        secret_key.to_string(),
+        None,
     )
     .await?;
 

@@ -12,7 +12,7 @@
 //! ### Example
 //! ```
 //! use serde_json;
-//! # use your_crate::*; // replace with the actual path
+//! use weil_rs::mcp::sqs::*;
 //!
 //! let creds = Credentials {
 //!     access_key_id: "AKIA...".into(),
@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 /// - `access_key_id` / `secret_access_key` identify the principal.
 /// - `region` selects the service region (e.g., `"us-east-1"`).
 /// - `session_token` is present for temporary credentials (e.g., STS).
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Credentials {
     /// Access key ID for the account/user/role.
     pub access_key_id: String,
@@ -49,6 +49,17 @@ pub struct Credentials {
     pub region: String,
     /// Optional session token for temporary creds.
     pub session_token: Option<String>,
+}
+
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials")
+            .field("access_key_id", &self.access_key_id)
+            .field("secret_access_key", &"<redacted>")
+            .field("region", &self.region)
+            .field("session_token", &"<redacted>")
+            .finish()
+    }
 }
 
 /// Parameters for listing queues.

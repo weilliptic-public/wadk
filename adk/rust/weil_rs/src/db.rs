@@ -7,12 +7,12 @@
 //! - **SAP HANA** via structured params: [`HanaDB::schema`], [`HanaDB::query`], [`HanaDB::execute`]
 //!
 //! Data crosses the WASM boundary as **length-prefixed UTF-8** byte buffers. Helpers
-//! [`get_length_prefixed_bytes_from_string`] and [`read_bytes_from_memory`] are used to
+//! `get_length_prefixed_bytes_from_string` and `read_bytes_from_memory` are used to
 //! safely serialize inputs and read host responses.
 //!
 //! ## FFI/Memory Safety
 //! Each host function returns an `i32` pointer to a length-prefixed buffer that must be
-//! read exactly once via [`read_bytes_from_memory`]. All `unsafe` blocks are annotated
+//! read exactly once via `read_bytes_from_memory`. All `unsafe` blocks are annotated
 //! with `// SAFETY:` comments describing the assumptions.
 
 use crate::runtime::{get_length_prefixed_bytes_from_string, read_bytes_from_memory};
@@ -86,6 +86,7 @@ extern "C" {
 /// Generic database façade using URL-based FFI endpoints.
 ///
 /// This type has no fields and acts purely as a namespace for static helpers.
+#[derive(Debug)]
 pub struct DB;
 
 impl DB {
@@ -100,11 +101,12 @@ impl DB {
     /// # Errors
     /// Propagates failures to read host memory or deserialize response text.
     pub fn schema(url: &str) -> Result<String, anyhow::Error> {
-        let raw_url = get_length_prefixed_bytes_from_string(&url, 0);
+        let raw_url = get_length_prefixed_bytes_from_string(url, 0);
         // SAFETY: `raw_url` is a valid length-prefixed buffer; host returns a pointer to a
         // length-prefixed UTF-8 JSON string which we immediately read.
         let ptr = unsafe { schema(raw_url.as_ptr() as _) };
-        let schema = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let schema = unsafe { read_bytes_from_memory(ptr) }?;
 
         Ok(schema)
     }
@@ -130,8 +132,9 @@ impl DB {
         // to a JSON Vec<String> which we read and parse.
         let ptr = unsafe { query(raw_url.as_ptr() as _, raw_query.as_ptr() as _) };
 
-        let result = read_bytes_from_memory(ptr)?;
-        let parsed_result = serde_json::from_str::<Vec<String>>(&result).unwrap();
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
+        let parsed_result = serde_json::from_str::<Vec<String>>(&result)?;
 
         Ok(parsed_result)
     }
@@ -154,8 +157,9 @@ impl DB {
         // SAFETY: Both buffers are valid; host returns pointer to a JSON u64 which we read.
         let ptr = unsafe { execute(raw_url.as_ptr() as _, raw_query.as_ptr() as _) };
 
-        let result = read_bytes_from_memory(ptr)?;
-        let parsed_result = serde_json::from_str::<u64>(&result).unwrap();
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
+        let parsed_result = serde_json::from_str::<u64>(&result)?;
 
         Ok(parsed_result)
     }
@@ -164,6 +168,7 @@ impl DB {
 /// SAP HANA-specific façade using structured JSON parameters.
 ///
 /// This type has no fields and acts purely as a namespace for HANA helpers.
+#[derive(Debug)]
 pub struct HanaDB;
 
 /// Parameters for a HANA **query** request passed over FFI.
@@ -204,7 +209,8 @@ impl HanaDB {
         // SAFETY: `raw_conn_str` is a valid length-prefixed buffer; host returns a pointer
         // to a length-prefixed UTF-8 JSON string with schema content.
         let ptr = unsafe { hana_schema(raw_conn_str.as_ptr() as _) };
-        let schema = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let schema = unsafe { read_bytes_from_memory(ptr) }?;
 
         Ok(schema)
     }
@@ -232,7 +238,8 @@ impl HanaDB {
         // Host returns a pointer to a length-prefixed UTF-8 JSON Vec<String>.
         let ptr = unsafe { hana_query(raw_params.as_ptr() as _) };
 
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         let parsed_result = serde_json::from_str::<Vec<String>>(&result)?;
 
         Ok(parsed_result)
@@ -251,7 +258,7 @@ impl HanaDB {
     pub fn execute(conn_str: &str, statement: String) -> Result<u64, anyhow::Error> {
         let params = HanaExecuteParams {
             connection_string: conn_str.to_string(),
-            statement: statement,
+            statement,
         };
 
         let params_json = serde_json::to_string(&params)?;
@@ -261,7 +268,8 @@ impl HanaDB {
         // Host returns a pointer to a length-prefixed UTF-8 JSON u64 (rows affected).
         let ptr = unsafe { hana_execute(raw_params.as_ptr() as _) };
 
-        let result = read_bytes_from_memory(ptr)?;
+        // SAFETY: `ptr` was just returned by the host import called above.
+        let result = unsafe { read_bytes_from_memory(ptr) }?;
         let parsed_result = serde_json::from_str::<u64>(&result)?;
 
         Ok(parsed_result)

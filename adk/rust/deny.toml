@@ -1,0 +1,46 @@
+# cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/
+# Run locally with `cargo deny check` from adk/rust.
+
+[graph]
+# Check the dependency graph for the targets the crates actually ship for.
+targets = [
+    "wasm32-unknown-unknown",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+all-features = true
+
+[advisories]
+# Fail on any RustSec vulnerability; unmaintained/yanked crates are reported.
+version = 2
+yanked = "deny"
+ignore = []
+
+[licenses]
+version = 2
+# Every license in the current dependency graph (as of 0.1.0), all permissive.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "ISC",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Unicode-3.0",
+    "Zlib",
+    # Mozilla's CA root certificates (`webpki-root-certs`, used by reqwest's
+    # rustls TLS verifier). A permissive data license with no copyleft terms.
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Internal path dependencies carry a version, so they are not wildcards.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

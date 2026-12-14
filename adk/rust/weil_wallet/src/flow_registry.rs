@@ -19,6 +19,15 @@ impl FlowRegistryClient {
         })
     }
 
+    /// Creates a client for the flow registry applet at `contract_id` that
+    /// reuses `client`'s wallet and settings (e.g. its Sentinel host, see
+    /// [`WeilClient::with_sentinel_host`]).
+    pub fn from_client(client: &WeilClient, contract_id: ContractId) -> Self {
+        FlowRegistryClient {
+            client: client.to_contract_client(contract_id),
+        }
+    }
+
     /// Retrieves the execution context for a specific flow and namespace.
     ///
     /// # Arguments

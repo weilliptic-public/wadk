@@ -10,6 +10,13 @@ to [Semantic Versioning](https://semver.org/).
 
 First release on crates.io.
 
+### Added
+- `WeilClient::with_sentinel_host` selects a local, staging or test Sentinel
+  for clients built from a `Wallet` or wallet file (previously always the
+  production `SENTINEL_HOST`).
+- `FlowRegistryClient::from_client` builds a flow registry client that
+  shares an existing `WeilClient`'s wallet and settings.
+
 ### Changed
 - Signing uses `k256` instead of the unmaintained `libsecp256k1`
   (RUSTSEC-2025-0161). Signatures and public keys are byte-identical to

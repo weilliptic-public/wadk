@@ -289,6 +289,22 @@ impl WeilClient {
         Self::new(wallet, concurrency)
     }
 
+    /// Return a copy of this client that talks to the Sentinel at `host`
+    /// (e.g. `https://sentinel-local.weilliptic.ai`) instead of
+    /// [`SENTINEL_HOST`].
+    ///
+    /// Use this to target a local, staging or test network with a client
+    /// built by [`WeilClient::new`] or [`WeilClient::from_wallet_file`];
+    /// [`WeilClient::from_identity`] takes the host as an argument instead.
+    pub fn with_sentinel_host(&self, host: impl Into<String>) -> Self {
+        let mut client = self.clone();
+        client.sentinel_host = host.into().trim_end_matches('/').to_string();
+        // Applet addresses differ between networks, so the cached auditor
+        // address must not carry over.
+        client.audit_contract_id = Arc::new(Mutex::new(None));
+        client
+    }
+
     // ── Multi-account management ─────────────────────────────────────────────
 
     /// Switch the active account used for signing.
@@ -344,7 +360,7 @@ impl WeilClient {
             return Ok(id.clone());
         }
         let wallet_address = self.wallet.lock().unwrap().get_address().to_string();
-        let url = format!("{}/get_applet_address", SENTINEL_HOST);
+        let url = format!("{}/get_applet_address", self.sentinel_host);
         let body = json!({ "svc_name": AUDIT_APPLET_SVC_NAME, "wallet_address": wallet_address });
         let resp = self.http_client.post(&url).json(&body).send().await?;
         if !resp.status().is_success() {
@@ -437,7 +453,7 @@ impl WeilClient {
     /// Returns the status of a transaction by its ticket (as returned by
     /// [`WeilClient::execute_non_blocking`]). Errors if the ticket is unknown or expired.
     pub async fn get_txn_status(&self, txn_ticket: &str) -> anyhow::Result<TransactionResult> {
-        PlatformApi::txn_status(self.http_client.clone(), txn_ticket).await
+        PlatformApi::txn_status(&self.sentinel_host, self.http_client.clone(), txn_ticket).await
     }
 
     /// Execute a contract method with **remote signing** and wait for the normal
@@ -536,7 +552,7 @@ impl WeilClient {
         commit_hash: String,
         receipt: String,
     ) -> anyhow::Result<String> {
-        let url = format!("{}/persist_in_s3", SENTINEL_HOST);
+        let url = format!("{}/persist_in_s3", self.sentinel_host);
         let request_body = json!({
             "content": receipt,
             "key": commit_hash.clone(),
@@ -860,7 +876,7 @@ impl WeilContractClient {
                 args,
                 is_non_blocking.unwrap_or(false),
                 |payload: SubmitTxnRequest, http_client: Client, is_non_blocking: bool| {
-                    PlatformApi::submit_transaction(payload, http_client, is_non_blocking)
+                    PlatformApi::submit_transaction(self.client.sentinel_host.clone(), payload, http_client, is_non_blocking)
                 },
             )
             .await;
@@ -890,7 +906,7 @@ impl WeilContractClient {
             args,
             true,
             |payload: SubmitTxnRequest, http_client: Client, _is_non_blocking: bool| {
-                PlatformApi::submit_transaction_non_blocking(payload, http_client)
+                PlatformApi::submit_transaction_non_blocking(self.client.sentinel_host.clone(), payload, http_client)
             },
         )
         .await
@@ -937,7 +953,7 @@ impl WeilContractClient {
                 args,
                 false,
                 |payload: SubmitTxnRequest, http_client: Client, _is_non_blocking: bool| {
-                    PlatformApi::submit_transaction_with_streaming(payload, http_client)
+                    PlatformApi::submit_transaction_with_streaming(self.client.sentinel_host.clone(), payload, http_client)
                 },
             )
             .await;

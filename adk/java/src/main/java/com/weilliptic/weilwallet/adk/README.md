@@ -94,7 +94,7 @@ prints a one-time warning that an agent was loaded dynamically;
 The same, built by hand, for several wallets or a plugin of another shape:
 
 ```java
-WeilIdentity identity = WeilIdentity.fromApiKey(
+WeilIdentity identity = WeilIdentity.fromIdentity(
     System.getenv("WEIL_AGENT_KEY"), System.getenv("WEIL_AGENT_SECRET_KEY"));
 
 WeilPlugin plugin = WeilPlugin.builder(identity)
@@ -176,7 +176,8 @@ an applet call signed by the agent's wallet:
 | Action | Step | What it does |
 |---|---|---|
 | `AuditAction` | user message, agents, model replies, tools, run end | a record on the auditor applet, fire-and-forget |
-| `TraceAction` | run start, model responses, before and after each tool, run end | one trace per run on `weilchain::weil`: the prompt, then each tool as a node with its arguments, result and parent, so tools called together branch; kept in memory as it is sent and published from there to `publisher::<org>`, topic `audits`, when the run ends. In `com.weilliptic.weilwallet`, beside `WeilClient` |
+| `UsageAction` | model replies | the reply's token usage, `record_agent_token_usage` on `agent_registry::weil`, as Python records it; fire-and-forget, skipped for a wallet with no organisation |
+| `TraceAction` | run start, each agent's start and end, model responses, before and after each tool (and tool errors), run end | one trace per run on `weilchain::weil`: the prompt, then a node for each agent and each tool with its arguments, result and parent, so tools called together branch; kept in memory as it is sent and published from there to `publisher::<org>`, topic `audits`, when the run ends. In `com.weilliptic.weilwallet`, beside `WeilClient` |
 | `PermissionGate` | before each secured tool | checks the local agent's own wallet; refused, the tool does not run and the model gets the reason |
 
 Non-blocking actions can never stop a step. By default a hand-built plugin
@@ -344,10 +345,18 @@ off.
 **Run traces.** Every run's trace, kept on `weilchain::weil` as the Python
 SDK's tracer keeps it, is published to the organisation's publisher on topic
 `audits` when the run ends, from the copy the run kept in memory as it sent
-each node, with no `get_trace` to read it back: the prompt, then each
-tool call as a node under the one it follows, so tools called together branch.
-Each node is a `TraceEvent`, `{id, parent_id, event_type, content}`, with
-`content` `{"args", "result", "tool"}` for a tool call. The applet also indexes it, so
+each node, with no `get_trace` to read it back: the prompt, then, as in the
+Python SDK, a `subtrace` node for each agent that runs, with its tool calls
+under it, each under the one it follows, so tools called together branch and
+agents running side by side keep their own branch. A failed tool is a node
+too, with `{"error": ...}` as its result. Each node is a `TraceEvent`,
+`{id, parent_id, event_type, content}`, with `content` `{"agent", "root",
+"wallet"}` for an agent and `{"args", "result", "tool", "agent", "wallet"}`
+for a tool call. A sub-agent behind an agent tool joins the caller's trace
+under the tool call that started it, found by a link the call leaves in the
+session state, never by what the sub-agent was asked; an agent tool made
+without plugins runs its agent untraced and is reported once on stderr.
+The applet also indexes it, so
 `weilchain::weil.get_similar_traces(query_str, mode)` finds runs like a given
 one. See HOOKS.md §4.2.
 
@@ -440,6 +449,7 @@ adk/
 ├── Dispatcher.java     delivers non-blocking calls: inline (default) or queued, with retries
 ├── WeilPlugin.java     plugs the actions into ADK's 13 callbacks
 ├── AuditAction.java    the auditor as a preset
+├── UsageAction.java    token usage per model reply, to agent_registry::weil
 ├── PermissionGate.java Execution/Management-purpose gate for tools
 ├── Weil.java           one-call setup: wallet, plugin, gates, serve/chat, from the env
 ├── WeilSecured.java    @WeilSecured: a tool method's service and level

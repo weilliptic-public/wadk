@@ -53,6 +53,20 @@ public final class TravelDeskAgent {
      * {@code tool} (default), {@code agent} or {@code parallel}.
      */
     public static void main(String[] args) throws Exception {
+        // The agent auth key signs Sentinel's challenges. With no signer, it is read
+        // from WEIL_AGENT_SECRET_KEY. To keep it elsewhere (a KMS, Vault, an HSM, ...),
+        // pass your own signer before the agent starts. Example implementation; replace
+        // its body with a call to wherever you keep the key. It must return the 64-byte
+        // secp256k1 signature (r || s) over SHA-256 of `message`, as 128 hex characters.
+        //
+        // Weil.useAuthSigner(message -> {
+        //     org.bitcoinj.core.ECKey authKey = org.bitcoinj.core.ECKey.fromPrivate(
+        //         com.weilliptic.weilwallet.Utils.hexToBytes(System.getenv("WEIL_AGENT_SECRET_KEY")));
+        //     org.bitcoinj.core.ECKey.ECDSASignature sig =
+        //         authKey.sign(org.bitcoinj.core.Sha256Hash.of(message));   // SHA-256, low-S
+        //     return String.format("%064x%064x", sig.r, sig.s);              // r || s
+        // });
+
         String mode = System.getenv().getOrDefault("A2A_MODE", "tool").toLowerCase(java.util.Locale.ROOT);
         int port = Integer.parseInt(System.getenv().getOrDefault("TRAVEL_DESK_PORT", "8013"));
         String weatherUrl = System.getenv().getOrDefault("WEATHER_URL", "http://127.0.0.1:8011");

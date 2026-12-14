@@ -16,16 +16,16 @@ import com.weilliptic.weilwallet.adk.WeilEvent;
 import com.weilliptic.weilwallet.adk.WeilPlugin;
 import com.weilliptic.weilwallet.adk.WeilRemoteAgent;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedDeque;
 
 /**
  * One trace per agent run on the {@code weilchain::weil} applet, as the
@@ -36,26 +36,33 @@ import java.util.concurrent.ConcurrentLinkedDeque;
  *
  * <p>The trace is a graph, not a list. Each node is the applet's
  * {@code TraceEvent}, {@code {id, parent_id, event_type, content}}, and
- * {@code parent_id} says what it follows: null for the prompt itself.
- * Tools the model asks for in one response are siblings under the same
- * parent, whether ADK runs them one after another or in parallel; a tool the
- * model asks for later follows the last tool that finished before it.</p>
+ * {@code parent_id} says what it follows: null for the prompt itself. As in
+ * the Python SDK, each agent that runs gets a node and its steps follow it,
+ * so agents running side by side, under a ParallelAgent, each keep their own
+ * branch. Tools the model asks for in one response are siblings under the
+ * same parent, whether ADK runs them one after another or in parallel; a
+ * tool the model asks for later follows the agent's last tool.</p>
  *
  * <ol>
  *   <li><b>Run start</b> ({@link Hook#USER_MESSAGE}): a new trace id, and
  *       {@code add_trace(trace_id, root, [])} with the user's message as the
  *       root. The applet records the signing wallet as the trace's invoker.</li>
+ *   <li><b>Each agent</b> ({@link Hook#BEFORE_AGENT}): a {@code subtrace} node,
+ *       {@code {"agent", "root", "wallet"}}, after the transfer that handed
+ *       over to it, else after its parent agent's latest node. When it ends
+ *       ({@link Hook#AFTER_AGENT}), its parent's next step follows its last
+ *       one.</li>
  *   <li><b>Each model response</b> ({@link Hook#AFTER_MODEL}): the tools it
- *       asks for will hang off the last tool that finished, or off the
- *       prompt when none has.</li>
+ *       asks for will hang off the agent's latest node.</li>
  *   <li><b>Each tool</b> ({@link Hook#BEFORE_TOOL}, then {@link Hook#AFTER_TOOL}):
  *       a node id and parent before it runs, then {@code build_trace(trace_id,
  *       event)} after, with {@code event_type} {@code tool_call} and
- *       {@code content} {@code {"args", "result", "tool"}} as Python's
- *       {@code json.dumps(..., sort_keys=True)} writes it. The arguments carry
- *       {@code "_weil": {"framework": "adk", "tool_call_id": ...}}. After the
- *       tool, so its result is in the trace; a refused tool's refusal is its
- *       result.</li>
+ *       {@code content} {@code {"args", "result", "tool", "agent", "wallet"}}
+ *       as Python's {@code json.dumps(..., sort_keys=True)} writes it. The
+ *       arguments carry {@code "_weil": {"framework": "adk", "tool_call_id":
+ *       ...}}. After the tool, so its result is in the trace; a refused tool's
+ *       refusal is its result, and a failed tool ({@link Hook#TOOL_ERROR}) has
+ *       {@code {"error": ...}} as its result.</li>
  *   <li><b>Run end</b> ({@link Hook#AFTER_RUN}, or {@link Hook#RUN_ERROR}):
  *       {@code index_trace} for similarity search, then the trace this run
  *       kept in memory as it sent its nodes published to
@@ -65,11 +72,15 @@ import java.util.concurrent.ConcurrentLinkedDeque;
  *
  * <p>Sub-agents an agent transfers to run inside the same run, so they add
  * to its trace. A sub-agent behind an {@link AgentTool} that is handed the
- * plugin runs as a run of its own; like Python's nested trace, it adds a
- * {@code subtrace} node, {@code {"root": request}}, under the tool call that
- * started it, and its tools follow that node in the same trace. Every step
- * is best effort: a failure is reported through the plugin's {@code onError}
- * and never stops the agent.</p>
+ * plugin runs as a run of its own: before the tool runs, a link to the call
+ * goes into the calling session's state under {@link #LINK_STATE_PREFIX},
+ * which ADK copies into the sub-agent's session, and the sub-agent run that
+ * finds it adds to the caller's trace, its agents under the tool call. A run
+ * is matched by that link, never by what it was asked, so one user's run is
+ * never taken for another's. An agent tool made without plugins runs its
+ * agent untraced, and is reported once. Every step is best effort: a failure
+ * is reported through the plugin's {@code onError} and never stops the
+ * agent.</p>
  *
  * <p>Over A2A the trace follows the call. {@link
  * com.weilliptic.weilwallet.adk.Weil#remoteTool} sends this run's trace id and
@@ -115,14 +126,35 @@ public final class TraceAction {
         final String root;
         volatile boolean started;
 
+        /**
+         * What the run's first agent hangs under: null (the prompt) for a run
+         * with a trace of its own, the {@link AgentTool} call's node for a
+         * sub-agent run, the caller's node for a served run that joined it.
+         */
+        final String base;
+        /** Set once the run has ended, so an {@link AgentTool} call it left open is never claimed. */
+        volatile boolean ended;
+
         // Guarded by owner.
         /** The events sent, kept in memory so the run's end need not call get_trace. */
         final List<Map<String, Object>> trace = new ArrayList<>();
-        /** The last node this run finished, which the model's next tools follow. */
-        String last;
-        /** The parent of the tools the model asked for in its latest response. */
-        String turnParent;
+        /**
+         * The latest node of each agent running in this run, by agent name:
+         * what its next step follows. Per agent, so agents running at the same
+         * time, under a ParallelAgent, each keep their own branch.
+         */
+        final Map<String, String> last = new HashMap<>();
+        /** The parent of the tools each agent's latest model response asked for, by agent name. */
+        final Map<String, String> turn = new HashMap<>();
+        /** The run's latest node, whoever made it: the parent of last resort for a remote call. */
+        String latest;
+        /** The {@code transfer_to_agent} node whose target agent has not started yet. */
+        String transfer;
         final Map<String, Node> calls = new HashMap<>();
+        /** Tool calls already recorded as failed, so an error callback's recovery adds no second node. */
+        final Set<String> failed = new HashSet<>();
+        /** The {@link AgentTool} calls this run made that a sub-agent run may still claim. */
+        final Set<String> links = new HashSet<>();
         /** Set by the first of after_run and run_error to index the trace. */
         boolean indexed;
         /**
@@ -138,31 +170,30 @@ public final class TraceAction {
             this.owner = this;
             this.traceId = UUID.randomUUID().toString();
             this.root = root;
+            this.base = null;
             this.joined = false;
             this.joinedParent = null;
         }
 
-        /** A run that adds to {@code owner}'s trace, its tools following {@code base}. */
+        /** A sub-agent run that adds to {@code owner}'s trace, under the tool call node {@code base}. */
         Run(Run owner, String root, String base) {
             this.owner = owner;
             this.traceId = owner.traceId;
             this.root = root;
-            this.last = base;
-            this.turnParent = base;
+            this.base = base;
             this.joined = owner.joined;
             this.joinedParent = null;
         }
 
         /**
          * A served run that adds to the remote caller's trace {@code traceId},
-         * under the caller's node {@code joinedParent}, its tools following {@code base}.
+         * under the caller's node {@code joinedParent}.
          */
-        Run(String traceId, String root, String base, String joinedParent) {
+        Run(String traceId, String root, String joinedParent) {
             this.owner = this;
             this.traceId = traceId;
             this.root = root;
-            this.last = base;
-            this.turnParent = base;
+            this.base = joinedParent;
             this.joined = true;
             this.joinedParent = joinedParent;
         }
@@ -170,13 +201,33 @@ public final class TraceAction {
         boolean ownsTrace() {
             return owner == this;
         }
+
+        /** Where a step of {@code agent} goes: after its latest node, or under the run's base. */
+        String parentFor(String agent) {
+            String parent = agent == null ? null : last.get(agent);
+            return parent != null ? parent : base;
+        }
     }
 
-    /** A tool call's node, decided before the tool runs. */
-    private record Node(String id, String parentId, Pending child) {}
+    /**
+     * A tool call's node, decided before the tool runs; {@code link} names the
+     * {@link AgentTool} call a sub-agent run claims, null for other tools.
+     */
+    private record Node(String id, String parentId, String link) {}
 
     /** An {@link AgentTool} call whose sub-agent run has not started yet. */
     private record Pending(String root, Run run, String parentId) {}
+
+    /**
+     * Key prefix, in the calling session's state, of an {@link AgentTool}
+     * call's link. ADK copies that state into the sub-agent's new session, so
+     * the sub-agent run finds the exact call that started it, and only runs
+     * started from that session can. {@code temp:} keys are never saved.
+     */
+    static final String LINK_STATE_PREFIX = "temp:weil_trace_link:";
+
+    /** Agent tools already warned about, by name: they run their agent without the Weil plugin. */
+    private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
 
     /** Every TraceAction made, so a remote call can find the trace of the run it is part of. */
     private static final Set<TraceAction> LIVE = ConcurrentHashMap.newKeySet();
@@ -193,8 +244,8 @@ public final class TraceAction {
                 return size() > 1000;
             }
         });
-    /** {@link AgentTool} calls in flight, by the request their sub-agent will start with. */
-    private final Map<String, Deque<Pending>> pending = new ConcurrentHashMap<>();
+    /** {@link AgentTool} calls in flight that a sub-agent run may claim, by link. */
+    private final Map<String, Pending> pending = new ConcurrentHashMap<>();
 
     /**
      * The nodes of each of the last joined runs to end, by trace and the
@@ -259,7 +310,7 @@ public final class TraceAction {
             String parent;
             synchronized (run.owner) {
                 Node node = run.calls.get(agentKey(agentName));
-                parent = node != null ? node.id() : run.last;
+                parent = node != null ? node.id() : run.latest;
             }
             Map<String, Object> context = new HashMap<>();
             context.put("trace_id", run.traceId);
@@ -291,7 +342,7 @@ public final class TraceAction {
             String parent;
             synchronized (run.owner) {
                 Node node = functionCallId == null ? null : run.calls.get("call:" + functionCallId);
-                parent = node != null ? node.id() : run.turnParent;
+                parent = node != null ? node.id() : run.latest != null ? run.latest : run.base;
             }
             Map<String, Object> context = new HashMap<>();
             context.put("trace_id", run.traceId);
@@ -312,28 +363,19 @@ public final class TraceAction {
                 .build(this::start)
                 .done(),
             WeilAction.named("trace:turn").on(Hook.AFTER_MODEL).nonBlocking()
-                .build(ev -> {
-                    turn(ev);
-                    return null;
-                })
+                .build(this::turn)
                 .done(),
             WeilAction.named("trace:tool-start").on(Hook.BEFORE_TOOL).nonBlocking()
-                .build(ev -> {
-                    beforeTool(ev);
-                    return null;
-                })
+                .build(this::beforeTool)
                 .done(),
             WeilAction.named("trace:tool").on(Hook.AFTER_TOOL, Hook.TOOL_ERROR).nonBlocking()
                 .build(this::afterTool)
                 .done(),
-            WeilAction.named("trace:remote-agent-start").on(Hook.BEFORE_AGENT).nonBlocking()
-                .build(ev -> {
-                    beforeRemoteAgent(ev);
-                    return null;
-                })
+            WeilAction.named("trace:agent-start").on(Hook.BEFORE_AGENT).nonBlocking()
+                .build(this::beforeAgent)
                 .done(),
-            WeilAction.named("trace:remote-agent").on(Hook.AFTER_AGENT).nonBlocking()
-                .build(this::afterRemoteAgent)
+            WeilAction.named("trace:agent-end").on(Hook.AFTER_AGENT).nonBlocking()
+                .build(this::afterAgent)
                 .done(),
             WeilAction.named("trace:index").on(Hook.AFTER_RUN, Hook.RUN_ERROR).nonBlocking()
                 .build(this::index)
@@ -350,13 +392,23 @@ public final class TraceAction {
             return null; // already traced: this run's own trace takes the events
         }
         String root = root(ev);
-        Pending parent = claim(root);
+        Pending parent = claim(invocationContext(ev), root);
         if (parent != null) {
-            return startChild(runId, root, parent, ev);
+            // A sub-agent run behind an AgentTool: it adds to its caller's
+            // trace, its first agent under the tool call that started it.
+            runs.putIfAbsent(runId, new Run(parent.run().owner, root, parent.parentId()));
+            return null;
         }
         Map<String, Object> remote = WeilAgentServer.callerTrace(invocationContext(ev));
         if (remote != null) {
-            return startJoined(runId, root, remote, ev);
+            // A served run whose A2A caller sent its trace: it adds to that
+            // trace, under the caller's node. No add_trace: the trace exists,
+            // and add_trace would replace it.
+            Run run = new Run((String) remote.get("trace_id"), root, (String) remote.get("parent_id"));
+            if (runs.putIfAbsent(runId, run) == null) {
+                run.started = true;
+            }
+            return null;
         }
         Run run = new Run(root);
         if (runs.putIfAbsent(runId, run) != null) {
@@ -370,25 +422,6 @@ public final class TraceAction {
         return call("add_trace", args);
     }
 
-    /**
-     * A served run whose A2A caller sent its trace: a {@code subtrace} node in
-     * that trace, under the caller's node, naming this agent's wallet, since
-     * the applet does not record who wrote a node. No {@code add_trace}: the
-     * trace exists, and {@code add_trace} would replace it.
-     */
-    private Call startJoined(String runId, String root, Map<String, Object> remote, WeilEvent ev) {
-        String nodeId = UUID.randomUUID().toString();
-        Run run = new Run((String) remote.get("trace_id"), root, nodeId, (String) remote.get("parent_id"));
-        if (runs.putIfAbsent(runId, run) != null) {
-            return null;
-        }
-        run.started = true;
-        Map<String, Object> content = new LinkedHashMap<>();
-        content.put("root", root);
-        putWho(content, ev);
-        return addNode(run, node(nodeId, (String) remote.get("parent_id"), "subtrace", content));
-    }
-
     private static com.google.adk.agents.InvocationContext invocationContext(WeilEvent ev) {
         if (ev.invocationContext() != null) {
             return ev.invocationContext();
@@ -396,134 +429,261 @@ public final class TraceAction {
         return ev.callbackContext() != null ? ev.callbackContext().invocationContext() : null;
     }
 
-    /** A sub-agent run behind an {@link AgentTool}: a {@code subtrace} node in its caller's trace. */
-    private Call startChild(String runId, String root, Pending parent, WeilEvent ev) {
-        Run owner = parent.run().owner;
-        // A sub-agent asked the trace's own question adds no node, as in Python.
-        if (root.equals(owner.root)) {
-            runs.putIfAbsent(runId, new Run(owner, root, parent.parentId()));
+    /**
+     * An agent starts: a {@code subtrace} node, {@code {"agent", "root",
+     * "wallet"}}, as the Python SDK records one, that the agent's steps
+     * follow. It hangs under the transfer that handed over to it, else after
+     * its parent agent's latest node, else under the run's base. A hand-over
+     * to a remote agent gets its {@code remote_agent} node instead, decided
+     * now so the call can name it as the parent the remote run hangs under.
+     */
+    private Call beforeAgent(WeilEvent ev) {
+        Run run = run(ev);
+        if (run == null || !run.owner.started || ev.agent() == null) {
             return null;
         }
+        String name = ev.agent().name();
         String nodeId = UUID.randomUUID().toString();
-        if (runs.putIfAbsent(runId, new Run(owner, root, nodeId)) != null) {
-            return null;
+        synchronized (run.owner) {
+            String parentId;
+            if (run.transfer != null) {
+                parentId = run.transfer;
+                run.transfer = null;
+            } else {
+                parentId = run.parentFor(parentName(ev.agent()));
+            }
+            if (ev.agent() instanceof WeilRemoteAgent) {
+                run.calls.put(agentKey(name), new Node(nodeId, parentId, null));
+                return null;
+            }
+            run.last.put(name, nodeId);
+            run.turn.remove(name);
+            run.latest = nodeId;
+            Map<String, Object> content = new LinkedHashMap<>();
+            content.put("root", run.root);
+            putWho(content, ev);
+            return addNode(run.owner, node(nodeId, parentId, "subtrace", content));
         }
-        Map<String, Object> content = new LinkedHashMap<>();
-        content.put("root", root);
-        putWho(content, ev);
-        return addNode(owner, node(nodeId, parent.parentId(), "subtrace", content));
     }
 
-    private void turn(WeilEvent ev) {
+    /**
+     * An agent ends: its parent agent's next step follows the agent's latest
+     * node. A hand-over to a remote agent ends with its node, the remote
+     * agent's reply as the result.
+     */
+    private Call afterAgent(WeilEvent ev) {
         Run run = run(ev);
-        if (run == null) {
-            return;
+        if (run == null || !run.owner.started || ev.agent() == null) {
+            return null;
+        }
+        String name = ev.agent().name();
+        String parent = parentName(ev.agent());
+        if (ev.agent() instanceof WeilRemoteAgent) {
+            Node node;
+            synchronized (run.owner) {
+                node = run.calls.remove(agentKey(name));
+                if (node == null) {
+                    return null;
+                }
+                if (parent != null && run.last.containsKey(parent)) {
+                    run.last.put(parent, node.id());
+                }
+                run.latest = node.id();
+            }
+            Map<String, Object> content = new LinkedHashMap<>();
+            content.put("remote_agent", name);
+            content.put("result", reply(invocationContext(ev), name));
+            // Taken by the agent that handed over, which this event is not about.
+            if (parent != null) {
+                content.put("agent", parent);
+            }
+            if (ev.identity() != null) {
+                content.put("wallet", ev.identity().address());
+            }
+            return addNode(run.owner, node(node.id(), node.parentId(), "remote_agent", content));
         }
         synchronized (run.owner) {
-            run.turnParent = run.last;
+            String latest = run.last.remove(name);
+            run.turn.remove(name);
+            if (latest != null && parent != null && run.last.containsKey(parent)) {
+                run.last.put(parent, latest);
+            }
         }
+        return null;
     }
 
-    private void beforeTool(WeilEvent ev) {
+    private static String parentName(com.google.adk.agents.BaseAgent agent) {
+        com.google.adk.agents.BaseAgent parent = agent.parentAgent();
+        return parent == null ? null : parent.name();
+    }
+
+    /** A model response: the tools it asks for are siblings, after this agent's latest node. */
+    private Call turn(WeilEvent ev) {
+        Run run = run(ev);
+        if (run == null || ev.agentName() == null) {
+            return null;
+        }
+        synchronized (run.owner) {
+            run.turn.put(ev.agentName(), run.parentFor(ev.agentName()));
+        }
+        return null;
+    }
+
+    private Call beforeTool(WeilEvent ev) {
         Run run = run(ev);
         if (run == null || !run.owner.started) {
+            return null;
+        }
+        String id = UUID.randomUUID().toString();
+        String link = null;
+        if (ev.tool() instanceof AgentTool agentTool) {
+            if (includesPlugins(agentTool)) {
+                link = linkSubAgent(ev, run, id);
+            } else {
+                warnUntraced(agentTool);
+            }
+        }
+        synchronized (run.owner) {
+            String agent = ev.agentName();
+            String parentId = agent != null && run.turn.containsKey(agent)
+                ? run.turn.get(agent)
+                : run.parentFor(agent);
+            run.calls.put(callKey(ev), new Node(id, parentId, link));
+        }
+        return null;
+    }
+
+    /**
+     * Leave a link to this {@link AgentTool} call in the calling session's
+     * state, which ADK copies into the sub-agent's new session: the sub-agent
+     * run claims this exact call, not one that merely asked the same thing.
+     * Written to the session's map itself, not through the tool's state, so
+     * it is no state change of the call's event and is never saved. Null
+     * when the state cannot be written; the sub-agent then keeps a trace of
+     * its own.
+     */
+    private String linkSubAgent(WeilEvent ev, Run run, String nodeId) {
+        Map<String, Object> state = sessionState(ev);
+        if (state == null) {
+            return null;
+        }
+        String link = UUID.randomUUID().toString();
+        try {
+            state.put(LINK_STATE_PREFIX + link, link);
+        } catch (RuntimeException e) {
+            return null;
+        }
+        pending.put(link, new Pending(childRoot(ev.toolArgs()), run, nodeId));
+        synchronized (run.owner) {
+            run.links.add(link);
+        }
+        return link;
+    }
+
+    /** The call is over: its sub-agent can no longer claim it, and the link leaves the state. */
+    private void unlink(WeilEvent ev, Run run, String link) {
+        if (link == null) {
             return;
         }
-        Pending child = null;
-        String id = UUID.randomUUID().toString();
+        pending.remove(link);
         synchronized (run.owner) {
-            if (ev.tool() instanceof AgentTool) {
-                child = new Pending(childRoot(ev.toolArgs()), run, id);
-            }
-            run.calls.put(callKey(ev), new Node(id, run.turnParent, child));
+            run.links.remove(link);
         }
-        if (child != null) {
-            pending.computeIfAbsent(child.root(), k -> new ConcurrentLinkedDeque<>()).add(child);
+        Map<String, Object> state = sessionState(ev);
+        if (state != null) {
+            try {
+                state.remove(LINK_STATE_PREFIX + link);
+            } catch (RuntimeException e) {
+                // left in the state, where nothing claims it any more
+            }
         }
     }
 
+    /** The calling session's own state map, which ADK copies into an agent tool's new session. */
+    private static Map<String, Object> sessionState(WeilEvent ev) {
+        com.google.adk.agents.InvocationContext ctx = invocationContext(ev);
+        return ctx == null || ctx.session() == null ? null : ctx.session().state();
+    }
+
+    /**
+     * Whether ADK hands this agent tool's agent the caller's plugins. ADK
+     * keeps the flag private; if it cannot be read, the tool counts as having
+     * them, so its sub-agent can still join the trace.
+     */
+    private static boolean includesPlugins(AgentTool tool) {
+        try {
+            Field field = AgentTool.class.getDeclaredField("includePlugins");
+            field.setAccessible(true);
+            return field.getBoolean(tool);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return true;
+        }
+    }
+
+    /** Say once, per tool, that an agent tool runs its agent with no trace or audit. */
+    private static void warnUntraced(AgentTool tool) {
+        if (WARNED.add(tool.name())) {
+            System.err.println("[weil] agent tool \"" + tool.name() + "\" runs its agent without the"
+                + " Weil plugin, so that agent's steps are not traced or audited. Make it with"
+                + " Weil.agentTool(agent), or AgentTool.create(agent, false, true).");
+        }
+    }
+
+    /**
+     * A tool ends: its {@code tool_call} node, {@code {"tool", "args",
+     * "result", "agent", "wallet"}}. A failed tool is recorded too, with
+     * {@code {"error": ...}} as its result, as the Python SDK records it; if
+     * an error callback then recovers it, that adds no second node.
+     */
     private Call afterTool(WeilEvent ev) {
         Run run = run(ev);
         if (run == null || !run.owner.started) {
             return null;
         }
+        String key = callKey(ev);
+        boolean failedNow = ev.hook() == Hook.TOOL_ERROR;
         Node node;
         synchronized (run.owner) {
-            node = run.calls.remove(callKey(ev));
+            boolean failedBefore = run.failed.remove(key);
+            node = run.calls.remove(key);
+            if (failedBefore) {
+                return null; // recorded when it failed
+            }
             if (node == null) {
                 // A tool refused before this trace saw it start.
-                node = new Node(UUID.randomUUID().toString(), run.turnParent, null);
+                String agent = ev.agentName();
+                node = new Node(UUID.randomUUID().toString(),
+                    agent != null && run.turn.containsKey(agent) ? run.turn.get(agent) : run.parentFor(agent),
+                    null);
             }
-            if (ev.hook() == Hook.AFTER_TOOL) {
-                run.last = node.id();
+            if (failedNow) {
+                // Kept until the run ends, for an after-tool that may follow a recovery.
+                run.failed.add(key);
+            }
+            if (ev.agentName() != null) {
+                run.last.put(ev.agentName(), node.id());
+            }
+            run.latest = node.id();
+            if (!failedNow && ev.callbackContext() instanceof com.google.adk.tools.ToolContext tool
+                && tool.actions().transferToAgent().isPresent()) {
+                // The agent it hands over to starts under this call.
+                run.transfer = node.id();
             }
         }
-        if (node.child() != null) {
-            Deque<Pending> waiting = pending.get(node.child().root());
-            if (waiting != null) {
-                waiting.remove(node.child());
-            }
-        }
-        if (ev.hook() != Hook.AFTER_TOOL) {
-            return null; // a failed tool ends the run, which publishes what it has
-        }
+        unlink(ev, run, node.link());
         Map<String, Object> content = new LinkedHashMap<>();
         content.put("tool", ev.toolName());
         content.put("args", jsonable(withMetadata(ev.toolArgs(), ev.toolCallId())));
-        content.put("result", jsonable(ev.toolResult()));
+        content.put("result", failedNow ? failure(ev.error()) : jsonable(ev.toolResult()));
         putWho(content, ev);
         return addNode(run.owner, node(node.id(), node.parentId(), "tool_call", content));
     }
 
-    /**
-     * A hand-over to a remote agent starts: its node is decided now, after
-     * the transfer that led to it, so the call can name it as the parent the
-     * remote agent's run hangs under.
-     */
-    private void beforeRemoteAgent(WeilEvent ev) {
-        if (!(ev.agent() instanceof WeilRemoteAgent)) {
-            return;
-        }
-        Run run = run(ev);
-        if (run == null || !run.owner.started) {
-            return;
-        }
-        synchronized (run.owner) {
-            run.calls.put(agentKey(ev.agent().name()),
-                new Node(UUID.randomUUID().toString(), run.last, null));
-        }
-    }
-
-    /** The hand-over ends: its node, with the remote agent's reply as the result. */
-    private Call afterRemoteAgent(WeilEvent ev) {
-        if (!(ev.agent() instanceof WeilRemoteAgent)) {
-            return null;
-        }
-        Run run = run(ev);
-        if (run == null || !run.owner.started) {
-            return null;
-        }
-        String name = ev.agent().name();
-        Node node;
-        synchronized (run.owner) {
-            node = run.calls.remove(agentKey(name));
-            if (node == null) {
-                return null;
-            }
-            run.last = node.id();
-        }
-        Map<String, Object> content = new LinkedHashMap<>();
-        content.put("remote_agent", name);
-        content.put("result", reply(invocationContext(ev), name));
-        // Taken by the agent that handed over, which this event is not about.
-        com.google.adk.agents.BaseAgent caller = ev.agent().parentAgent();
-        if (caller != null) {
-            content.put("agent", caller.name());
-        }
-        if (ev.identity() != null) {
-            content.put("wallet", ev.identity().address());
-        }
-        return addNode(run.owner, node(node.id(), node.parentId(), "remote_agent", content));
+    private static Map<String, Object> failure(Throwable error) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("error", error == null ? "failed"
+            : error.getClass().getSimpleName() + ": " + error.getMessage());
+        return result;
     }
 
     /** The text of the last event {@code agentName} wrote in this session, or null. */
@@ -568,6 +728,14 @@ public final class TraceAction {
      */
     private Call publish(WeilEvent ev) {
         Run run = ev.invocationId() == null ? null : runs.remove(ev.invocationId());
+        if (run != null) {
+            run.ended = true;
+            // Agent tool calls the run never saw finish: no later run may claim them.
+            synchronized (run.owner) {
+                run.links.forEach(pending::remove);
+                run.links.clear();
+            }
+        }
         if (run != null && run.owner.started) {
             ended.put(ev.invocationId(), run.traceId);
         }
@@ -706,10 +874,39 @@ public final class TraceAction {
         return ev.invocationId() == null ? null : runs.get(ev.invocationId());
     }
 
-    /** The oldest {@link AgentTool} call waiting for a sub-agent run that starts with {@code root}. */
-    private Pending claim(String root) {
-        Deque<Pending> waiting = pending.get(root);
-        return waiting == null ? null : waiting.pollFirst();
+    /**
+     * The {@link AgentTool} call that started the run with session state
+     * {@code ctx}, taken so no other run can claim it; null for a run no
+     * agent tool started. Only links in this session's own state count, and
+     * ADK puts them there only for a sub-agent's session, so a user's own run
+     * never claims another run's call. Two calls of one turn both in the state
+     * (an agent tool called twice at once) are told apart by request, then by
+     * order; either way the run lands in its caller's trace.
+     */
+    private Pending claim(com.google.adk.agents.InvocationContext ctx, String root) {
+        if (ctx == null || ctx.session() == null) {
+            return null;
+        }
+        List<String> links = new ArrayList<>();
+        for (Map.Entry<String, Object> entry : ctx.session().state().entrySet()) {
+            if (entry.getKey().startsWith(LINK_STATE_PREFIX)) {
+                links.add(entry.getKey().substring(LINK_STATE_PREFIX.length()));
+            }
+        }
+        String chosen = null;
+        for (String link : links) {
+            Pending waiting = pending.get(link);
+            if (waiting == null || waiting.run().ended) {
+                continue;
+            }
+            if (chosen == null || waiting.root().equals(root)) {
+                chosen = link;
+                if (waiting.root().equals(root)) {
+                    break;
+                }
+            }
+        }
+        return chosen == null ? null : pending.remove(chosen);
     }
 
     /** Pairs a tool's start with its end: the model's call id, else the call's own context. */

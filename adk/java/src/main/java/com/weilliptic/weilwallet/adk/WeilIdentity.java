@@ -2,6 +2,7 @@ package com.weilliptic.weilwallet.adk;
 
 import com.weilliptic.weilwallet.ContractId;
 import com.weilliptic.weilwallet.Wallet;
+import com.weilliptic.weilwallet.AuthSigner;
 import com.weilliptic.weilwallet.WeilClient;
 import com.weilliptic.weilwallet.transaction.TransactionResult;
 
@@ -65,21 +66,59 @@ public final class WeilIdentity implements AutoCloseable {
     }
 
     /**
-     * Resolve an Agent Registry API key to the agent's identity.
+     * Load an agent's masked wallet using its registry identity and auth secret key.
      *
-     * <p>{@code secretKey} is the agent auth private key, in hex, returned with
-     * the API key: it signs Sentinel's challenge for the wallet and stays in
-     * this process. The wallet is masked: no wallet private key is held
-     * locally and Sentinel signs on the agent's behalf.</p>
+     * <p>The hex-encoded {@code secretKey} stays in this process and signs the
+     * wallet challenge and each remote signing request. Sentinel holds the
+     * wallet private key and signs the transactions.</p>
      */
-    public static WeilIdentity fromApiKey(String apiKey, String secretKey)
+    public static WeilIdentity fromIdentity(String identity, String secretKey)
         throws IOException, InterruptedException {
-        return new WeilIdentity(WeilClient.fromIdentity(apiKey, secretKey), null);
+        return fromIdentity(identity, secretKey, null);
     }
 
+    public static WeilIdentity fromIdentity(String identity, String secretKey, String sentinelHost)
+        throws IOException, InterruptedException {
+        return new WeilIdentity(WeilClient.fromIdentity(identity, secretKey, sentinelHost), sentinelHost);
+    }
+
+    /** Load an agent's masked wallet using its registry identity and a custom signer. */
+    public static WeilIdentity fromIdentity(String identity, AuthSigner authSigner)
+        throws IOException, InterruptedException {
+        return fromIdentity(identity, authSigner, null);
+    }
+
+    public static WeilIdentity fromIdentity(String identity, AuthSigner authSigner, String sentinelHost)
+        throws IOException, InterruptedException {
+        return new WeilIdentity(WeilClient.fromIdentity(identity, authSigner, sentinelHost), sentinelHost);
+    }
+
+    /** @deprecated Use {@link #fromIdentity(String, String)}. */
+    @Deprecated
+    public static WeilIdentity fromApiKey(String apiKey, String secretKey)
+        throws IOException, InterruptedException {
+        return fromIdentity(apiKey, secretKey);
+    }
+
+    /** @deprecated Use {@link #fromIdentity(String, String, String)}. */
+    @Deprecated
     public static WeilIdentity fromApiKey(String apiKey, String secretKey, String sentinelHost)
         throws IOException, InterruptedException {
-        return new WeilIdentity(WeilClient.fromIdentity(apiKey, secretKey, sentinelHost), sentinelHost);
+        return fromIdentity(apiKey, secretKey, sentinelHost);
+    }
+
+    /** @deprecated Use {@link #fromIdentity(String, AuthSigner)}. */
+    @Deprecated
+    public static WeilIdentity fromApiKey(String apiKey, AuthSigner authSigner)
+        throws IOException, InterruptedException {
+        return fromIdentity(apiKey, authSigner);
+    }
+
+    /** @deprecated Use {@link #fromIdentity(String, AuthSigner, String)}. */
+    @Deprecated
+    public static WeilIdentity fromApiKey(String apiKey, AuthSigner authSigner, String sentinelHost)
+        throws IOException, InterruptedException {
+        return fromIdentity(apiKey, authSigner, sentinelHost);
     }
 
     /**

@@ -52,7 +52,7 @@ returns early before any work is done.
 
 | Type | What it is |
 |---|---|
-| `WeilIdentity` | The agent's wallet. `fromWalletFile(path)` for a local key, or `fromApiKey(key, secretKey)` for an agent minted by the Agent Registry, which holds no wallet private key locally and signs through Sentinel; `secretKey` is the agent auth key returned with the API key, used only to answer Sentinel's challenge for the wallet. `Weil.identity()` loads it from the env file |
+| `WeilIdentity` | Use `fromWalletFile(path)` for a local wallet or `fromIdentity(identity, secretKey)` for an Agent Registry wallet. You can pass an `AuthSigner` in place of the secret key. The agent authenticates the wallet lookup and each signing request. Sentinel signs the transactions. `Weil.identity()` loads the configuration from the environment. |
 | `Applet` | Which contract to talk to: `Applet.byId(contractId)`, `Applet.byName("counter::acme")`, or `Applet.systemic("auditor")` |
 | `Call` | One method invocation: `Call.to(Applet.systemic("wusd"), "balance_for").args(Map.of("addr", identity.address())).build()` |
 | `Hook` | A point in a run an action can attach to (§3) |
@@ -174,18 +174,21 @@ Each record (`AuditAction.record`) holds:
 | `agent`, `invocation`, `wallet` | when known (almost always) |
 | `trace_id` | when the run is traced: the trace it belongs to, the caller's for a served run that joined it (the trace actions must come before the audit action, as `Weil.plugin` puts them) |
 | `caller_wallet` | on an agent served over A2A: the verified caller |
-| `tool`, `args_sha256`, `result_sha256` | tool hooks |
-| `llm`, `model`, `response_sha256` | `AFTER_MODEL` |
+| `tool` | tool hooks |
+| `args_sha256`, `result_sha256` | tool hooks — **digest mode** only |
+| `llm`, `model` | `AFTER_MODEL` |
+| `response_sha256` | `AFTER_MODEL` — **digest mode** only |
 | `error` | when the event carries one |
 | `prompt` | `USER_MESSAGE` — **content mode** |
 | `args`, `result` | tool hooks — **content mode** |
 | `response`, `tool_calls` | `AFTER_MODEL` — **content mode** |
 
-`withContent()` is content mode: prompts, replies, tool arguments and results
-are stored **in the clear**, each capped at 4000 characters
-(`MAX_CONTENT_CHARS`) and marked when cut. Anyone who can read the chain can
-read them. Use `AuditAction.defaults()` instead to store only the SHA-256
-digests.
+`withContent()` is content mode, as the Python SDK records: tool arguments
+and results are stored **in the clear and in full**, and prompts and replies
+in the clear, capped at 4000 characters (`MAX_CONTENT_CHARS`) and marked when
+cut. Its records carry no digests, since the content itself is there. Anyone
+who can read the chain can read them. Use `AuditAction.defaults()` (digest
+mode) instead to store only the SHA-256 digests.
 
 `llm` is who served the call: for `ClaudeModel`, the host of the Messages API
 it talks to (`api.anthropic.com`, or `api.moonshot.ai` for Kimi through its

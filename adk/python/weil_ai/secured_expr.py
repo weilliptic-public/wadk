@@ -71,8 +71,8 @@ _TOKEN_RE = re.compile(
     r"""
     \s*(?:
         (?P<op>\|\||&&|!=|[()&|!])          # operators (|| && != rejected below)
-      | "(?P<quoted>[^"]*)"                  # "engg.acme"
-      | (?P<bare>[A-Za-z0-9_\-.:]+)          # engg.acme
+      | "(?P<quoted>[^"]*)"                  # "engg.weil"
+      | (?P<bare>[A-Za-z0-9_\-.:]+)          # engg.weil
     )
     """,
     re.VERBOSE,

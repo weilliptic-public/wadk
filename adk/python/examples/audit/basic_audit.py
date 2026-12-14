@@ -29,7 +29,7 @@ async def main() -> None:
             "wallet.wc not found. Place it next to this script, in examples/, python/, or cwd."
         )
 
-    wallet = Wallet.from_account_export_file(wallet_path)
+    wallet = Wallet.from_wallet_file(wallet_path)
 
     print("Wallet initialized from wallet.wc")
 

@@ -66,7 +66,6 @@ def setup_secure_a2a(
     service: Optional[str] = None,
     audit: bool = True,
     verify_signature: bool = True,
-    pensieve: bool = True,
 ) -> Any:
     """Patch an ADK agent tree with Weil A2A signing and audit hooks.
 
@@ -85,14 +84,33 @@ def setup_secure_a2a(
         "service": service,
         "audit": audit,
         "verify_signature": verify_signature,
-        "pensieve": pensieve,
     }
     setattr(inner, _SECURE_A2A_ATTR, config)
-    if pensieve:
-        _install_pensieve_tools(weil_agent, inner)
     _compose_agent_callbacks(weil_agent, inner, service=service, audit=audit)
     _secure_sub_agents(weil_agent, inner, audit=audit)
 
+    return agent
+
+
+def setup_pensieve_tools(agent: Any) -> Any:
+    """Install Pensieve memory tools on an ADK agent.
+
+    Tools already present on the agent are left untouched.
+    """
+    owner = _as_weil_agent(agent, "setup_pensieve_tools()")
+    inner = _inner(agent)
+    if _looks_like_remote_a2a_agent(inner):
+        return agent
+    tools = append_unique_tools(
+        getattr(inner, "tools", None) or [],
+        make_adk_pensieve_tools(owner),
+    )
+    try:
+        setattr(inner, "tools", tools)
+    except Exception:
+        if hasattr(inner, "model_copy"):
+            updated = inner.model_copy(update={"tools": tools})
+            inner.__dict__.update(updated.__dict__)
     return agent
 
 
@@ -445,21 +463,6 @@ class WeilTracePlugin(_BasePlugin):
                 await tracer.build_trace(self._owner, state, event)
             except Exception as exc:
                 state.last_error = f"{type(exc).__name__}: {exc}"
-
-
-def _install_pensieve_tools(owner: Any, agent: Any) -> None:
-    if _looks_like_remote_a2a_agent(agent):
-        return
-    tools = append_unique_tools(
-        getattr(agent, "tools", None) or [],
-        make_adk_pensieve_tools(owner),
-    )
-    try:
-        setattr(agent, "tools", tools)
-    except Exception:
-        if hasattr(agent, "model_copy"):
-            updated = agent.model_copy(update={"tools": tools})
-            agent.__dict__.update(updated.__dict__)
 
 
 class WeilA2AMiddleware:

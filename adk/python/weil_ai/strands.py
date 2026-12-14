@@ -37,6 +37,7 @@ from .adk import (
     _signed_payload_from_http_body,
 )
 from .agents.weil import (
+    _FACTORY_IDENTITY,
     _as_weil_agent,
     _audit,
     _caller_wallet,
@@ -44,7 +45,6 @@ from .agents.weil import (
     _inner,
     _own_wallet,
 )
-from .langchain import _FACTORY_IDENTITY
 from .mcp import _secured_tool_info, reset_current_wallet_addr, set_current_wallet_addr
 from .memory import append_unique_tools, make_strands_pensieve_tools
 from .tracer import (
@@ -77,14 +77,14 @@ def create_agent(
     hooks: Union[tuple[Any, ...], list[Any]] = (),
     audit: bool = True,
     verify: bool = True,
-    pensieve: bool = True,
+    pensieve: bool = False,
     **kwargs: Any,
 ) -> Any:
     """Create a Strands ``Agent`` with Weil hooks installed.
 
     Use this inside a ``@weil_ai.agent(...)`` factory. Arguments are passed to
     Strands' ``Agent(...)`` unchanged; Weil's hooks are added first, and the
-    Pensieve memory tools are added to ``tools`` unless ``pensieve=False``.
+    Pensieve memory tools are added to ``tools`` when ``pensieve=True``.
     Agents passed in ``tools`` are secured as sub-agents.
     """
     try:
@@ -97,10 +97,11 @@ def create_agent(
 
     owner = _current_identity()
     if pensieve:
-        kwargs["tools"] = append_unique_tools(
-            kwargs.get("tools"),
-            make_strands_pensieve_tools(owner),
-        )
+        memory_tools = make_strands_pensieve_tools(owner)
+        if len(args) > 2:  # Agent(model, messages, tools, ...)
+            args = (*args[:2], append_unique_tools(args[2], memory_tools), *args[3:])
+        else:
+            kwargs["tools"] = append_unique_tools(kwargs.get("tools"), memory_tools)
     weil_hooks = WeilStrandsHooks(owner, audit=audit, verify=verify)
     agent = Agent(*args, hooks=[weil_hooks, *list(hooks or [])], **kwargs)
     setattr(agent, _SECURED_FLAG, weil_hooks)
@@ -113,7 +114,6 @@ def setup_secure_strands(
     *,
     audit: bool = True,
     verify: bool = True,
-    pensieve: bool = True,
 ) -> Any:
     """Install Weil hooks on an already-created Strands agent, Graph or Swarm.
 
@@ -125,8 +125,6 @@ def setup_secure_strands(
     """
     owner = _as_weil_agent(agent, "weil_ai.strands")
     inner = _inner(owner)
-    if pensieve and _is_local_agent(inner) and getattr(inner, _SECURED_FLAG, None) is None:
-        _install_pensieve_tools(owner, inner)
     _secure_node(owner, inner, audit=audit, verify=verify)
     return agent
 
@@ -713,18 +711,6 @@ def _decode_json(value: str) -> Any:
         return json.loads(value)
     except ValueError:
         return value
-
-
-def _install_pensieve_tools(owner: Any, agent: Any) -> None:
-    registry = getattr(agent, "tool_registry", None)
-    if registry is None:
-        return
-    existing = set(registry.registry)
-    tools = [
-        tool for tool in make_strands_pensieve_tools(owner) if tool.tool_name not in existing
-    ]
-    if tools:
-        registry.process_tools(tools)
 
 
 def _current_identity() -> Any:

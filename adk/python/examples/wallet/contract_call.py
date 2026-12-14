@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Example: initialize wallet from wallet.wc and execute balance_for on a contract.
 
-Run from python/ directory so weil_wallet is importable:
+Install weil-wallet and run from the python/ directory:
   cd python && python examples/wallet/contract_call.py
-Or with PYTHONPATH set:
-  PYTHONPATH=python python examples/wallet/contract_call.py
 """
 
 import asyncio
@@ -36,7 +34,7 @@ async def main() -> None:
             "wallet.wc not found. Place it next to this script, in examples/, python/, or cwd."
         )
 
-    wallet = Wallet.from_account_export_file(wallet_path)
+    wallet = Wallet.from_wallet_file(wallet_path)
     print("Wallet initialized from wallet.wc")
 
     contract_id = ContractId(

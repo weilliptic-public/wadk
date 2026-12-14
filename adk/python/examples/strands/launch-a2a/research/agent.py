@@ -5,6 +5,9 @@ Run from examples/strands/launch-a2a:
     uvicorn research.agent:a2a_app --port 8211 --env-file .env
 """
 
+
+from functools import partial
+
 import sys
 from pathlib import Path
 
@@ -48,9 +51,12 @@ def market_snapshot(product: str) -> str:
     )
 
 
+identity = settings.required("WEIL_RESEARCH_IDENTITY")
+get_signature = partial(settings.sign_challenge, identity)
+
 @weil_ai.agent(
-    identity=settings.required("WEIL_RESEARCH_IDENTITY"),
-    secret_key=settings.required("WEIL_RESEARCH_SECRET_KEY"),
+    identity=identity,
+    auth_signer=get_signature,
     sentinel_host=settings.SENTINEL_HOST,
     verify=settings.VERIFY_SENTINEL_TLS,
 )

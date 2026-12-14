@@ -8,6 +8,9 @@ Do not commit real keys: anything written in this file ends up in git.
 """
 
 import os
+from hashlib import sha256
+
+from coincurve import PrivateKey, ecdsa
 
 from strands.models.openai import OpenAIModel
 
@@ -20,13 +23,15 @@ def _setting(name: str, value: str) -> str:
 WEIL_VENUES_IDENTITY = _setting("WEIL_VENUES_IDENTITY", "")
 WEIL_CATERING_IDENTITY = _setting("WEIL_CATERING_IDENTITY", "")
 WEIL_PLANNER_IDENTITY = _setting("WEIL_PLANNER_IDENTITY", "")
-WEIL_VENUES_SECRET_KEY = _setting("WEIL_VENUES_SECRET_KEY", "")
-WEIL_CATERING_SECRET_KEY = _setting("WEIL_CATERING_SECRET_KEY", "")
-WEIL_PLANNER_SECRET_KEY = _setting("WEIL_PLANNER_SECRET_KEY", "")
+SIGNING_KEYS = (
+    (WEIL_VENUES_IDENTITY, "WEIL_VENUES_SECRET_KEY"),
+    (WEIL_CATERING_IDENTITY, "WEIL_CATERING_SECRET_KEY"),
+    (WEIL_PLANNER_IDENTITY, "WEIL_PLANNER_SECRET_KEY"),
+)
 
 # The service each server gates callers on, and its @secured tools check.
-WEIL_VENUES_SERVICE = _setting("WEIL_VENUES_SERVICE", "engg.acme")
-WEIL_CATERING_SERVICE = _setting("WEIL_CATERING_SERVICE", "engg.acme")
+WEIL_VENUES_SERVICE = _setting("WEIL_VENUES_SERVICE", "engg.weil")
+WEIL_CATERING_SERVICE = _setting("WEIL_CATERING_SERVICE", "engg.weil")
 
 # The Sentinel every agent talks to: wallets, permission checks, audit, traces,
 # memory. Set VERIFY_SENTINEL_TLS=false only for a local self-signed certificate.
@@ -78,3 +83,19 @@ def openai_model(max_completion_tokens: int = 16000) -> OpenAIModel:
 def _is_reasoning_model(model: str) -> bool:
     # Only these accept reasoning_effort; gpt-4o and gpt-4.1 reject it.
     return model.startswith(("gpt-5", "o1", "o3", "o4"))
+
+
+def sign_challenge(identity: str, message: bytes) -> str:
+    """Sign an auth challenge using the key configured for this identity."""
+    matches = [key_var for agent_id, key_var in SIGNING_KEYS if agent_id == identity]
+    if len(matches) != 1:
+        raise ValueError("Configure exactly one signing key for this agent identity.")
+
+    auth_key_hex = os.environ[matches[0]]
+    key_bytes = bytes.fromhex(auth_key_hex)
+    auth_key = PrivateKey(key_bytes)
+    digest = sha256(message).digest()
+    der_signature = auth_key.sign(digest, hasher=None)
+    signature = ecdsa.der_to_cdata(der_signature)
+    compact = ecdsa.serialize_compact(signature)
+    return compact.hex()

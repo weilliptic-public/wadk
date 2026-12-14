@@ -3,6 +3,11 @@
 
 import json
 import os
+from hashlib import sha256
+
+
+from coincurve import PrivateKey, ecdsa
+
 import sys
 from pathlib import Path
 
@@ -70,9 +75,24 @@ class MyAgent:
 
         return response.content or ""
 
+# Example implementation: it reads the agent's secret key from an environment
+# variable. Provide your own to match wherever you keep that key (an env var,
+# a KMS, Vault, ...); it just has to return the signature for ``message``.
+def get_signature(message: bytes) -> str:
+    """Sign an agent authentication challenge."""
+    auth_key_hex = os.environ["WEIL_AGENT_SECRET_KEY"]
+    key_bytes = bytes.fromhex(auth_key_hex)
+    auth_key = PrivateKey(key_bytes)
+    digest = sha256(message).digest()
+    der_signature = auth_key.sign(digest, hasher=None)
+    signature = ecdsa.der_to_cdata(der_signature)
+    compact = ecdsa.serialize_compact(signature)
+    return compact.hex()
+
+
 @weil_ai.agent(
     identity=os.environ["WEIL_IDENTITY"],
-    secret_key=os.environ["WEIL_AGENT_SECRET_KEY"],
+    auth_signer=get_signature,
     verify=True,
 )
 def create_agent():

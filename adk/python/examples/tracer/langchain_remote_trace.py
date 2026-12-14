@@ -13,15 +13,21 @@ verify both agents append to the same trace id.
 
 from __future__ import annotations
 
+from functools import partial
 import asyncio
 import json
 import os
+from hashlib import sha256
 import socket
-import sys
 import threading
 import time
-from pathlib import Path
 from typing import Any
+
+
+from coincurve import PrivateKey, ecdsa
+
+import sys
+from pathlib import Path
 
 EXAMPLE_DIR = Path(__file__).resolve().parent
 REPO_ROOT = EXAMPLE_DIR.parents[1]
@@ -36,6 +42,22 @@ from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 
 
+def sign_challenge(identity: str, key_vars, message: bytes) -> str:
+    """Sign an auth challenge using the key configured for this identity."""
+    matches = [key_var for agent_id, key_var in key_vars if agent_id == identity]
+    if len(matches) != 1:
+        raise ValueError("Configure exactly one signing key for this agent identity.")
+
+    auth_key_hex = os.environ[matches[0]]
+    key_bytes = bytes.fromhex(auth_key_hex)
+    auth_key = PrivateKey(key_bytes)
+    digest = sha256(message).digest()
+    der_signature = auth_key.sign(digest, hasher=None)
+    signature = ecdsa.der_to_cdata(der_signature)
+    compact = ecdsa.serialize_compact(signature)
+    return compact.hex()
+
+
 # Change OPENAI_MODEL to use another model; provide credentials via environment.
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_MODEL = "gpt-5.1"
@@ -43,6 +65,10 @@ OPENAI_MODEL = "gpt-5.1"
 # Replace these placeholders with registered identities that can call Sentinel.
 PLANNER_WEIL_IDENTITY = "weil_xx"
 FULFILLMENT_WEIL_IDENTITY = "weil_xxx"
+SIGNING_KEYS = (
+    (PLANNER_WEIL_IDENTITY, "WEIL_PLANNER_SECRET_KEY"),
+    (FULFILLMENT_WEIL_IDENTITY, "WEIL_FULFILLMENT_SECRET_KEY"),
+)
 # Enable certificate verification for trusted TLS certificates. False is for
 # local/self-signed Sentinel setups only.
 VERIFY_SENTINEL_TLS = True
@@ -185,7 +211,13 @@ def install_trace_logger() -> None:
 
 
 def create_fulfillment_agent() -> Any:
-    @weil_ai.agent(identity=FULFILLMENT_WEIL_IDENTITY, secret_key=os.environ["WEIL_FULFILLMENT_SECRET_KEY"], verify=VERIFY_SENTINEL_TLS)
+    get_signature = partial(sign_challenge, FULFILLMENT_WEIL_IDENTITY, SIGNING_KEYS)
+
+    @weil_ai.agent(
+        identity=FULFILLMENT_WEIL_IDENTITY,
+        auth_signer=get_signature,
+        verify=VERIFY_SENTINEL_TLS,
+    )
     def factory() -> FulfillmentAgent:
         return FulfillmentAgent()
 
@@ -193,7 +225,13 @@ def create_fulfillment_agent() -> Any:
 
 
 def create_planner_agent() -> Any:
-    @weil_ai.agent(identity=PLANNER_WEIL_IDENTITY, secret_key=os.environ["WEIL_PLANNER_SECRET_KEY"], verify=VERIFY_SENTINEL_TLS)
+    get_signature = partial(sign_challenge, PLANNER_WEIL_IDENTITY, SIGNING_KEYS)
+
+    @weil_ai.agent(
+        identity=PLANNER_WEIL_IDENTITY,
+        auth_signer=get_signature,
+        verify=VERIFY_SENTINEL_TLS,
+    )
     def factory() -> Any:
         model = ChatOpenAI(
             model=OPENAI_MODEL,

@@ -28,7 +28,7 @@ MCP_SERVER_URL = "http://localhost:8001/mcp"
 async def run(query: str) -> None:
     # This example signs locally with the wallet export. Use an identity-backed
     # signer instead when the caller's key is held by Sentinel.
-    wallet = Wallet.from_account_export_file(
+    wallet = Wallet.from_wallet_file(
         Path(os.environ.get("WEIL_WALLET_FILE", "wallet.wc"))
     )
     headers = build_auth_headers(wallet)

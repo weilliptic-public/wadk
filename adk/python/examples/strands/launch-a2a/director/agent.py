@@ -3,13 +3,14 @@
 Start both servers first (see the README), then from examples/strands/launch-a2a
 either chat with it:
 
-    python director/agent.py
+    python -m director.agent
 
 or ask one question and exit:
 
-    python director/agent.py "Plan the launch of Aurora with Rs 2,00,000 for ads"
+    python -m director.agent "Plan the launch of Aurora with Rs 2,00,000 for ads"
 """
 
+from functools import partial
 import re
 import sys
 from pathlib import Path
@@ -57,9 +58,12 @@ def approve_headline(headline: str) -> str:
     return "Approved."
 
 
+compliance_identity = settings.required("WEIL_COMPLIANCE_IDENTITY")
+get_compliance_signature = partial(settings.sign_challenge, compliance_identity)
+
 @weil_ai.agent(
-    identity=settings.required("WEIL_COMPLIANCE_IDENTITY"),
-    secret_key=settings.required("WEIL_COMPLIANCE_SECRET_KEY"),
+    identity=compliance_identity,
+    auth_signer=get_compliance_signature,
     sentinel_host=settings.SENTINEL_HOST,
     verify=settings.VERIFY_SENTINEL_TLS,
 )
@@ -81,9 +85,12 @@ def create_compliance_agent():
 # ---- The director ---------------------------------------------------------
 
 
+director_identity = settings.required("WEIL_DIRECTOR_IDENTITY")
+get_director_signature = partial(settings.sign_challenge, director_identity)
+
 @weil_ai.agent(
-    identity=settings.required("WEIL_DIRECTOR_IDENTITY"),
-    secret_key=settings.required("WEIL_DIRECTOR_SECRET_KEY"),
+    identity=director_identity,
+    auth_signer=get_director_signature,
     sentinel_host=settings.SENTINEL_HOST,
     verify=settings.VERIFY_SENTINEL_TLS,
 )

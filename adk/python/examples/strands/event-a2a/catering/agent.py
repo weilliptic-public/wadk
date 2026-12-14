@@ -5,6 +5,9 @@ Run from examples/strands/event-a2a:
     uvicorn catering.agent:a2a_app --port 8202 --env-file .env
 """
 
+
+from functools import partial
+
 import sys
 from pathlib import Path
 
@@ -43,9 +46,12 @@ def book_catering(menu: str, guests: int, date: str) -> str:
     return f"Booked {menu} for {guests} guests on {date}. Order CT-{abs(hash((menu, date))) % 10000:04d}."
 
 
+identity = settings.required("WEIL_CATERING_IDENTITY")
+get_signature = partial(settings.sign_challenge, identity)
+
 @weil_ai.agent(
-    identity=settings.required("WEIL_CATERING_IDENTITY"),
-    secret_key=settings.required("WEIL_CATERING_SECRET_KEY"),
+    identity=identity,
+    auth_signer=get_signature,
     sentinel_host=settings.SENTINEL_HOST,
     verify=settings.VERIFY_SENTINEL_TLS,
 )

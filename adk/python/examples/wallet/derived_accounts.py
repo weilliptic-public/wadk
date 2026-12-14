@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Example: mnemonic wallet with derived accounts; confirm both can execute contract methods.
 
-Run from python/ directory:
+Install weil-wallet and run from the python/ directory:
   cd python && python examples/wallet/derived_accounts.py
-Or: PYTHONPATH=python python examples/wallet/derived_accounts.py
 """
 
 import asyncio
 import os
+
 import sys
 from pathlib import Path
 

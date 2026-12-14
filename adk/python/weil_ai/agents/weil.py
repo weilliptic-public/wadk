@@ -17,22 +17,23 @@ agent, so agent.run(), agent.invoke(), agent.ainvoke(), etc. work unchanged.
 Usage::
 
     # Option A: wrap an existing agent instance
-    agent = WeilAgent(raw_agent, private_key_path="private_key.wc")
+    agent = WeilAgent(raw_agent, wallet="wallet.wc")
     headers = agent.get_auth_headers()
     agent.invoke({"messages": [...]})
     agent.audit("invoked agent")
 
     # Option B: decorator on a factory function
-    @weil_agent
+    @weil_agent(identity="...", auth_signer=...)
     def create_agent():
         return MyAgent()
 
-    agent = create_agent()          # wallet auto-discovered from private_key.wc
+    agent = create_agent()
     agent.get_auth_headers()
 """
 
 from __future__ import annotations
 
+import contextvars
 import functools
 import inspect
 import json
@@ -41,7 +42,7 @@ import httpx
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterator, Optional, Union
+from typing import Any, Awaitable, Callable, Iterator, Optional, Union
 
 from weil_wallet import Wallet, WeilClient
 from weil_wallet.constants import SENTINEL_HOST
@@ -123,10 +124,9 @@ class WeilAgent:
         self,
         agent: Any = None,
         *,
-        private_key_path: Optional[Union[str, Path]] = None,
-        wallet: Optional[Wallet] = None,
+        wallet: Optional[Union[Wallet, str, Path]] = None,
         identity: Optional[str] = None,
-        secret_key: Optional[str] = None,
+        auth_signer: Optional[Callable[[bytes], Union[str, Awaitable[str]]]] = None,
         concurrency: Optional[int] = None,
         sentinel_host: Optional[str] = None,
         verify: bool = True,
@@ -136,16 +136,17 @@ class WeilAgent:
     ) -> None:
         """Wrap *agent* with a Weil wallet.
 
-        Exactly one of ``wallet``, ``private_key_path``, or ``identity`` must
-        be provided. The wrapped object is otherwise left untouched: method
+        Exactly one of ``wallet`` or ``identity`` must be provided. The wrapped object is otherwise left untouched: method
         calls and attribute access continue to flow to the original agent.
 
         Args:
             agent: Agent object to wrap.
-            wallet: Pre-built :class:`Wallet`.
-            private_key_path: Path to an account export JSON file.
+            wallet: A loaded :class:`Wallet`, or a path to a wallet file
+                (``wallet.wc``).
             identity: Agent identity used to resolve the wallet from Sentinel.
-            secret_key: Hex-encoded agent auth private key for identity lookup.
+            auth_signer: Required with ``identity``. Signs wallet lookup and remote
+                signing requests using secp256k1 over the SHA-256 of the supplied
+                message. Returns the 64-byte compact signature (``r || s``) as hex.
             concurrency: Max concurrent in-flight Sentinel requests.
             sentinel_host: Override Sentinel node URL. Defaults to the
                 ``SENTINEL_HOST`` environment variable, then the package
@@ -158,52 +159,20 @@ class WeilAgent:
             harden_process: With ``secure=True``, disable core dumps before
                 loading key material.
         """
-        sources = sum(x is not None for x in (wallet, private_key_path, identity))
-        if sources != 1:
-            raise ValueError(
-                "Provide exactly one of wallet=, private_key_path=, or identity=."
-            )
-        if identity is not None and not secret_key:
-            raise ValueError("secret_key is required with identity=.")
-        if secure and wallet is not None:
-            raise ValueError("secure=True requires private_key_path= or identity=.")
-
         resolved_sentinel_host = (
             sentinel_host or os.environ.get("SENTINEL_HOST") or SENTINEL_HOST
         )
-        client = None
-
-        if wallet is None and identity is not None:
-            if secure:
-                wallet = Wallet.from_secure_identity(
-                    identity,
-                    secret_key,
-                    sentinel_host=resolved_sentinel_host,
-                    verify=verify,
-                    require_lock=require_lock,
-                    harden_process=harden_process,
-                )
-            else:
-                client = _run_sync(
-                    WeilClient.from_identity(
-                        identity,
-                        secret_key,
-                        concurrency=concurrency,
-                        sentinel_host=resolved_sentinel_host,
-                        verify=verify,
-                    )
-                )
-                wallet = client._wallet
-        elif wallet is None:
-            path = Path(private_key_path)
-            if not path.is_file():
-                raise FileNotFoundError(f"Account export file not found: {path}")
-            wallet = Wallet.from_account_export_file(
-                path,
-                secure=secure,
-                require_lock=require_lock,
-                harden_process=harden_process,
-            )
+        wallet, client = _resolve_wallet(
+            wallet=wallet,
+            identity=identity,
+            auth_signer=auth_signer,
+            concurrency=concurrency,
+            sentinel_host=resolved_sentinel_host,
+            verify=verify,
+            secure=secure,
+            require_lock=require_lock,
+            harden_process=harden_process,
+        )
         object.__setattr__(self, "_agent", agent)
         object.__setattr__(self, "_wallet", wallet)
         object.__setattr__(self, "_weil_client", client)
@@ -297,7 +266,6 @@ class WeilAgent:
         service: Optional[str] = None,
         audit: bool = True,
         verify_signature: bool = True,
-        pensieve: bool = True,
     ) -> "WeilAgent":
         """Install Weil signing, verification, and audit hooks for Google ADK A2A.
 
@@ -305,7 +273,6 @@ class WeilAgent:
             service: Permission gate service name for inbound A2A calls.
             audit: Enable audit logging.
             verify_signature: Verify inbound caller signatures.
-            pensieve: Install pensieve audit tools.
 
         Returns:
             Self for method chaining.
@@ -317,8 +284,27 @@ class WeilAgent:
             service=service,
             audit=audit,
             verify_signature=verify_signature,
-            pensieve=pensieve,
         )
+        return self
+
+    def add_pensieve_tools(self) -> "WeilAgent":
+        """Install Pensieve memory tools on this ADK agent.
+
+        LangChain and Strands bind tools when the agent is created, so pass
+        ``pensieve=True`` to their ``create_agent()`` instead.
+        """
+        inner = self.inner_agent
+        module = type(inner).__module__
+        if module.startswith("google.adk") or hasattr(inner, "sub_agents"):
+            from weil_ai.adk import setup_pensieve_tools
+
+            setup_pensieve_tools(self)
+        else:
+            raise TypeError(
+                "Pensieve tools can only be added after creation on ADK agents; pass "
+                "pensieve=True to weil_ai.langchain.create_agent() or "
+                "weil_ai.strands.create_agent() instead"
+            )
         return self
 
     def app(
@@ -367,21 +353,19 @@ class WeilAgent:
         *,
         audit: bool = True,
         verify: bool = True,
-        pensieve: bool = True,
     ) -> "WeilAgent":
         """Install Weil invocation context for an existing LangChain agent.
 
         Args:
             audit: Retained for compatibility; no audit hooks are installed.
             verify: Verify TLS certificates for Sentinel connections.
-            pensieve: Install pensieve audit tools.
 
         Returns:
             Self for method chaining.
         """
         from weil_ai.langchain import setup_secure_langchain
 
-        setup_secure_langchain(self, audit=audit, verify=verify, pensieve=pensieve)
+        setup_secure_langchain(self, audit=audit, verify=verify)
         return self
 
     def to_secure_http(self, *, service: Optional[str] = None) -> Any:
@@ -398,7 +382,6 @@ class WeilAgent:
         *,
         audit: bool = True,
         verify: bool = True,
-        pensieve: bool = True,
     ) -> "WeilAgent":
         """Install Weil audit, trace and secured-tool hooks on a Strands agent.
 
@@ -408,14 +391,13 @@ class WeilAgent:
         Args:
             audit: Enable audit logging.
             verify: Verify TLS certificates for Sentinel connections.
-            pensieve: Install pensieve memory tools.
 
         Returns:
             Self for method chaining.
         """
         from weil_ai.strands import setup_secure_strands
 
-        setup_secure_strands(self, audit=audit, verify=verify, pensieve=pensieve)
+        setup_secure_strands(self, audit=audit, verify=verify)
         return self
 
     def audit(self, log: str) -> TransactionResult:
@@ -468,10 +450,6 @@ class WeilAgent:
                 sentinel_host=sentinel_host,
                 verify=object.__getattribute__(self, "_verify"),
             )
-            # A masked wallet without a local secret key delegates signing to Sentinel.
-            if wallet._source_json is not None and wallet.secret_key is None:
-                client._remote_signing = True
-
             object.__setattr__(self, "_weil_client", client)
         return client
 
@@ -878,12 +856,84 @@ def agent_http_app(agent: WeilAgent, *, service: Optional[str] = None) -> Any:
 
     return Starlette(routes=[Route("/invoke", invoke, methods=["POST"])])
 
+def _resolve_wallet(
+    *,
+    wallet: Optional[Union[Wallet, str, Path]],
+    identity: Optional[str],
+    auth_signer: Optional[Callable[[bytes], Union[str, Awaitable[str]]]],
+    concurrency: Optional[int],
+    sentinel_host: str,
+    verify: bool,
+    secure: bool,
+    require_lock: bool,
+    harden_process: bool,
+) -> tuple[Wallet, WeilClient]:
+    """Resolve the wallet from a wallet, a wallet file path or an identity, plus its client."""
+    if (wallet is None) == (identity is None):
+        raise ValueError("Provide exactly one of wallet= or identity=.")
+
+    if identity is None and auth_signer is not None:
+        raise ValueError("auth_signer requires identity=.")
+
+    if isinstance(wallet, Wallet):
+        if secure:
+            raise ValueError("secure=True requires a wallet file path or identity=.")
+    elif wallet is not None:
+        if not isinstance(wallet, (str, Path)):
+            raise TypeError("wallet must be a Wallet or a path to a wallet file.")
+        path = Path(wallet)
+        if not path.is_file():
+            raise FileNotFoundError(f"Wallet file not found: {path}")
+        wallet = Wallet.from_wallet_file(
+            path,
+            secure=secure,
+            require_lock=require_lock,
+            harden_process=harden_process,
+        )
+
+    if wallet is not None:
+        client = WeilClient(wallet, concurrency, sentinel_host=sentinel_host, verify=verify)
+        return wallet, client
+
+    if not isinstance(identity, str) or not identity.strip():
+        raise ValueError("identity must be a non-empty string.")
+    if not callable(auth_signer):
+        raise ValueError("auth_signer is required with identity=.")
+
+    client = _run_sync(
+        WeilClient.from_identity(
+            identity,
+            auth_signer=auth_signer,
+            concurrency=concurrency,
+            sentinel_host=sentinel_host,
+            verify=verify,
+            secure=secure,
+            require_lock=require_lock,
+            harden_process=harden_process,
+        )
+    )
+    return client._wallet, client
+
+
+_FACTORY_IDENTITY: contextvars.ContextVar[Optional[WeilAgent]] = contextvars.ContextVar(
+    "weil_factory_identity", default=None
+)
+
+
+@contextmanager
+def _factory_identity(agent: WeilAgent) -> Iterator[None]:
+    token = _FACTORY_IDENTITY.set(agent)
+    try:
+        yield
+    finally:
+        _FACTORY_IDENTITY.reset(token)
+
 
 def weil_agent(
-    key_or_wallet: Optional[Union[str, Path, Wallet]] = None,
+    wallet: Optional[Union[Wallet, str, Path]] = None,
     *,
     identity: Optional[str] = None,
-    secret_key: Optional[str] = None,
+    auth_signer: Optional[Callable[[bytes], Union[str, Awaitable[str]]]] = None,
     concurrency: Optional[int] = None,
     sentinel_host: Optional[str] = None,
     verify: bool = True,
@@ -893,15 +943,17 @@ def weil_agent(
 ) -> Any:
     """Decorator factory that binds a Weil wallet to an agent factory function.
 
-    Pass either a path to an account export JSON file or a pre-built
-    :class:`~weil_wallet.Wallet`. The wallet is resolved once at decoration
-    time and shared across all calls to the factory.
+    Pass either a path to a wallet file (``wallet.wc``) or a loaded
+    :class:`~weil_wallet.Wallet`, or supply ``identity=`` and ``auth_signer=``.
+    A sync factory resolves the identity at decoration time. An async factory
+    reuses the masked wallet after the first lookup. With ``secure=True``, it
+    loads a separate identity wallet for each call.
 
     Example::
 
         import weil_ai
 
-        @weil_ai.agent("account.json")
+        @weil_ai.agent("wallet.wc")
         def create_agent():
             return MyAgent()
 
@@ -916,10 +968,12 @@ def weil_agent(
         agent.audit("ran query")   # on-chain log
 
     Args:
-        key_or_wallet: Path to an account export JSON file, or a pre-built
-            :class:`~weil_wallet.Wallet`.
+        wallet: A loaded :class:`~weil_wallet.Wallet`, or a path to a wallet
+            file (``wallet.wc``).
         identity: Agent identity used to resolve a wallet from Sentinel.
-        secret_key: Hex-encoded agent auth private key for identity lookup.
+        auth_signer: Required with ``identity``. Signs wallet lookup and remote
+            signing requests using secp256k1 over the SHA-256 of the supplied
+            message. Returns the 64-byte compact signature (``r || s``) as hex.
         concurrency: Max concurrent Sentinel requests for the wrapped agent.
         sentinel_host: Override the Sentinel node URL.
         verify: Whether to verify TLS certificates.
@@ -929,76 +983,49 @@ def weil_agent(
         harden_process: With ``secure=True``, disable core dumps before loading
             key material.
     """
-    if (key_or_wallet is None) == (identity is None):
-        raise ValueError("Provide exactly one of key_or_wallet or identity=.")
-    if identity is not None and not secret_key:
-        raise ValueError("secret_key is required with identity=.")
-    if secure and isinstance(key_or_wallet, Wallet):
-        raise ValueError("secure=True requires a wallet file path or identity=.")
-
-    resolved_sentinel_host = sentinel_host or os.environ.get("SENTINEL_HOST")
-
-    if identity is not None:
-        resolved_sentinel_host = (
-            sentinel_host or os.environ.get("SENTINEL_HOST") or SENTINEL_HOST
-        )
-        if secure:
-            wallet = Wallet.from_secure_identity(
-                identity,
-                secret_key,
-                sentinel_host=resolved_sentinel_host,
-                verify=verify,
-                require_lock=require_lock,
-                harden_process=harden_process,
-            )
-        else:
-            wallet = _run_sync(
-                WeilClient.get_agent_wallet(
-                    identity,
-                    secret_key,
-                    sentinel_host=resolved_sentinel_host,
-                    verify=verify,
-                )
-            )
-    elif isinstance(key_or_wallet, Wallet):
-        wallet = key_or_wallet
-    else:
-        path = Path(key_or_wallet)
-        if not path.is_file():
-            raise FileNotFoundError(f"Account export file not found: {path}")
-        wallet = Wallet.from_account_export_file(
-            path,
-            secure=secure,
-            require_lock=require_lock,
-            harden_process=harden_process,
-        )
+    agent_options = dict(
+        concurrency=concurrency,
+        sentinel_host=sentinel_host or os.environ.get("SENTINEL_HOST") or SENTINEL_HOST,
+        verify=verify,
+    )
+    wallet_options = {
+        **agent_options,
+        "auth_signer": auth_signer,
+        "secure": secure,
+        "require_lock": require_lock,
+        "harden_process": harden_process,
+    }
 
     def decorator(fn: Any) -> Any:
-        def wrapper(*args: Any, **kwargs: Any) -> WeilAgent:
-            factory_agent = WeilAgent(
-                None,
-                wallet=wallet,
-                concurrency=concurrency,
-                sentinel_host=resolved_sentinel_host,
-                verify=verify,
-            )
-            try:
-                from weil_ai.langchain import _factory_identity
-            except Exception:
-                inner = fn(*args, **kwargs)
-            else:
-                with _factory_identity(factory_agent):
-                    inner = fn(*args, **kwargs)
-            return WeilAgent(
-                inner,
-                wallet=wallet,
-                concurrency=concurrency,
-                sentinel_host=resolved_sentinel_host,
-                verify=verify,
-            )
+        is_async = inspect.iscoroutinefunction(fn)
+        shared_wallet = None
+        if not is_async or identity is None or wallet is not None:
+            shared_wallet, client = _resolve_wallet(wallet=wallet, identity=identity, **wallet_options)
+            _run_sync(client.close())
 
-        wrapper.__name__ = getattr(fn, "__name__", "create_agent")
-        wrapper.__doc__ = fn.__doc__
+        if is_async:
+            @functools.wraps(fn)
+            async def async_wrapper(*args: Any, **kwargs: Any) -> WeilAgent:
+                nonlocal shared_wallet
+                resolved_wallet = shared_wallet
+                if resolved_wallet is None:
+                    client = await WeilClient.from_identity(identity, **wallet_options)
+                    resolved_wallet = client._wallet
+                    await client.close()
+                    if not secure:
+                        shared_wallet = resolved_wallet
+                with _factory_identity(WeilAgent(wallet=resolved_wallet, **agent_options)):
+                    inner = await fn(*args, **kwargs)
+                return WeilAgent(inner, wallet=resolved_wallet, **agent_options)
+
+            return async_wrapper
+
+        @functools.wraps(fn)
+        def wrapper(*args: Any, **kwargs: Any) -> WeilAgent:
+            with _factory_identity(WeilAgent(wallet=shared_wallet, **agent_options)):
+                inner = fn(*args, **kwargs)
+            return WeilAgent(inner, wallet=shared_wallet, **agent_options)
+
         return wrapper
 
     return decorator

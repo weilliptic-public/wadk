@@ -5,6 +5,9 @@ is set, and otherwise from the value written below. Do not commit real keys.
 """
 
 import os
+from hashlib import sha256
+
+from coincurve import PrivateKey, ecdsa
 
 from strands.models.openai import OpenAIModel
 
@@ -18,10 +21,12 @@ WEIL_DIRECTOR_IDENTITY = _setting("WEIL_DIRECTOR_IDENTITY", "")
 WEIL_COMPLIANCE_IDENTITY = _setting("WEIL_COMPLIANCE_IDENTITY", "")
 WEIL_RESEARCH_IDENTITY = _setting("WEIL_RESEARCH_IDENTITY", "")
 WEIL_MEDIA_IDENTITY = _setting("WEIL_MEDIA_IDENTITY", "")
-WEIL_DIRECTOR_SECRET_KEY = _setting("WEIL_DIRECTOR_SECRET_KEY", "")
-WEIL_COMPLIANCE_SECRET_KEY = _setting("WEIL_COMPLIANCE_SECRET_KEY", "")
-WEIL_RESEARCH_SECRET_KEY = _setting("WEIL_RESEARCH_SECRET_KEY", "")
-WEIL_MEDIA_SECRET_KEY = _setting("WEIL_MEDIA_SECRET_KEY", "")
+SIGNING_KEYS = (
+    (WEIL_DIRECTOR_IDENTITY, "WEIL_DIRECTOR_SECRET_KEY"),
+    (WEIL_COMPLIANCE_IDENTITY, "WEIL_COMPLIANCE_SECRET_KEY"),
+    (WEIL_RESEARCH_IDENTITY, "WEIL_RESEARCH_SECRET_KEY"),
+    (WEIL_MEDIA_IDENTITY, "WEIL_MEDIA_SECRET_KEY"),
+)
 
 # The service the servers gate callers on, and the @secured tools check.
 WEIL_SERVICE = _setting("WEIL_SERVICE", "engg.acme")
@@ -54,3 +59,19 @@ def openai_model() -> OpenAIModel:
         model_id=OPENAI_MODEL,
         params={"max_completion_tokens": 8000},
     )
+
+
+def sign_challenge(identity: str, message: bytes) -> str:
+    """Sign an auth challenge using the key configured for this identity."""
+    matches = [key_var for agent_id, key_var in SIGNING_KEYS if agent_id == identity]
+    if len(matches) != 1:
+        raise ValueError("Configure exactly one signing key for this agent identity.")
+
+    auth_key_hex = os.environ[matches[0]]
+    key_bytes = bytes.fromhex(auth_key_hex)
+    auth_key = PrivateKey(key_bytes)
+    digest = sha256(message).digest()
+    der_signature = auth_key.sign(digest, hasher=None)
+    signature = ecdsa.der_to_cdata(der_signature)
+    compact = ecdsa.serialize_compact(signature)
+    return compact.hex()

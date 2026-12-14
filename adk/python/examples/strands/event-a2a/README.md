@@ -18,7 +18,12 @@ factory, as in the ADK example; Weil secures it afterwards.
 **Serving side.** Each server is built with:
 
 ```python
-@weil_ai.agent(identity=os.environ["WEIL_VENUES_IDENTITY"], secret_key=os.environ["WEIL_VENUES_SECRET_KEY"])
+from functools import partial
+
+identity = settings.required("WEIL_VENUES_IDENTITY")
+get_signature = partial(settings.sign_challenge, identity)
+
+@weil_ai.agent(identity=identity, auth_signer=get_signature)
 def create_venues_agent():
     return Agent(name="venues_agent", model=..., tools=[search_venues, hold_venue])
 
@@ -41,7 +46,12 @@ check the serving agent's own wallet, as in the ADK example.
 tools (ADK: `sub_agents=[...]`), then installs Weil's hooks:
 
 ```python
-@weil_ai.agent(identity=os.environ["WEIL_PLANNER_IDENTITY"], secret_key=os.environ["WEIL_PLANNER_SECRET_KEY"])
+from functools import partial
+
+identity = settings.required("WEIL_PLANNER_IDENTITY")
+get_signature = partial(settings.sign_challenge, identity)
+
+@weil_ai.agent(identity=identity, auth_signer=get_signature)
 def create_planner_agent():
     venues_agent = weil_strands.remote_agent_tool(VENUES_URL, name="venues_agent", description="...")
     catering_agent = weil_strands.remote_agent_tool(CATERING_URL, name="catering_agent", description="...")
@@ -113,7 +123,7 @@ Then the planner (the first line loads `.env`; skip it if the values are in
 
 ```bash
 set -a; source .env; set +a
-python planner/agent.py
+python -m planner.agent
 ```
 
 That starts a chat: type a question at `You:`, read the answer, ask a follow-up
@@ -122,7 +132,7 @@ That starts a chat: type a question at `You:`, read the answer, ask a follow-up
 records and trace. To ask one question and exit instead, put it in the command:
 
 ```bash
-python planner/agent.py "Plan a team offsite in Pune for 60 people on 12 Dec"
+python -m planner.agent "Plan a team offsite in Pune for 60 people on 12 Dec"
 ```
 
 To see a refusal, run the planner with a wallet that lacks the permission: the

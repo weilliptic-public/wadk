@@ -21,10 +21,11 @@ try:
 except ImportError:  # optional: keys may be exported into the environment instead
     load_dotenv = None
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 if load_dotenv is not None:
     load_dotenv(Path(__file__).resolve().parent / ".env")
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from app.checks import exceeds_evidence
 from app.db import init_db

@@ -19,7 +19,7 @@ import struct
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Awaitable, Callable, Optional, Union
 
 from coincurve import (
     PrivateKey as Secp256k1PrivateKey,
@@ -194,7 +194,9 @@ class Wallet:
         self._added_accounts: list[Account] = []
         self._current_account_index: SelectedAccount = SelectedAccount.Derived(0)
         self._org: Optional[OrgInfo] = None
-        self._source_json: Optional[str] = None
+        self._masked = False
+        self._agent_id: Optional[str] = None
+        self._auth_signer: Optional[Callable[[bytes], Union[str, Awaitable[str]]]] = None
         self._secure_identity: bool = False
 
     # ── Constructors ──────────────────────────────────────────────────────────
@@ -393,20 +395,15 @@ class Wallet:
         w._added_accounts = added_accounts
         w._current_account_index = current
         w._org = org
-        if masked:
-            w._source_json = (
-                content
-                if isinstance(content, str)
-                else json.dumps(data, separators=(",", ":"))
-            )
+        w._masked = masked
         return w
 
     @classmethod
-    def from_secure_identity(
+    async def from_secure_identity(
         cls,
         identity: str,
-        secret_key: str,
         *,
+        auth_signer: Callable[[bytes], Union[str, Awaitable[str]]],
         sentinel_host: str,
         verify: bool = True,
         require_lock: bool = True,
@@ -415,19 +412,24 @@ class Wallet:
         """Fetch the Agent Registry wallet using native HTTPS and secure memory.
 
         The wallet response is received into mlocked memory and is never
-        exposed to HTTPX. The wallet is fetched with ``unmasked: true``, so
+        exposed to HTTPX. The wallet is fetched with ``remote_sign: false``, so
         the secret key is derived in secure memory and signing is done locally
         through the native backend, matching ``from_wallet_file(...,
         secure=True)``.
-
+        
         Args:
             identity: Agent identity whose wallet should be fetched.
-            secret_key: Hex-encoded agent auth private key for wallet retrieval.
+            auth_signer: Signs the wallet lookup message. Returns the hex of the 64-byte compact secp256k1 signature (``r || s``)
+                over the SHA-256 of the message.
             sentinel_host: Base URL of the Sentinel host to fetch the wallet from.
-            verify: Verify TLS certificates when fetching the wallet.
+            verify: Must be True for secure identity lookup.
             require_lock: Fail if mlock cannot lock the secure page.
             harden_process: Disable core dumps process-wide before fetching the wallet.
         """
+        if not callable(auth_signer):
+            raise TypeError("auth_signer must be callable.")
+        if not verify:
+            raise ValueError("Secure identity wallet lookup requires TLS verification.")
 
         if not harden_process:
             warnings.warn(
@@ -438,10 +440,10 @@ class Wallet:
         elif harden_process:
             apply_hardening()
 
-        account, (org_name, subgroup, purpose) = SecureAccount.from_identity(
+        account, (org_name, subgroup, purpose) = await SecureAccount.from_identity(
             identity,
-            secret_key,
             sentinel_host,
+            auth_signer=auth_signer,
             verify=verify,
             require_lock=require_lock,
         )
@@ -456,13 +458,6 @@ class Wallet:
                 purpose=purpose or "",
             )
         return w
-
-    @classmethod
-    def from_account_export_file(
-        cls, path: Union[str, Path], **kwargs: Any
-    ) -> "Wallet":
-        """Backward-compatible alias for wallet.wc/account export files."""
-        return cls.from_wallet_file(path, **kwargs)
 
     @classmethod
     def from_private_key_and_address(

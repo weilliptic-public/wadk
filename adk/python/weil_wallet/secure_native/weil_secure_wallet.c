@@ -115,10 +115,10 @@ fail:
 
 static int wallet_create(const unsigned char *data, size_t size, const weil_secure_metadata *metadata,
                          int require_lock, weil_secure_wallet **out, char *error) {
+    if (size != 32) { set_error(error, "invalid secret key size"); return -1; }
     EC_KEY *check = ec_from_secret(data);
     if (!check) { set_error(error, "invalid secp256k1 private key"); return -1; }
     EC_KEY_free(check);
-    if (size != 32) { set_error(error, "invalid secret key size"); return -1; }
     weil_secure_wallet *wallet = calloc(1, sizeof(*wallet));
     if (!wallet) { set_error(error, "out of memory"); return -1; }
     if (region_create(&wallet->secret, size, require_lock, error)) { region_destroy(&wallet->secret); free(wallet); return -1; }
@@ -174,7 +174,7 @@ static int decode_hex_token(const char*json,const jsmntok_t*token,unsigned char 
 static int decode_xprv(const char*s,size_t length,unsigned char key[32],unsigned char chain[32]) {
     static const char alphabet[]="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
     unsigned char raw[82]={0},hash[32],hash2[32];size_t used=1,zeros=0;int result=-1;
-    for(size_t i=0;i<length;i++){const char*p=strchr(alphabet,s[i]);unsigned carry;if(!p)goto done;carry=(unsigned)(p-alphabet);for(size_t j=0;j<used;j++){carry+=58U*raw[j];raw[j]=(unsigned char)carry;carry>>=8;}while(carry){if(used>=sizeof(raw))goto done;raw[used++]=(unsigned char)carry;carry>>=8;}}
+    for(size_t i=0;i<length;i++){const char*p=memchr(alphabet,s[i],sizeof(alphabet)-1);unsigned carry;if(!p)goto done;carry=(unsigned)(p-alphabet);for(size_t j=0;j<used;j++){carry+=58U*raw[j];raw[j]=(unsigned char)carry;carry>>=8;}while(carry){if(used>=sizeof(raw))goto done;raw[used++]=(unsigned char)carry;carry>>=8;}}
     while(zeros<length&&s[zeros]=='1')zeros++;if(used+zeros!=82)goto done;
     for(size_t i=0;i<41;i++){unsigned char c=raw[i];raw[i]=raw[81-i];raw[81-i]=c;}
     SHA256(raw,78,hash);SHA256(hash,32,hash2);if(memcmp(hash2,raw+78,4)||raw[45])goto done;
@@ -237,7 +237,16 @@ WEIL_SECURE_API int weil_secure_harden_process(char error[WEIL_SECURE_ERROR_SIZE
 WEIL_SECURE_API int weil_secure_wallet_from_key_fd(int fd,const char*address,int require_lock,weil_secure_wallet**out,char*error) {
     secure_region input={0};ssize_t total=0;unsigned char secret[32];weil_secure_metadata metadata={0};int result=-1;
     if(!address||strlen(address)>=sizeof(metadata.address)){set_error(error,"invalid address");return-1;}strcpy(metadata.address,address);
-    if(region_create(&input,65,require_lock,error))goto done;while(total<65){ssize_t n=read(fd,input.data+total,(size_t)(65-total));if(n<0&&errno==EINTR)continue;if(n<=0)break;total+=n;}while(total>0&&strchr("\n\r \t",input.data[total-1]))total--;
+    if(region_create(&input,65,require_lock,error))goto done;
+    for (;;) {
+        ssize_t n = read(fd, input.data + total, input.data_len - total);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) { set_error(error, "read key: %s", strerror(errno)); goto done; }
+        if (!n) break;
+        total += n;
+        while (total > 64 && memchr("\n\r \t", input.data[total-1], 4)) total--;
+        if (total > 64) break;
+    }
     if(total!=64){set_error(error,"key file must contain 64 hexadecimal characters");goto done;}for(int i=0;i<32;i++){int h=hex_value(input.data[i*2]),l=hex_value(input.data[i*2+1]);if(h<0||l<0){set_error(error,"invalid hexadecimal key");goto done;}secret[i]=(unsigned char)((h<<4)|l);}result=wallet_create(secret,32,&metadata,require_lock,out,error);
 done:wipe(secret,32);wipe(&metadata,sizeof(metadata));region_destroy(&input);return result;
 }
@@ -252,14 +261,24 @@ typedef struct{unsigned char*data;size_t length,capacity;}curl_buffer;
 static size_t receive(char*data,size_t size,size_t count,void*context){curl_buffer*b=context;size_t n;if(size&&count>SIZE_MAX/size)return 0;n=size*count;if(n>b->capacity-b->length)return 0;memcpy(b->data+b->length,data,n);b->length+=n;return n;}
 static int append_json(unsigned char*out,size_t cap,size_t*used,const char*s){for(;*s;s++){unsigned char c=*s;const char*e=NULL;if(c=='"')e="\\\"";else if(c=='\\')e="\\\\";else if(c=='\n')e="\\n";else if(c=='\r')e="\\r";else if(c=='\t')e="\\t";if(e){for(;*e;e++){if(*used>=cap)return-1;out[(*used)++]=*e;}}else{if(c<0x20||*used>=cap)return-1;out[(*used)++]=c;}}return 0;}
 static int field(unsigned char*out,size_t cap,size_t*used,const char*name,const char*value,int comma){if(*used+5>=cap)return-1;if(comma)out[(*used)++]=',';out[(*used)++]='"';if(append_json(out,cap,used,name))return-1;out[(*used)++]='"';out[(*used)++]=':';out[(*used)++]='"';if(append_json(out,cap,used,value)||*used>=cap)return-1;out[(*used)++]='"';return 0;}
-static int unwrap(unsigned char*data,size_t*length){size_t start=0,end=*length,w=0;while(start<end&&strchr(" \n\r\t",data[start]))start++;while(end>start&&strchr(" \n\r\t",data[end-1]))end--;if(start<end&&data[start]=='{'){memmove(data,data+start,end-start);*length=end-start;return 0;}if(end-start<2||data[start]!='"'||data[end-1]!='"')return-1;for(size_t r=start+1;r<end-1;r++){unsigned char c=data[r];if(c!='\\'){data[w++]=c;continue;}if(++r>=end-1)return-1;c=data[r];if(c=='"'||c=='\\'||c=='/')data[w++]=c;else if(c=='b')data[w++]='\b';else if(c=='f')data[w++]='\f';else if(c=='n')data[w++]='\n';else if(c=='r')data[w++]='\r';else if(c=='t')data[w++]='\t';else return-1;}*length=w;return 0;}
+static int unwrap(unsigned char*data,size_t*length){size_t start=0,end=*length,w=0;
+    if(memchr(data,0,end))return-1;
+    while(start<end&&strchr(" \n\r\t",data[start]))start++;while(end>start&&strchr(" \n\r\t",data[end-1]))end--;if(start<end&&data[start]=='{'){memmove(data,data+start,end-start);*length=end-start;return 0;}if(end-start<2||data[start]!='"'||data[end-1]!='"')return-1;for(size_t r=start+1;r<end-1;r++){unsigned char c=data[r];if(c!='\\'){data[w++]=c;continue;}if(++r>=end-1)return-1;c=data[r];if(c=='"'||c=='\\'||c=='/')data[w++]=c;else if(c=='b')data[w++]='\b';else if(c=='f')data[w++]='\f';else if(c=='n')data[w++]='\n';else if(c=='r')data[w++]='\r';else if(c=='t')data[w++]='\t';else return-1;}*length=w;return 0;}
 
 WEIL_SECURE_API int weil_secure_wallet_from_identity(const char*identity,const char*endpoint,const char*challenge,const char*signature,int verify_tls,int require_lock,weil_secure_wallet**out,char*error){
     secure_region request={0},response={0};size_t used=0;CURL*curl=NULL;CURLcode code;struct curl_slist*headers=NULL;curl_buffer buffer;long status=0;int result=-1;
+    if(!verify_tls){set_error(error,"secure identity wallet lookup requires TLS verification");return-1;}
     if(!identity||!endpoint||!challenge||!signature||strncmp(endpoint,"https://",8)){set_error(error,"HTTPS endpoint, identity, challenge and signature required");return-1;}if(region_create(&request,16384,require_lock,error)||region_create(&response,1024*1024,require_lock,error))goto done;
-    request.data[used++]='{';if(field(request.data,request.data_len,&used,"identity",identity,0))goto large;if(field(request.data,request.data_len,&used,"challenge",challenge,1)||field(request.data,request.data_len,&used,"signature",signature,1))goto large;if(request.data_len-used<64)goto large;request.data[used++]=',';request.data[used++]='"';memcpy(request.data+used,"unmasked",8);used+=8;request.data[used++]='"';request.data[used++]=':';request.data[used++]='t';request.data[used++]='r';request.data[used++]='u';request.data[used++]='e';request.data[used++]='}';
+    request.data[used++]='{';
+    if(field(request.data,request.data_len,&used,"identity",identity,0)||
+       field(request.data,request.data_len,&used,"challenge",challenge,1)||
+       field(request.data,request.data_len,&used,"signature",signature,1))goto large;
+    static const char suffix[] = ",\"remote_sign\":false}";
+    if(request.data_len-used < sizeof(suffix)-1)goto large;
+    memcpy(request.data+used,suffix,sizeof(suffix)-1);
+    used+=sizeof(suffix)-1;
     if(curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK){set_error(error,"curl initialization failed");goto done;}curl=curl_easy_init();if(!curl){set_error(error,"curl initialization failed");goto done;}headers=curl_slist_append(headers,"Content-Type: application/json");headers=curl_slist_append(headers,"Accept: application/json");buffer=(curl_buffer){response.data,0,response.data_len};
-    curl_easy_setopt(curl,CURLOPT_URL,endpoint);curl_easy_setopt(curl,CURLOPT_POST,1L);curl_easy_setopt(curl,CURLOPT_POSTFIELDS,request.data);curl_easy_setopt(curl,CURLOPT_POSTFIELDSIZE,(long)used);curl_easy_setopt(curl,CURLOPT_HTTPHEADER,headers);curl_easy_setopt(curl,CURLOPT_WRITEFUNCTION,receive);curl_easy_setopt(curl,CURLOPT_WRITEDATA,&buffer);curl_easy_setopt(curl,CURLOPT_FOLLOWLOCATION,0L);curl_easy_setopt(curl,CURLOPT_PROTOCOLS,CURLPROTO_HTTPS);curl_easy_setopt(curl,CURLOPT_CONNECTTIMEOUT,15L);curl_easy_setopt(curl,CURLOPT_TIMEOUT,60L);curl_easy_setopt(curl,CURLOPT_SSL_VERIFYPEER,verify_tls?1L:0L);curl_easy_setopt(curl,CURLOPT_SSL_VERIFYHOST,verify_tls?2L:0L);curl_easy_setopt(curl,CURLOPT_NOSIGNAL,1L);
+    curl_easy_setopt(curl,CURLOPT_URL,endpoint);curl_easy_setopt(curl,CURLOPT_POST,1L);curl_easy_setopt(curl,CURLOPT_POSTFIELDS,request.data);curl_easy_setopt(curl,CURLOPT_POSTFIELDSIZE,(long)used);curl_easy_setopt(curl,CURLOPT_HTTPHEADER,headers);curl_easy_setopt(curl,CURLOPT_WRITEFUNCTION,receive);curl_easy_setopt(curl,CURLOPT_WRITEDATA,&buffer);curl_easy_setopt(curl,CURLOPT_FOLLOWLOCATION,0L);curl_easy_setopt(curl,CURLOPT_PROTOCOLS,CURLPROTO_HTTPS);curl_easy_setopt(curl,CURLOPT_CONNECTTIMEOUT,15L);curl_easy_setopt(curl,CURLOPT_TIMEOUT,60L);curl_easy_setopt(curl,CURLOPT_SSL_VERIFYPEER,1L);curl_easy_setopt(curl,CURLOPT_SSL_VERIFYHOST,2L);curl_easy_setopt(curl,CURLOPT_NOSIGNAL,1L);
     code=curl_easy_perform(curl);if(code!=CURLE_OK){set_error(error,"wallet request: %s",curl_easy_strerror(code));goto done;}curl_easy_getinfo(curl,CURLINFO_RESPONSE_CODE,&status);if(status!=200){size_t preview=buffer.length<200?buffer.length:200;set_error(error,"wallet request HTTP %ld: %.*s",status,(int)preview,(const char*)response.data);goto done;}if(unwrap(response.data,&buffer.length)){set_error(error,"invalid wallet response");goto done;}
     result=parse_wallet(response.data,(size_t)buffer.length,require_lock,out,error);
     goto done;

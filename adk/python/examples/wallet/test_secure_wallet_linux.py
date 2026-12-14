@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Functional and core-dump test for the Linux secure wallet backend.
 
-Loads the wallet securely (native secure memory) either from a wallet.wc file
-or from the Agent Registry via an agent identity (masked wallet + remote signing).
+Loads a wallet.wc file or fetches an unmasked wallet from the Agent Registry.
+Both paths sign locally using the native secure-memory wallet.
 
 Examples:
     python examples/wallet/test_secure_wallet_linux.py --wallet wallet.wc
@@ -15,17 +15,38 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import platform
-import sys
 import time
+from hashlib import sha256
 from pathlib import Path
+
+
+from coincurve import PrivateKey, ecdsa
+
+import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from weil_ai import WeilAgent
 from weil_wallet import Wallet
+
+
+# Example implementation: it reads the agent's secret key from an environment
+# variable. Provide your own to match wherever you keep that key (an env var,
+# a KMS, Vault, ...); it just has to return the signature for ``message``.
+def get_signature(message: bytes) -> str:
+    """Sign an agent authentication challenge."""
+    auth_key_hex = os.environ["WEIL_AGENT_SECRET_KEY"]
+    key_bytes = bytes.fromhex(auth_key_hex)
+    auth_key = PrivateKey(key_bytes)
+    digest = sha256(message).digest()
+    der_signature = auth_key.sign(digest, hasher=None)
+    signature = ecdsa.der_to_cdata(der_signature)
+    compact = ecdsa.serialize_compact(signature)
+    return compact.hex()
 
 
 def parse_args() -> argparse.Namespace:
@@ -64,13 +85,13 @@ def main() -> None:
     # produce a core. The key mapping itself remains locked and MADV_DONTDUMP.
     harden = args.mode != "inspect-core"
     if args.identity is not None:
-        wallet = Wallet.from_secure_identity(
+        wallet = asyncio.run(Wallet.from_secure_identity(
             args.identity,
-            os.environ["WEIL_AGENT_SECRET_KEY"],
+            auth_signer=get_signature,
             sentinel_host=args.sentinel,
             require_lock=True,
             harden_process=harden,
-        )
+        ))
         remote = True
     else:
         wallet = Wallet.from_wallet_file(

@@ -8,9 +8,14 @@ from __future__ import annotations
 
 import json
 import os
+from hashlib import sha256
+from typing import Any
+
+
+from coincurve import PrivateKey, ecdsa
+
 import sys
 from pathlib import Path
-from typing import Any
 
 EXAMPLE_DIR = Path(__file__).resolve().parent
 REPO_ROOT = EXAMPLE_DIR.parents[1]
@@ -129,7 +134,17 @@ def install_trace_logger() -> None:
 
 
 def create_store_agent(identity: str, secret_key: str):
-    @weil_ai.agent(identity=identity, secret_key=secret_key, verify=VERIFY_SENTINEL_TLS)
+    key_bytes = bytes.fromhex(secret_key)
+    auth_key = PrivateKey(key_bytes)
+
+    def get_signature(message: bytes) -> str:
+        digest = sha256(message).digest()
+        der_signature = auth_key.sign(digest, hasher=None)
+        signature = ecdsa.der_to_cdata(der_signature)
+        compact = ecdsa.serialize_compact(signature)
+        return compact.hex()
+
+    @weil_ai.agent(identity=identity, auth_signer=get_signature, verify=VERIFY_SENTINEL_TLS)
     def factory():
         api_key = OPENAI_API_KEY or os.environ.get("OPENAI_API_KEY", "")
         if not api_key:

@@ -6,14 +6,15 @@
 - compress: JSON-serialize a value and GZIP-compress it
 """
 
-import hashlib
+import asyncio
 import gzip
+import hashlib
+import inspect
 import json
 import time
-from typing import Any
+from typing import Any, Awaitable, Callable, Union
 
 from coincurve import PublicKey as Secp256k1PublicKey
-from coincurve import PrivateKey, ecdsa
 
 
 def hash_sha256(buf: bytes) -> bytes:
@@ -56,11 +57,35 @@ def value_to_sorted_dict(value: Any) -> dict[str, Any]:
     return dict(sorted(value.items()))
 
 
-def sign_challenge(secret_key: str, identity: str, challenge: str) -> str:
+def auth_message(identity: str, challenge: str) -> bytes:
+    """Return the raw framed bytes passed to the auth signer.
+
+    The callback must sign the SHA-256 digest of these bytes using secp256k1
+    ECDSA. Return the 64-byte compact signature (r || s) as 128 hex characters,
+    omitting the recovery ID and any 0x prefix.
+    """
     fields = (b"WEIL-GETID-V1", identity.encode(), challenge.encode())
     message = b"".join(len(field).to_bytes(4, "big") + field for field in fields)
-    key = PrivateKey(bytes.fromhex(secret_key.strip()))
-    return ecdsa.serialize_compact(ecdsa.der_to_cdata(key.sign(message))).hex()
+    return message
+
+
+async def _sign_agent_auth(
+    auth_signer: Callable[[bytes], Union[str, Awaitable[str]]], message: bytes
+) -> str:
+    """Return the signer's hex-encoded signature for ``message``.
+
+    Run synchronous signers in a worker thread and await any awaitable result.
+    """
+    if inspect.iscoroutinefunction(auth_signer):
+        signature = await auth_signer(message)
+    else:
+        # A sync signer may block on a KMS or Vault request.
+        signature = await asyncio.to_thread(auth_signer, message)
+        if inspect.isawaitable(signature):
+            signature = await signature
+    if not isinstance(signature, str):
+        raise TypeError("auth_signer must return a hex string.")
+    return signature
 
 
 def parse_challenge(response: Any) -> str:

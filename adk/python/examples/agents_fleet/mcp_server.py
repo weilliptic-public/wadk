@@ -8,10 +8,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import uvicorn
+from dotenv import load_dotenv
 from fastmcp import FastMCP
 from weil_ai.mcp import audit, secured, weil_middleware
+from weil_wallet.constants import SENTINEL_HOST
 
 from agents_fleet import tools
+
+load_dotenv(Path(__file__).with_name(".env"), override=True)
 
 mcp = FastMCP("agents-fleet")
 
@@ -94,7 +98,9 @@ async def safe_command_execution(command: str) -> str:
 
 
 app = mcp.http_app(transport="streamable-http")
-app.add_middleware(weil_middleware())
+app.add_middleware(
+    weil_middleware(sentinel_host=os.environ.get("SENTINEL_HOST") or SENTINEL_HOST)
+)
 
 
 if __name__ == "__main__":

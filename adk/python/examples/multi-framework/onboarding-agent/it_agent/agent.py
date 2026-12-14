@@ -2,19 +2,24 @@
 
 Callers must be signed (401) and hold IT_SERVICE (403).
 """
+from functools import partial
 import os
+
+
+from langchain_openai import ChatOpenAI
+
+
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from langchain_openai import ChatOpenAI
-
 import weil_ai
 import weil_ai.langchain as weil_langchain
 
 from it_agent.tools import TOOLS
-from shared.config import IT_AGENT_URL, IT_SERVICE, MODEL
+from shared.config import IT_AGENT_URL, IT_SERVICE, MODEL, sign_challenge
+
 
 SYSTEM_PROMPT = """You are the IT Agent. You set up and remove employee access.
 
@@ -49,7 +54,14 @@ class ITAgent:
         return out["messages"][-1].content
 
 
-@weil_ai.agent(identity=os.environ["IT_AGENT_API_KEY"], secret_key=os.environ["WEIL_IT_SECRET_KEY"], verify=True)
+identity = os.environ["IT_AGENT_API_KEY"]
+get_signature = partial(sign_challenge, identity)
+
+@weil_ai.agent(
+    identity=identity,
+    auth_signer=get_signature,
+    verify=True,
+)
 def build_agent():
     return ITAgent()
 

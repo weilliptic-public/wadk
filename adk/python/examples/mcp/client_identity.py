@@ -7,14 +7,19 @@ server's weil_middleware() verifies before @secured runs.
 
 Usage:
     export OPENAI_API_KEY=...
-    export WEIL_IDENTITY=...
+    export WEIL_IDENTITY=... WEIL_AGENT_SECRET_KEY=...
+    export WEIL_IDENTITY_2=... WEIL_AGENT_SECRET_KEY_2=...
     python examples/mcp/server.py             # in one terminal
     python examples/mcp/client_identity.py      # in another
 """
 
+from functools import partial
 import asyncio
 import os
+from hashlib import sha256
 
+
+from coincurve import PrivateKey, ecdsa
 import weil_ai
 from langchain_mcp_adapters.tools import load_mcp_tools
 from langchain_openai import ChatOpenAI
@@ -22,8 +27,26 @@ from langgraph.prebuilt import create_react_agent
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
-MCP_SERVER_URL = "http://localhost:8001/mcp"
 
+def sign_challenge(identity: str, message: bytes) -> str:
+    """Sign an auth challenge using the key configured for this identity."""
+    auth_key_hex = os.environ[SIGNING_KEYS[identity]]
+    key_bytes = bytes.fromhex(auth_key_hex)
+    auth_key = PrivateKey(key_bytes)
+    digest = sha256(message).digest()
+    der_signature = auth_key.sign(digest, hasher=None)
+    signature = ecdsa.der_to_cdata(der_signature)
+    compact = ecdsa.serialize_compact(signature)
+    return compact.hex()
+
+
+MCP_SERVER_URL = "http://localhost:8001/mcp"
+IDENTITY = os.environ["WEIL_IDENTITY"]
+IDENTITY_2 = os.environ["WEIL_IDENTITY_2"]
+SIGNING_KEYS = {
+    IDENTITY: "WEIL_AGENT_SECRET_KEY",
+    IDENTITY_2: "WEIL_AGENT_SECRET_KEY_2",
+}
 
 
 # step 0
@@ -45,11 +68,23 @@ class MyAgent:
 
 
 # step 1
-@weil_ai.agent(identity=os.environ["WEIL_IDENTITY"], secret_key=os.environ["WEIL_AGENT_SECRET_KEY"], verify=True)
+get_signature = partial(sign_challenge, IDENTITY)
+
+@weil_ai.agent(
+    identity=IDENTITY,
+    auth_signer=get_signature,
+    verify=True,
+)
 def create_agent():
     return MyAgent()
 
-@weil_ai.agent(identity=os.environ["WEIL_IDENTITY_2"], secret_key=os.environ["WEIL_AGENT_SECRET_KEY_2"], verify=True)
+get_second_signature = partial(sign_challenge, IDENTITY_2)
+
+@weil_ai.agent(
+    identity=IDENTITY_2,
+    auth_signer=get_second_signature,
+    verify=True,
+)
 def create_agent2():
     return MyAgent()
 
@@ -60,7 +95,7 @@ async def main() -> None:
     agent2 = create_agent2()
 
     # Sign the four X-* headers with the identity-resolved wallet.
-    headers = agent.get_auth_headers()
+    headers = await agent.aget_auth_headers()
 
     async with streamablehttp_client(MCP_SERVER_URL, headers=headers) as (r, w, _):
         async with ClientSession(r, w) as session:

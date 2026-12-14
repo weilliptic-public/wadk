@@ -56,7 +56,7 @@ in `settings.py`):
 
 ```bash
 set -a; source .env; set +a
-python director/agent.py
+python -m director.agent
 ```
 
 That starts a chat; the director remembers the conversation, so you can plan
@@ -76,7 +76,7 @@ approved rewrite. Each question is its own run, with its own audit records and
 trace. To ask one question and exit instead, put it in the command:
 
 ```bash
-python director/agent.py "Plan the launch of Aurora with Rs 2,00,000 for ads"
+python -m director.agent "Plan the launch of Aurora with Rs 2,00,000 for ads"
 ```
 
 ## Try a refusal

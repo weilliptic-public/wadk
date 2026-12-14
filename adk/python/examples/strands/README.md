@@ -4,7 +4,8 @@ The Strands Agents equivalent of the [Google ADK](../google-adk) and
 [LangChain](../langchain) secure setups.
 
 Use normal Strands tools and agents, but create the agent through Weil's Strands
-helper inside a Weil identity:
+helper inside a Weil identity. Define `get_signature` using the
+[agent identity signing example](../README.md#agent-identity-signing).
 
 ```python
 @tool
@@ -13,7 +14,7 @@ def multiply(a: int, b: int) -> int:
     return a * b
 
 
-@weil_ai.agent(identity="weil_...", secret_key=os.environ["WEIL_AGENT_SECRET_KEY"])
+@weil_ai.agent(identity="weil_...", auth_signer=get_signature)
 def create_math_agent():
     return weil_ai.strands.create_agent(model=model, tools=[add, multiply])
 ```
@@ -39,7 +40,7 @@ result, and is recorded in the trace and audit the same way.
 For an agent created some other way, wrap it and install the hooks:
 
 ```python
-agent = weil_ai.WeilAgent(Agent(...), identity="weil_...", secret_key=os.environ["WEIL_AGENT_SECRET_KEY"])
+agent = weil_ai.WeilAgent(Agent(...), identity="weil_...", auth_signer=get_signature)
 agent.setup_secure_strands()
 ```
 

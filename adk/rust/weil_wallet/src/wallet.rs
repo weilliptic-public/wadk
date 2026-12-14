@@ -20,6 +20,7 @@
 
 use crate::constants::SENTINEL_HOST;
 use crate::utils::hash_sha256;
+use crate::AuthSigner;
 use bip32::{ChildNumber, ExtendedPrivateKey};
 use libsecp256k1::{Message, PublicKey, SecretKey};
 use serde::{Deserialize, Serialize};
@@ -164,7 +165,7 @@ impl Account {
     /// we have only public keys and cant derive the secret keys from
     /// masked xprv. Accounts built here therefore hold `secret_key: None` and
     /// cannot sign locally — [`Account::get_secret_key`] panics on them by
-    /// design, and signing must be routed through [`Wallet::remote_sign`].
+    /// design. Use [`crate::WeilClient::from_identity`] for remote signing.
     fn from_public_key_hex(pk_hex: &str, address: String) -> anyhow::Result<Self> {
         let pk_bytes =
             hex::decode(pk_hex).map_err(|e| anyhow::anyhow!("invalid public_key hex: {}", e))?;
@@ -199,7 +200,9 @@ impl Account {
     pub fn sign(&self, buf: &[u8]) -> anyhow::Result<String> {
         let digest = hash_sha256(buf);
         let msg = Message::parse_slice(&digest)?;
-        let secret_key = self.get_secret_key();
+        let secret_key = self.secret_key.as_ref().ok_or_else(|| {
+            anyhow::anyhow!("account has no local signing key, use WeilClient::from_identity")
+        })?;
         let (sig, _) = libsecp256k1::sign(&msg, secret_key);
         Ok(hex::encode(sig.serialize()))
     }
@@ -219,7 +222,6 @@ pub struct Wallet {
     added_accounts: Vec<Account>,
     current_account_index: SelectedAccount,
     org: Option<OrgInfo>,
-    wallet_file: Option<Value>,
 }
 
 impl Wallet {
@@ -345,21 +347,19 @@ impl Wallet {
             added_accounts,
             current_account_index,
             org,
-            wallet_file: None,
         })
     }
 
     /// Load a [`Wallet`] using an agent identity.
     ///
-    /// Fetches the wallet JSON from the sentinel `/get_agent_wallet` endpoint,
+    /// Fetches the masked wallet JSON from Sentinel's `/get_agent_wallet` endpoint,
     /// then parses and constructs the wallet.
     pub async fn from_identity(
         identity: &str,
-        secret_key: &str,
+        auth_signer: &dyn AuthSigner,
         sentinel_host: Option<String>,
     ) -> anyhow::Result<Self> {
-        let wallet_json =
-            Self::get_agent_wallet(identity, secret_key, false, sentinel_host).await?;
+        let wallet_json = Self::get_agent_wallet(identity, auth_signer, sentinel_host).await?;
         let wf: Value = serde_json::from_str(&wallet_json)
             .map_err(|e| anyhow::anyhow!("failed to parse wallet JSON from sentinel: {}", e))?;
 
@@ -444,32 +444,38 @@ impl Wallet {
             added_accounts,
             current_account_index,
             org: orginfo,
-            wallet_file: Some(wf),
         })
     }
 
-    /// Fetch the wallet JSON for an agent identity from sentinel.
+    /// Fetch the wallet JSON for an agent identity from Sentinel.
     ///
-    /// Requests a signed challenge, signs it with the agent auth private key,
-    /// then POSTs `{ identity, challenge, signature, unmasked }` to
-    /// `/get_agent_wallet`. The endpoint returns either a JSON string (the
-    /// wallet file contents) or an error object. Non-JSON responses are treated
+    /// Requests a signed challenge, signs it with the agent's [`AuthSigner`],
+    /// then POSTs `{ identity, challenge, signature, remote_sign }` to
+    /// `/get_agent_wallet`. With `remote_sign` set to true, Sentinel returns the
+    /// masked wallet as a JSON object or string. Non-JSON responses are treated
     /// as error messages.
     async fn get_agent_wallet(
         identity: &str,
-        secret_key: &str,
-        unmasked: bool,
+        auth_signer: &dyn AuthSigner,
         sentinel_host: Option<String>,
     ) -> anyhow::Result<String> {
-        let sentinel_host = sentinel_host.unwrap_or_else(|| SENTINEL_HOST.to_string());
-        let client = reqwest::Client::builder().build()?;
-        let challenge = Self::get_agent_wallet_challenge(identity, &sentinel_host, &client).await?;
-        let signature = Self::sign_agent_wallet_challenge(secret_key, identity, &challenge)?;
+        let sentinel_host = sentinel_host
+            .as_deref()
+            .unwrap_or(SENTINEL_HOST)
+            .trim_end_matches('/');
+        let client = reqwest::Client::new();
+        let challenge = Self::get_agent_wallet_challenge(identity, sentinel_host, &client).await?;
+        // Sign the Sentinel wallet lookup challenge with the agent auth key.
+        // Length-prefixed fields bind the signature to this identity, and the
+        // WEIL-GETID-V1 tag separates wallet lookup from remote signing.
+        let message =
+            Self::encode_fields(&[b"WEIL-GETID-V1", identity.as_bytes(), challenge.as_bytes()]);
+        let signature = auth_signer.sign(message).await?;
         let payload = serde_json::json!({
             "identity": identity,
             "challenge": challenge,
             "signature": signature,
-            "unmasked": unmasked,
+            "remote_sign": true,
         });
         let url = format!("{}/get_agent_wallet", sentinel_host);
 
@@ -519,7 +525,7 @@ impl Wallet {
     /// Requests a fresh challenge bound to an agent identity.
     ///
     /// The challenge is short-lived and must be signed before the wallet lookup
-    /// request. It prevents replay of a previously observed signature.
+    /// request. Its expiry limits how long a signature can be replayed.
     async fn get_agent_wallet_challenge(
         identity: &str,
         sentinel_host: &str,
@@ -549,29 +555,6 @@ impl Wallet {
             .and_then(Value::as_str)
             .map(str::to_string)
             .ok_or_else(|| anyhow::anyhow!("agent wallet challenge response missing challenge"))
-    }
-
-    /// Signs the Sentinel wallet-recovery challenge with the agent auth key.
-    ///
-    /// The signed message is domain-separated as
-    /// `WEIL-GETID-V1 || identity || challenge`, using length-prefixed fields.
-    /// This prevents the signature from being replayed for another identity or
-    /// another protocol that accepts raw challenge signatures.
-    fn sign_agent_wallet_challenge(
-        secret_key: &str,
-        identity: &str,
-        challenge: &str,
-    ) -> anyhow::Result<String> {
-        let secret_bytes = hex::decode(secret_key.trim())
-            .map_err(|e| anyhow::anyhow!("invalid agent auth secret key hex: {}", e))?;
-        let secret_key = SecretKey::parse_slice(&secret_bytes)
-            .map_err(|e| anyhow::anyhow!("invalid agent auth secret key: {}", e))?;
-        let signed_message =
-            Self::encode_fields(&[b"WEIL-GETID-V1", identity.as_bytes(), challenge.as_bytes()]);
-        let digest = hash_sha256(&signed_message);
-        let msg = Message::parse_slice(&digest)?;
-        let (sig, _) = libsecp256k1::sign(&msg, &secret_key);
-        Ok(hex::encode(sig.serialize()))
     }
 
     /// Encodes variable-length fields as 4-byte big-endian length plus bytes.
@@ -659,48 +642,6 @@ impl Wallet {
     /// hex-encoded compact (64-byte) signature.
     pub fn sign(&self, buf: &[u8]) -> anyhow::Result<String> {
         self.current_account().sign(buf)
-    }
-
-    /// Signs a canonical JSON payload via Sentinel's `/sign_payload` endpoint.
-    ///
-    /// Used by agent identity wallets, which hold no local secret key. Sends the
-    /// payload and the masked wallet file; returns the hex signature. Errors if
-    /// the wallet was not created from an identity, or on a non-2xx /
-    /// signature-less response.
-    pub(crate) async fn remote_sign(
-        &self,
-        buf: &Value,
-        sentinel_host: &str,
-        client: &reqwest::Client,
-    ) -> anyhow::Result<String> {
-        let url = format!("{}/sign_payload", sentinel_host);
-        let wallet_file = self
-            .wallet_file
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("remote signing requires an agent identity wallet"))?;
-        let body = serde_json::json!({ "payload": buf, "wallet": wallet_file });
-
-        let resp = client.post(&url).json(&body).send().await?;
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let text = resp.text().await.unwrap_or_default();
-            anyhow::bail!("sign_payload failed: HTTP {} {}", status, text);
-        }
-        let data: serde_json::Value = resp.json().await?;
-        let signed_payload = data
-            .get("signature")
-            .or_else(|| data.get("Ok"))
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "sign_payload failed: {}",
-                    data.get("Err")
-                        .map(|v| v.to_string())
-                        .unwrap_or_else(|| data.to_string())
-                )
-            })?;
-        Ok(signed_payload.to_string())
     }
 
     fn current_account(&self) -> &Account {

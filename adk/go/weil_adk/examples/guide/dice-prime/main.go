@@ -218,7 +218,8 @@ func main() {
 		GlobalInstruction: "You are DicePrimeBot, ready to roll dice and check prime numbers.",
 		SubAgents:         []agent.Agent{rollAgent, primeAgent},
 		// Python's setup_secure_a2a adds the Pensieve tools to the root agent.
-		Tools:                 append([]tool.Tool{examples}, weiladk.PensieveTools()...),
+		Tools:                 []tool.Tool{examples},
+		Toolsets:              []tool.Toolset{weiladk.PensieveTools()},
 		GenerateContentConfig: generateContentConfig(),
 	})
 	if err != nil {

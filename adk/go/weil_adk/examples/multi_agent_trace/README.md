@@ -16,6 +16,10 @@ export WEIL_IDENTITY_TRACE_FULFILLMENT=...
 export WEIL_SECRET_KEY_TRACE_FULFILLMENT=...
 ```
 
+The example signs each identity's challenges with its agent's auth key.
+The SDK never reads the key: in your own code, pass a `client.AuthSigner` that
+signs wherever the key lives (KMS, Vault, ...) to `weiladk.FromIdentity`.
+
 The identities need access to the tracer and WeilStream applets. Alternatively,
 set `WEIL_WALLET_TRACE_PLANNER`, `WEIL_WALLET_TRACE_PRICING`, and
 `WEIL_WALLET_TRACE_FULFILLMENT` to wallet files; without either setting the

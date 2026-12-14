@@ -2,17 +2,45 @@ package client
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/api"
 	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/transaction"
 	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/wallet"
 )
+
+// AuthSigner signs the exact bytes of a Sentinel challenge and returns the
+// hex-encoded 64-byte compact secp256k1 signature (R‖S) over its SHA-256
+// digest. Implement Sign on your own type, such as a KMS client that respects
+// ctx, or adapt a plain function with AuthSignerFunc:
+//
+//	// a type with a Sign method
+//	type kmsSigner struct{ svc *kms.Client; keyID string }
+//	func (k kmsSigner) Sign(ctx context.Context, msg []byte) (string, error) { ... }
+//	c, err := client.FromIdentity(ctx, identity, kmsSigner{svc, keyID})
+//
+//	// a plain function
+//	c, err := client.FromIdentity(ctx, identity, client.AuthSignerFunc(signChallenge))
+type AuthSigner interface {
+	Sign(ctx context.Context, message []byte) (string, error)
+}
+
+// AuthSignerFunc adapts an ordinary function to an AuthSigner, as
+// http.HandlerFunc does for http.Handler.
+type AuthSignerFunc func(ctx context.Context, message []byte) (string, error)
+
+// Sign calls f.
+func (f AuthSignerFunc) Sign(ctx context.Context, message []byte) (string, error) {
+	return f(ctx, message)
+}
 
 // Signer produces the hex signature for a payload on behalf of an account.
 //
@@ -51,21 +79,50 @@ func (LocalSigner) Sign(_ context.Context, account *wallet.Account, payload map[
 	return *signature, nil
 }
 
-// RemoteSigner delegates signing to Sentinel's /sign_payload endpoint. It is
-// what masked (API-key) wallets use, since they hold no local secret key.
+// remoteSignDomain prefixes the challenge an agent auth signer signs for a
+// remote signing request, separating it from wallet lookup signatures.
+const remoteSignDomain = "REMOTE_SIGN:"
+
+// RemoteSigner asks Sentinel to sign transactions for an agent identity.
+// FromIdentity configures it automatically.
 type RemoteSigner struct {
 	HTTPClient   *http.Client
 	SentinelHost string
-	// Wallet is the masked wallet file Sentinel unmasks to sign.
-	Wallet json.RawMessage
+	// Identity is the Agent Registry identity whose wallet signs the payload;
+	// AuthSigner authenticates every remote signing request.
+	Identity   string
+	AuthSigner AuthSigner
 }
 
 func (s *RemoteSigner) Sign(ctx context.Context, _ *wallet.Account, payload map[string]any) (string, error) {
-	if len(s.Wallet) == 0 {
-		return "", errors.New("remote signing requires a masked (API-key) wallet")
+	if s.Identity == "" || s.AuthSigner == nil {
+		return "", errors.New("remote signing requires an identity and auth signer")
 	}
 
-	body := map[string]any{"payload": payload, "wallet": s.Wallet}
+	payloadJSON, err := CanonicalJSON(payload)
+	if err != nil {
+		return "", err
+	}
+	requestTime := time.Now().UnixMilli()
+	digest := sha256.Sum256(payloadJSON)
+
+	challenge := make([]byte, 0, len(remoteSignDomain)+len(s.Identity)+8+len(digest))
+	challenge = append(challenge, remoteSignDomain...)
+	challenge = append(challenge, s.Identity...)
+	challenge = binary.BigEndian.AppendUint64(challenge, uint64(requestTime))
+	challenge = append(challenge, digest[:]...)
+
+	challengeSignature, err := s.AuthSigner.Sign(ctx, challenge)
+	if err != nil {
+		return "", err
+	}
+
+	body := map[string]any{
+		"identity":  s.Identity,
+		"timestamp": requestTime,
+		"signature": challengeSignature,
+		"payload":   json.RawMessage(payloadJSON),
+	}
 	raw, err := api.PostJSONRaw(ctx, s.HTTPClient, s.SentinelHost, "sign_payload", body)
 	if err != nil {
 		return "", err

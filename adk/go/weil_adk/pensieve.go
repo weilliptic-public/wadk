@@ -1,137 +1,404 @@
 package weiladk
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
 
 	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/tool"
-	"google.golang.org/adk/v2/tool/functiontool"
-
-	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/client"
+	"google.golang.org/adk/v2/tool/toolutils"
+	"google.golang.org/genai"
 )
 
-// PensieveTools returns ADK tools over the Pensieve graph-memory applet
-// (pensieve::weil), scoped to the calling agent's wallet: each agent reads
-// and writes only its own memory. Their names and arguments are those of
-// the Python SDK's Pensieve tools, so a prompt works with either:
-//
-//	weiladk.NewLLMAgent(id, llmagent.Config{..., Tools: append(tools, weiladk.PensieveTools()...)})
-//
-// remember_entity, remember_relation, remember_batch, add_observations,
-// forget_observations, forget_entities, forget_relation, recall_entity,
-// search_memory, traverse, list_relation_types, recall_graph.
-func PensieveTools() []tool.Tool {
-	type (
-		entityArgs struct {
-			Name         string   `json:"name" jsonschema:"The name of the entity, like \"Olive Garden\" or \"self\". Use \"self\" for facts about the agent or the user it is acting for."`
-			EntityType   string   `json:"entity_type" jsonschema:"The category of the entity, like \"person\", \"restaurant\", \"company\", \"project\" or \"preference\". Use a short, reusable noun."`
-			Observations []string `json:"observations" jsonschema:"Atomic properties that belong to this entity alone and name nothing else. Put related things in entities plus relations, not observations."`
-		}
-		relationArgs struct {
-			Source   string `json:"source" jsonschema:"The name of the entity the relation starts at, like \"self\"."`
-			Relation string `json:"relation" jsonschema:"The predicate, in active voice, like \"likes_restaurant\" or \"works_at\". Reuse predicates across entities so the graph stays queryable."`
-			Target   string `json:"target" jsonschema:"The name of the entity the relation points to, like \"Olive Garden\"."`
-		}
-		batchArgs struct {
-			GraphJSON string `json:"graph_json" jsonschema:"A JSON object with optional \"entities\" and \"relations\" arrays. Include every entity a relation references, including \"self\"; observations may be omitted."`
-		}
-		observationArgs struct {
-			Entity       string   `json:"entity" jsonschema:"The name of the entity, like \"Olive Garden\" or \"self\". Use \"self\" for facts about the agent or the user it is acting for."`
-			Observations []string `json:"observations" jsonschema:"Atomic properties that belong to this entity alone and name nothing else. Put related things in entities plus relations, not observations."`
-		}
-		namesArgs struct {
-			Names []string `json:"names" jsonschema:"The names of the entities to delete."`
-		}
-		nameArgs struct {
-			Name string `json:"name" jsonschema:"The name of the entity, like \"Olive Garden\" or \"self\". Use \"self\" for facts about the agent or the user it is acting for."`
-		}
-		searchArgs struct {
-			Text  string `json:"text" jsonschema:"The text to look for, like \"restaurant\" or \"olive\". Matching is case-insensitive substring matching, not semantic search."`
-			Limit *int   `json:"limit,omitempty" jsonschema:"Maximum number of entities to return. Check the truncated field on graph results before treating the result as complete."`
-		}
-		traverseArgs struct {
-			Start     string  `json:"start" jsonschema:"The name of the entity to start walking from."`
-			Relation  *string `json:"relation,omitempty" jsonschema:"Only follow this predicate, like \"works_at\". Omit to follow every predicate."`
-			Direction *string `json:"direction,omitempty" jsonschema:"\"out\" to follow relations forward, \"in\" backward, or \"both\" to ignore direction. Defaults to \"out\"."`
-			Depth     *int    `json:"depth,omitempty" jsonschema:"How many hops to walk, from 1 to 5. Defaults to 2."`
-		}
-		limitArgs struct {
-			Limit *int `json:"limit,omitempty" jsonschema:"Maximum number of entities to return. Check the truncated field on graph results before treating the result as complete."`
-		}
-	)
+const memoryToolsetName = "weil_memory"
 
-	return []tool.Tool{
-		memoryTool("remember_entity", "Write one entity into this agent's memory, creating it if it is new. The entity keeps existing observations, gains new observations, and takes the new name and type; write entities before relating them.",
-			func(p *client.Pensieve, ctx agent.Context, me string, a entityArgs) (any, error) {
-				return p.RememberEntity(ctx, me, a.Name, a.EntityType, a.Observations)
-			}),
-		memoryTool("remember_relation", "Connect two existing entities in this agent's memory with a directed relation. Writing a relation that already exists is a no-op that returns the original.",
-			func(p *client.Pensieve, ctx agent.Context, me string, a relationArgs) (any, error) {
-				return p.RememberRelation(ctx, me, a.Source, a.Relation, a.Target)
-			}),
-		memoryTool("remember_batch", "Write many entities and relations in one call. Use a JSON object with optional entities and relations arrays; entities are written first, so relations in the same payload may reference them.",
-			func(p *client.Pensieve, ctx agent.Context, me string, a batchArgs) (any, error) {
-				return p.RememberBatch(ctx, me, a.GraphJSON)
-			}),
-		memoryTool("add_observations", "Add observations to an entity that already exists in this agent's memory. Observations already recorded are ignored, so this is safe to call repeatedly.",
-			func(p *client.Pensieve, ctx agent.Context, me string, a observationArgs) (any, error) {
-				return p.AddObservations(ctx, me, a.Entity, a.Observations)
-			}),
-		memoryTool("forget_observations", "Remove exact observations from an entity, leaving the entity and its relations in place. Use this when a fact is superseded rather than deleting the whole entity.",
-			func(p *client.Pensieve, ctx agent.Context, me string, a observationArgs) (any, error) {
-				return p.ForgetObservations(ctx, me, a.Entity, a.Observations)
-			}),
-		memoryTool("forget_entities", "Delete entities from this agent's memory and every relation touching them, in either direction.",
-			func(p *client.Pensieve, ctx agent.Context, me string, a namesArgs) (any, error) {
-				return p.ForgetEntities(ctx, me, a.Names)
-			}),
-		memoryTool("forget_relation", "Delete one relation from this agent's memory, leaving both endpoint entities in place. Returns false when the relation was not in memory.",
-			func(p *client.Pensieve, ctx agent.Context, me string, a relationArgs) (any, error) {
-				return p.ForgetRelation(ctx, me, a.Source, a.Relation, a.Target)
-			}),
-		memoryTool("recall_entity", "Read one entity from this agent's memory together with every relation that touches it. This is the cheapest way to answer what is known about one entity.",
-			func(p *client.Pensieve, ctx agent.Context, me string, a nameArgs) (any, error) {
-				return p.RecallEntity(ctx, me, a.Name)
-			}),
-		memoryTool("search_memory", "Find entities whose name, type, or observations contain the given text, together with relations running between the matches. Matching is case-insensitive substring matching, not semantic search.",
-			func(p *client.Pensieve, ctx agent.Context, me string, a searchArgs) (any, error) {
-				return p.SearchMemory(ctx, me, a.Text, a.Limit)
-			}),
-		memoryTool("traverse", "Walk this agent's memory graph outward from one entity and return everything reachable within depth hops, with connecting relations. Use this when a question spans related things.",
-			func(p *client.Pensieve, ctx agent.Context, me string, a traverseArgs) (any, error) {
-				return p.Traverse(ctx, me, a.Start, a.Relation, a.Direction, a.Depth)
-			}),
-		memoryTool("list_relation_types", "List the distinct predicates recorded on an entity in this agent's memory, in either direction. Call this before traverse to discover useful relations.",
-			func(p *client.Pensieve, ctx agent.Context, me string, a nameArgs) (any, error) {
-				return p.ListRelationTypes(ctx, me, a.Name)
-			}),
-		memoryTool("recall_graph", "Read this agent's whole memory graph. Prefer search_memory or traverse once memory is large, and always check the truncated field before treating the result as complete.",
-			func(p *client.Pensieve, ctx agent.Context, me string, a limitArgs) (any, error) {
-				return p.RecallGraph(ctx, me, a.Limit)
-			}),
+const memoryStartupWait = 5 * time.Second
+
+func PensieveTools() tool.Toolset {
+	return newMemoryToolset(identityMemory, os.Stderr)
+}
+
+type memoryCaller interface {
+	Call(ctx context.Context, method string, args map[string]any) (any, error)
+}
+
+type memoryLister interface {
+	Tools(ctx context.Context) (json.RawMessage, error)
+}
+
+type memoryBackend interface {
+	memoryCaller
+	memoryLister
+}
+
+type memoryResolver func(ctx context.Context) (memoryBackend, string, error)
+
+func identityMemory(ctx context.Context) (memoryBackend, string, error) {
+	id := IdentityOf(ctx)
+	if id == nil {
+		return nil, "", ErrNoIdentity
+	}
+	return id.client.Pensieve(), id.Address(), nil
+}
+
+type memoryToolset struct {
+	resolve memoryResolver
+	warn    io.Writer
+
+	mu    sync.Mutex
+	tools []tool.Tool
+}
+
+func newMemoryToolset(resolve memoryResolver, warn io.Writer) *memoryToolset {
+	return &memoryToolset{resolve: resolve, warn: warn}
+}
+
+func (s *memoryToolset) Name() string { return memoryToolsetName }
+
+func (s *memoryToolset) prefetch(lister memoryLister, wait time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		raw, err := lister.Tools(context.Background())
+		if err == nil {
+			var tools []tool.Tool
+			if tools, err = buildMemoryTools(raw, s.resolve); err == nil {
+				s.mu.Lock()
+				if s.tools == nil {
+					s.tools = tools
+				}
+				s.mu.Unlock()
+				return
+			}
+		}
+		if s.warn != nil {
+			fmt.Fprintf(s.warn, "[weil] memory tools not loaded at startup (%v); retrying on first use\n", err)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(wait):
+		if s.warn != nil {
+			fmt.Fprintln(s.warn, "[weil] memory tools still loading after startup wait; continuing")
+		}
 	}
 }
 
-func memoryTool[In any](name, description string, fn func(p *client.Pensieve, ctx agent.Context, me string, in In) (any, error)) tool.Tool {
-	t, err := functiontool.New(functiontool.Config{Name: name, Description: description},
-		func(ctx agent.Context, in In) (map[string]any, error) {
-			id := IdentityOf(ctx)
-			if id == nil {
-				return nil, ErrNoIdentity
-			}
-			out, err := fn(id.client.Pensieve(), ctx, id.Address(), in)
-			if err != nil {
-				return nil, err
-			}
-			// An object result reaches the model as it is, anything else
-			// wrapped as {"result": ...}.
-			if m, ok := out.(map[string]any); ok {
-				return m, nil
-			}
-			return map[string]any{"result": out}, nil
-		})
-	if err != nil {
-		panic(fmt.Sprintf("weiladk: pensieve tool %s: %v", name, err))
+func prefetchMemoryTools(id *Identity, toolsets []tool.Toolset) {
+	if id == nil {
+		return
 	}
-	return t
+	for _, ts := range toolsets {
+		if m, ok := ts.(*memoryToolset); ok {
+			m.prefetch(id.client.Pensieve(), memoryStartupWait)
+		}
+	}
+}
+
+func (s *memoryToolset) Tools(ctx agent.ReadonlyContext) ([]tool.Tool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tools != nil {
+		return s.tools, nil
+	}
+	tools, err := s.load(ctx)
+	if err != nil {
+		if s.warn != nil {
+			fmt.Fprintf(s.warn, "[weil] memory tools unavailable for this turn: the Pensieve applet's tool list could not be read (%v)\n", err)
+		}
+		return []tool.Tool{}, nil
+	}
+	s.tools = tools
+	return tools, nil
+}
+
+func (s *memoryToolset) load(ctx context.Context) ([]tool.Tool, error) {
+	memory, _, err := s.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := memory.Tools(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return buildMemoryTools(raw, s.resolve)
+}
+
+func buildMemoryTools(list []byte, resolve memoryResolver) ([]tool.Tool, error) {
+	var entries []map[string]any
+	if err := json.Unmarshal(list, &entries); err != nil {
+		return nil, fmt.Errorf("a memory tool list is a JSON array of tools: %w", err)
+	}
+	var tools []tool.Tool
+	seen := map[string]bool{}
+	for _, entry := range entries {
+		fn := entry
+		if f, ok := entry["function"].(map[string]any); ok {
+			fn = f
+		}
+		name, _ := fn["name"].(string)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		description, _ := fn["description"].(string)
+		params := declaredParameters(fn["parameters"])
+		tools = append(tools, &memoryTool{
+			name: name,
+			decl: &genai.FunctionDeclaration{
+				Name:                 name,
+				Description:          strings.TrimSpace(description),
+				ParametersJsonSchema: params,
+			},
+			params:  params,
+			resolve: resolve,
+		})
+	}
+	if len(tools) == 0 {
+		return nil, errors.New("the memory tool list names no tools")
+	}
+	return tools, nil
+}
+
+func declaredParameters(v any) map[string]any {
+	in, ok := v.(map[string]any)
+	if !ok {
+		return map[string]any{"type": "object", "properties": map[string]any{}}
+	}
+	params := cleanSchema(in)
+	if _, ok := params["type"]; !ok {
+		params["type"] = "object"
+	}
+	if props, ok := params["properties"].(map[string]any); ok {
+		delete(props, "agent_id")
+	} else {
+		params["properties"] = map[string]any{}
+	}
+	if req, ok := params["required"].([]any); ok {
+		kept := make([]any, 0, len(req))
+		for _, r := range req {
+			if r != "agent_id" {
+				kept = append(kept, r)
+			}
+		}
+		params["required"] = kept
+	}
+	return params
+}
+
+func cleanSchema(s map[string]any) map[string]any {
+	out := make(map[string]any, len(s)+1)
+	for k, v := range s {
+		switch k {
+		case "description":
+			if d, ok := v.(string); ok {
+				v = strings.TrimSpace(d)
+			}
+		case "properties":
+			if props, ok := v.(map[string]any); ok {
+				cp := make(map[string]any, len(props))
+				for name, p := range props {
+					if ps, ok := p.(map[string]any); ok {
+						p = cleanSchema(ps)
+					}
+					cp[name] = p
+				}
+				v = cp
+			}
+		case "items":
+			if is, ok := v.(map[string]any); ok {
+				v = cleanSchema(is)
+			}
+		}
+		out[k] = v
+	}
+	if schemaType(out) == "array" {
+		if _, ok := out["items"].(map[string]any); !ok {
+			out["items"] = map[string]any{"type": "string"}
+		}
+	}
+	return out
+}
+
+func schemaType(s map[string]any) string {
+	switch t := s["type"].(type) {
+	case string:
+		return t
+	case []any:
+		for _, x := range t {
+			if x, ok := x.(string); ok && x != "null" {
+				return x
+			}
+		}
+	}
+	if _, ok := s["properties"]; ok {
+		return "object"
+	}
+	if _, ok := s["items"]; ok {
+		return "array"
+	}
+	return ""
+}
+
+type memoryTool struct {
+	name    string
+	decl    *genai.FunctionDeclaration
+	params  map[string]any
+	resolve memoryResolver
+}
+
+func (t *memoryTool) Name() string        { return t.name }
+func (t *memoryTool) Description() string { return t.decl.Description }
+func (t *memoryTool) IsLongRunning() bool { return false }
+
+func (t *memoryTool) Declaration() *genai.FunctionDeclaration {
+	d := *t.decl
+	return &d
+}
+
+func (t *memoryTool) ProcessRequest(_ agent.Context, req *model.LLMRequest) error {
+	return toolutils.PackTool(req, t)
+}
+
+func (t *memoryTool) Run(ctx agent.Context, args any) (map[string]any, error) {
+	var in map[string]any
+	if args != nil {
+		m, ok := args.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("memory tool %s expects map[string]any arguments, got %T", t.name, args)
+		}
+		in = m
+	}
+	memory, agentID, err := t.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sent := memoryArgs(in, t.params)
+	sent["agent_id"] = agentID
+	out, err := memory.Call(ctx, t.name, sent)
+	if err != nil {
+		return nil, err
+	}
+	out = reparseJSON(out)
+	if m, ok := out.(map[string]any); ok {
+		return m, nil
+	}
+	return map[string]any{"result": out}, nil
+}
+
+func memoryArgs(args map[string]any, params map[string]any) map[string]any {
+	props, _ := params["properties"].(map[string]any)
+	out := make(map[string]any, len(args)+1)
+	for k, v := range args {
+		if k == "agent_id" {
+			continue
+		}
+		schema, _ := props[k].(map[string]any)
+		out[k] = coerce(v, schema)
+	}
+	return out
+}
+
+func coerce(v any, schema map[string]any) any {
+	if v == nil || schema == nil {
+		return v
+	}
+	switch schemaType(schema) {
+	case "object":
+		if s, ok := v.(string); ok && strings.HasPrefix(strings.TrimSpace(s), "{") {
+			if parsed, ok := parseJSONText(s); ok {
+				v = parsed
+			}
+		}
+		props, _ := schema["properties"].(map[string]any)
+		if m, ok := v.(map[string]any); ok && props != nil {
+			out := make(map[string]any, len(m))
+			for k, x := range m {
+				ps, _ := props[k].(map[string]any)
+				out[k] = coerce(x, ps)
+			}
+			return out
+		}
+		return v
+	case "array":
+		if s, ok := v.(string); ok && strings.HasPrefix(strings.TrimSpace(s), "[") {
+			if parsed, ok := parseJSONText(s); ok {
+				v = parsed
+			}
+		}
+		items, ok := v.([]any)
+		if !ok {
+			items = []any{v}
+		}
+		itemSchema, _ := schema["items"].(map[string]any)
+		out := make([]any, 0, len(items))
+		for _, item := range items {
+			if item != nil {
+				out = append(out, coerce(item, itemSchema))
+			}
+		}
+		return out
+	case "integer":
+		switch n := v.(type) {
+		case float64:
+			if n == math.Trunc(n) && !math.IsInf(n, 0) {
+				return int64(n)
+			}
+		case json.Number:
+			if i, err := n.Int64(); err == nil {
+				return i
+			}
+		case string:
+			s := strings.TrimSpace(n)
+			if i, err := strconv.ParseInt(s, 10, 64); err == nil {
+				return i
+			}
+			if f, err := strconv.ParseFloat(s, 64); err == nil && f == math.Trunc(f) && !math.IsInf(f, 0) {
+				return int64(f)
+			}
+		}
+		return v
+	case "string":
+		switch x := v.(type) {
+		case float64:
+			return strconv.FormatFloat(x, 'f', -1, 64)
+		case bool:
+			return strconv.FormatBool(x)
+		case json.Number:
+			return x.String()
+		}
+		return v
+	}
+	return v
+}
+
+func parseJSONText(s string) (any, bool) {
+	var out any
+	if err := json.Unmarshal([]byte(s), &out); err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+func reparseJSON(v any) any {
+	s, ok := v.(string)
+	if !ok {
+		return v
+	}
+	if t := strings.TrimSpace(s); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+		if parsed, ok := parseJSONText(t); ok {
+			return parsed
+		}
+	}
+	return v
 }

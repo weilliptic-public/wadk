@@ -186,10 +186,14 @@ func PostJSON(ctx context.Context, httpClient *http.Client, sentinelHost string,
 // PostJSONRaw POSTs body as JSON to sentinelHost/endpoint and returns the raw
 // response body of a 2xx answer.
 func PostJSONRaw(ctx context.Context, httpClient *http.Client, sentinelHost string, endpoint string, body any) ([]byte, error) {
-	bodyBytes, err := json.Marshal(body)
-	if err != nil {
+	// Keep <, > and & unchanged in signed JSON payloads.
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(body); err != nil {
 		return nil, fmt.Errorf("%s request: %w", endpoint, err)
 	}
+	bodyBytes := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		fmt.Sprintf("%s/%s", sentinelHost, endpoint), bytes.NewReader(bodyBytes))

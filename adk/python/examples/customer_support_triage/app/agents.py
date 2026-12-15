@@ -8,17 +8,39 @@ Audit: each agent is audited via WeilClient from weil_wallet.
 """
 from __future__ import annotations
 
+from functools import partial
 import asyncio
 import json
 import os
+from hashlib import sha256
 import re
-from typing import Optional
+from typing import Callable, Optional
+
+
+from coincurve import PrivateKey, ecdsa
 from weil_wallet import WeilClient
 from app.db import customer_captured_total
 from app.llm import _safe_float, _to_float_or_none, categorize_ticket, resolve_ticket, route_decision
 from app.rules import get_agent_limits, infer_limit_key
 from app.prompts import CATEGORIZER_PROMPT, INTAKE_PROMPT, ROUTER_PROMPT, build_resolver_prompt
 from app.models import Category, Routing, Resolution
+
+
+def sign_challenge(identity: str, key_vars, message: bytes) -> str:
+    """Sign an auth challenge using the key configured for this identity."""
+    matches = [key_var for agent_id, key_var in key_vars if agent_id == identity]
+    if len(matches) != 1:
+        raise ValueError("Configure exactly one signing key for this agent identity.")
+
+    auth_key_hex = os.environ[matches[0]]
+    key_bytes = bytes.fromhex(auth_key_hex)
+    auth_key = PrivateKey(key_bytes)
+    digest = sha256(message).digest()
+    der_signature = auth_key.sign(digest, hasher=None)
+    signature = ecdsa.der_to_cdata(der_signature)
+    compact = ecdsa.serialize_compact(signature)
+    return compact.hex()
+
 
 def _sentinel_host_from_env() -> Optional[str]:
     """Sentinel base URL from ``SENTINEL_HOST``, or None to use the SDK default.
@@ -29,12 +51,12 @@ def _sentinel_host_from_env() -> Optional[str]:
     return (os.environ.get("SENTINEL_HOST") or "").strip() or None
 
 
-async def _create_clients(specs: list[tuple[str, str, str]]) -> dict[str, WeilClient]:
+async def _create_clients(specs: list[tuple[str, str, Callable[[bytes], str]]]) -> dict[str, WeilClient]:
     """Resolve all agent wallets concurrently (one RTT instead of N)."""
     sentinel_host = _sentinel_host_from_env()
     clients = await asyncio.gather(*[
-        WeilClient.from_identity(identity, secret_key, sentinel_host=sentinel_host)
-        for _, identity, secret_key in specs
+        WeilClient.from_identity(identity, auth_signer=auth_signer, sentinel_host=sentinel_host)
+        for _, identity, auth_signer in specs
     ])
     out = {}
     for (name, _, _), client in zip(specs, clients):
@@ -396,11 +418,11 @@ def create_resolver_agent(client: WeilClient):
     return ResolverAgent
 
 
-async def build_agents(policy, identities=None, secret_keys=None):
+async def build_agents(policy, identities=None, auth_signers=None):
     identities = identities or {}
-    secret_keys = secret_keys or {}
+    auth_signers = auth_signers or {}
 
-    def _spec(name):
+    def _identity(name):
         # Missing identities surface here, before any network I/O.
         identity = (
             identities.get(name)
@@ -411,16 +433,19 @@ async def build_agents(policy, identities=None, secret_keys=None):
                 f"No Weil identity for agent '{name}': pass identities['{name}'] "
                 f"or set WEIL_IDENTITY_{name.upper()}."
             )
-        secret_key = secret_keys.get(name) or os.environ.get(f"WEIL_SECRET_KEY_{name.upper()}")
-        if not secret_key:
-            raise RuntimeError(
-                f"No auth secret key for agent '{name}': pass secret_keys['{name}'] "
-                f"or set WEIL_SECRET_KEY_{name.upper()}."
-            )
-        return (name, identity, secret_key)
+        return identity
 
     names = ("intake", "categorizer", "router", "resolver")
-    clients = await _create_clients([_spec(n) for n in names])
+    agent_identities = {name: _identity(name) for name in names}
+    signing_keys = [
+        (identity, f"WEIL_SECRET_KEY_{name.upper()}")
+        for name, identity in agent_identities.items()
+    ]
+    specs = []
+    for name, identity in agent_identities.items():
+        get_signature = auth_signers.get(name) or partial(sign_challenge, identity, signing_keys)
+        specs.append((name, identity, get_signature))
+    clients = await _create_clients(specs)
 
     intake = create_intake_agent(clients["intake"])(
         "intake", get_agent_limits(policy, "intake"), INTAKE_PROMPT)

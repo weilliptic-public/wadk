@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.weilliptic.weilwallet.api.*;
 import com.weilliptic.weilwallet.transaction.OrgContext;
 import com.weilliptic.weilwallet.transaction.TransactionHeader;
@@ -31,6 +32,12 @@ import java.util.concurrent.locks.ReentrantLock;
 public class WeilClient implements AutoCloseable {
 
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** Compact JSON with object keys sorted at every level: what Sentinel rebuilds and hashes. */
+    private static final ObjectMapper CANONICAL_JSON =
+        new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
+    /** Domain tags Sentinel checks, so a signature for one request cannot be used for the other. */
+    private static final byte[] GET_ID_TAG = "WEIL-GETID-V1".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] REMOTE_SIGN_TAG = "REMOTE_SIGN:".getBytes(StandardCharsets.UTF_8);
     private static final String AUDIT_APPLET_SVC_NAME = "auditor::weil";
 
     /** WeilStream's publisher applet, as the Python SDK's client addresses it. */
@@ -46,7 +53,9 @@ public class WeilClient implements AutoCloseable {
     private final ReentrantLock walletLock = new ReentrantLock();
     private volatile ContractId auditContractId;
     private boolean remoteSigning;
-    private JsonNode walletSourceJson;
+    /** Set for an agent identity client: the identity and the signer for its auth key. */
+    private String agentId;
+    private AuthSigner authSigner;
 
     /**
      * Create a WeilClient by loading a wallet directly from a wallet.wc file.
@@ -60,32 +69,54 @@ public class WeilClient implements AutoCloseable {
     }
 
     /**
-     * Create a WeilClient from an Agent Registry identity.
+     * Create a WeilClient from an Agent Registry identity, signing with the
+     * agent auth key wherever it is kept.
      *
-     * <p>{@code secretKey} is the agent auth private key, in hex, returned with
-     * the identity when it was generated. It never leaves this process: it
-     * signs a challenge Sentinel issues for this identity, which Sentinel
-     * checks before it hands out the wallet. The returned wallet is
-     * public-only; transaction signing is delegated to Sentinel's
-     * {@code /sign_payload} endpoint.</p>
+     * <p>{@code authSigner} signs a challenge Sentinel issues for this
+     * identity, which Sentinel checks before it hands out the wallet, and then
+     * a fresh request for every transaction Sentinel signs for the agent
+     * ({@code /sign_payload}). The returned wallet is public-only: no wallet
+     * key is held here, and nothing kept in this process can make Sentinel
+     * sign without the auth key.</p>
      */
-    public static WeilClient fromIdentity(String identity, String secretKey)
+    public static WeilClient fromIdentity(String identity, AuthSigner authSigner)
         throws IOException, InterruptedException {
-        return fromIdentity(identity, secretKey, null);
+        return fromIdentity(identity, authSigner, null);
     }
 
-    public static WeilClient fromIdentity(String identity, String secretKey, String sentinelHost)
+    public static WeilClient fromIdentity(String identity, AuthSigner authSigner, String sentinelHost)
         throws IOException, InterruptedException {
+        if (identity == null || identity.isBlank()) {
+            throw new IllegalArgumentException("identity must be a non-empty string");
+        }
+        if (authSigner == null) {
+            throw new IllegalArgumentException("authSigner is required with an identity");
+        }
         String host = sentinelHost != null && !sentinelHost.isEmpty() ? sentinelHost : Constants.SENTINEL_HOST;
         HttpClient httpClient = TlsMode.httpClient();
-        JsonNode walletJson = getAgentWalletJson(httpClient, host, identity, secretKey);
+        JsonNode walletJson = getAgentWalletJson(httpClient, host, identity, authSigner);
         Wallet wallet = Wallet.fromWalletJson(walletJson, true);
         // The connection the wallet was fetched on is kept for the client's
         // calls, so the first of them needs no second TLS handshake.
         WeilClient client = new WeilClient(wallet, null, host, httpClient);
         client.remoteSigning = true;
-        client.walletSourceJson = walletJson;
+        client.agentId = identity;
+        client.authSigner = authSigner;
         return client;
+    }
+
+    /**
+     * {@link #fromIdentity(String, AuthSigner)} with the agent auth secret key
+     * held in this process, as hex ({@code WEIL_AGENT_SECRET_KEY}).
+     */
+    public static WeilClient fromIdentity(String identity, String secretKey)
+        throws IOException, InterruptedException {
+        return fromIdentity(identity, AuthSigner.fromSecretKey(secretKey), null);
+    }
+
+    public static WeilClient fromIdentity(String identity, String secretKey, String sentinelHost)
+        throws IOException, InterruptedException {
+        return fromIdentity(identity, AuthSigner.fromSecretKey(secretKey), sentinelHost);
     }
 
     public WeilClient(Wallet wallet) {
@@ -108,27 +139,30 @@ public class WeilClient implements AutoCloseable {
         this.semaphore = new Semaphore(conc);
         this.auditContractId = null;
         this.remoteSigning = false;
-        this.walletSourceJson = null;
+        this.agentId = null;
+        this.authSigner = null;
     }
 
     /**
      * Fetch the wallet JSON for an agent identity from Sentinel: a fresh
-     * challenge for the identity, signed with the agent auth secret key, then
-     * {@code { identity, challenge, signature, unmasked }} to
+     * challenge for the identity, signed with the agent auth key, then
+     * {@code { identity, challenge, signature, remote_sign }} to
      * {@code /get_agent_wallet}.
      */
     private static JsonNode getAgentWalletJson(
         HttpClient httpClient,
         String sentinelHost,
-        String apiKey,
-        String secretKey
+        String identity,
+        AuthSigner authSigner
     ) throws IOException, InterruptedException {
-        String challenge = getAgentWalletChallenge(httpClient, sentinelHost, apiKey);
+        String challenge = getAgentWalletChallenge(httpClient, sentinelHost, identity);
         Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("identity", apiKey);
+        payload.put("identity", identity);
         payload.put("challenge", challenge);
-        payload.put("signature", signAgentWalletChallenge(secretKey, apiKey, challenge));
-        payload.put("unmasked", false);
+        payload.put("signature", signWith(authSigner, authMessage(identity, challenge)));
+        // Sentinel signs for this client, so it asks for the masked wallet, as
+        // the Python, Go and Rust SDKs do.
+        payload.put("remote_sign", true);
 
         String url = sentinelHost.replaceAll("/$", "") + "/get_agent_wallet";
         String body = JSON.writeValueAsString(payload);
@@ -213,23 +247,59 @@ public class WeilClient implements AutoCloseable {
     }
 
     /**
-     * The hex signature Sentinel checks for a wallet lookup: secp256k1 with
-     * the agent auth secret key over SHA-256 of
+     * The bytes signed for a wallet lookup:
      * {@code WEIL-GETID-V1 || identity || challenge}, each field
      * length-prefixed ({@link #encodeFields}), so the signature cannot be
      * replayed for another identity or another protocol.
      */
-    static String signAgentWalletChallenge(String secretKey, String identity, String challenge) {
-        String hex = secretKey == null ? "" : secretKey.trim();
-        if (!hex.matches("[0-9a-fA-F]{64}")) {
-            throw new IllegalArgumentException(
-                "invalid agent auth secret key: expected 32 bytes of hex");
-        }
-        Account signer = Account.fromPrivateKeyAndAddress(PrivateKey.fromHex(hex), "");
-        return signer.sign(encodeFields(
-            "WEIL-GETID-V1".getBytes(StandardCharsets.UTF_8),
+    static byte[] authMessage(String identity, String challenge) {
+        return encodeFields(
+            GET_ID_TAG,
             identity.getBytes(StandardCharsets.UTF_8),
-            challenge.getBytes(StandardCharsets.UTF_8)));
+            challenge.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * The bytes signed for a {@code /sign_payload} request:
+     * {@code REMOTE_SIGN: || identity || timestamp (8-byte big-endian ms) ||
+     * SHA-256(payload JSON)}, exactly as Sentinel rebuilds them.
+     */
+    static byte[] remoteSignMessage(String identity, long timestampMillis, String payloadJson) {
+        byte[] id = identity.getBytes(StandardCharsets.UTF_8);
+        byte[] digest = Utils.hashSha256(payloadJson.getBytes(StandardCharsets.UTF_8));
+        return java.nio.ByteBuffer.allocate(REMOTE_SIGN_TAG.length + id.length + Long.BYTES + digest.length)
+            .put(REMOTE_SIGN_TAG)
+            .put(id)
+            .putLong(timestampMillis)
+            .put(digest)
+            .array();
+    }
+
+    /**
+     * Ask {@code signer} for its signature over {@code message} and check its
+     * shape, so a signer returning the wrong format fails here, naming the
+     * signer, rather than as a bare rejection from Sentinel.
+     */
+    static String signWith(AuthSigner signer, byte[] message) throws IOException {
+        String signature;
+        try {
+            signature = signer.sign(message);
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IOException("auth signer failed: " + describe(e), e);
+        }
+        String hex = signature == null ? "" : signature.trim();
+        if (!hex.matches("[0-9a-fA-F]{128}")) {
+            throw new IOException("auth signer returned an invalid signature: expected the 64-byte"
+                + " compact secp256k1 signature (r || s) as 128 hex characters");
+        }
+        return hex;
+    }
+
+    private static String describe(Exception e) {
+        return e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
     }
 
     /** Each field as a 4-byte big-endian length and its bytes, as Sentinel encodes them. */
@@ -451,6 +521,36 @@ public class WeilClient implements AutoCloseable {
             return "true".equals(ok.asText());
         }
         return false;
+    }
+
+    public static String queryApplet(
+        String sentinelHost, ContractId appletId, String method, String argsJson)
+        throws IOException, InterruptedException {
+        String host = sentinelHost != null ? sentinelHost : Constants.SENTINEL_HOST;
+        TransactionHeader header = new TransactionHeader(
+            Utils.currentTimeMillis(),
+            "",
+            "",
+            "",
+            "",
+            appletId.podCounter(),
+            0,
+            UUID.randomUUID().toString(),
+            null
+        );
+        TransactionPayload txn = new TransactionPayload(
+            false,
+            header,
+            new Verifier(),
+            new UserTransaction("SmartContractExecutor", appletId, method, argsJson, true)
+        );
+        TransactionResult resp = PlatformApi.submitTransaction(
+            new SubmitTxnRequest(txn),
+            TlsMode.httpClient(),
+            host,
+            false
+        );
+        return resp.getTxnResult();
     }
 
     /**
@@ -1026,25 +1126,36 @@ public class WeilClient implements AutoCloseable {
     }
 
     /**
-     * Sign a canonical payload via Sentinel remote signing.
+     * Return the wallet signature Sentinel produces for {@code payload}.
+     *
+     * <p>Each request carries a fresh proof from the agent auth key:
+     * {@code { identity, timestamp, signature, payload }}, where the signature
+     * covers {@code REMOTE_SIGN:}, the identity, the time in milliseconds and
+     * the SHA-256 of the payload's canonical JSON. Sentinel looks the wallet up
+     * by identity, checks that proof against the identity's registered auth
+     * key and a short time window, and only then signs.</p>
      */
     public String signMessage(Map<String, Object> payload) throws IOException, InterruptedException {
-        if (!remoteSigning) {
-            throw new IllegalStateException("signMessage requires an API-key client");
-        }
-        if (walletSourceJson == null) {
-            throw new IllegalStateException("remote signing needs the wallet Sentinel returned");
+        if (!remoteSigning || agentId == null || authSigner == null) {
+            throw new IllegalStateException(
+                "remote signing needs an agent identity client: use WeilClient.fromIdentity(identity, authSigner)");
         }
 
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("payload", payload);
-        body.put("wallet", walletSourceJson);
+        // Sorted, compact JSON: the exact bytes Sentinel rebuilds and hashes.
+        String payloadJson = CANONICAL_JSON.writeValueAsString(payload);
+        long timestamp = System.currentTimeMillis();
+        String proof = signWith(authSigner, remoteSignMessage(agentId, timestamp, payloadJson));
+        // The payload is embedded as those same bytes, not serialized again.
+        String body = "{\"identity\":" + JSON.writeValueAsString(agentId)
+            + ",\"timestamp\":" + timestamp
+            + ",\"signature\":" + JSON.writeValueAsString(proof)
+            + ",\"payload\":" + payloadJson + "}";
 
         HttpRequest request = HttpRequest.newBuilder()
             .uri(URI.create(sentinelHost.replaceAll("/$", "") + "/sign_payload"))
             .timeout(Duration.ofSeconds(60))
             .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body), StandardCharsets.UTF_8))
+            .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
             .build();
 
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));

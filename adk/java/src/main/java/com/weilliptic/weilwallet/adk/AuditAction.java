@@ -27,10 +27,11 @@ import java.util.Map;
  * tool arguments and results rather than their contents, so a tamper-evident
  * trail can live on a public chain without publishing the payloads.</p>
  *
- * <p>{@link #withContent()} records the payloads as well: the user's prompt,
- * the model's reply, and tool arguments and results, each capped at
- * {@link #MAX_CONTENT_CHARS}. They are readable by anyone who can read the
- * chain, so turn it on only where that is acceptable.</p>
+ * <p>{@link #withContent()} records the payloads instead, as the Python SDK
+ * does: tool arguments and results in full, and the user's prompt and the
+ * model's reply capped at {@link #MAX_CONTENT_CHARS}. They are readable by
+ * anyone who can read the chain, so turn it on only where that is
+ * acceptable. Its records carry no digests: the payload itself is there.</p>
  */
 public final class AuditAction {
 
@@ -46,7 +47,7 @@ public final class AuditAction {
         Hook.AFTER_TOOL,
         Hook.AFTER_RUN);
 
-    /** Longest prompt, reply, argument or result text recorded by {@link #withContent()}. */
+    /** Longest prompt or reply text recorded by {@link #withContent()}; tool arguments and results are kept whole. */
     public static final int MAX_CONTENT_CHARS = 4000;
 
     private AuditAction() {}
@@ -59,7 +60,7 @@ public final class AuditAction {
     /**
      * The audit action with default hooks, recording payloads in the clear:
      * the prompt on {@code user_message}, the reply on {@code after_model},
-     * and tool arguments and results on the tool hooks.
+     * and tool arguments and results, in full, on the tool hooks.
      */
     public static WeilAction withContent() {
         return builder(Applet.auditor(), true).done();
@@ -126,9 +127,8 @@ public final class AuditAction {
     }
 
     /**
-     * As {@link #record(WeilEvent)}, adding the payloads themselves when
-     * {@code includeContent}. The digests stay either way, so a record with
-     * content can still be checked against one without.
+     * As {@link #record(WeilEvent)}, with the payloads themselves in place of
+     * their digests when {@code includeContent}, as the Python SDK records them.
      */
     public static Map<String, Object> record(WeilEvent ev, boolean includeContent) {
         Map<String, Object> r = new LinkedHashMap<>();
@@ -156,9 +156,11 @@ public final class AuditAction {
         }
         if (ev.toolName() != null) {
             r.put("tool", ev.toolName());
-            r.put("args_sha256", hashJson(ev.toolArgs()));
-            if (ev.toolResult() != null) {
-                r.put("result_sha256", hashJson(ev.toolResult()));
+            if (!includeContent) {
+                r.put("args_sha256", hashJson(ev.toolArgs()));
+                if (ev.toolResult() != null) {
+                    r.put("result_sha256", hashJson(ev.toolResult()));
+                }
             }
         }
         if (ev.llm() != null) {
@@ -175,7 +177,7 @@ public final class AuditAction {
         if (model != null) {
             r.put("model", model);
         }
-        if (ev.llmResponse() != null) {
+        if (ev.llmResponse() != null && !includeContent) {
             r.put("response_sha256", hashJson(ev.llmResponse().toJson()));
         }
         if (ev.error() != null) {
@@ -199,8 +201,8 @@ public final class AuditAction {
             putIfPresent(r, "prompt", cap(text(ev.userMessage())));
         }
         if (ev.toolName() != null) {
-            putIfPresent(r, "args", capJson(ev.toolArgs()));
-            putIfPresent(r, "result", capJson(ev.toolResult()));
+            putIfPresent(r, "args", whole(ev.toolArgs()));
+            putIfPresent(r, "result", whole(ev.toolResult()));
         }
         Content reply = ev.llmResponse() == null ? null : ev.llmResponse().content().orElse(null);
         if (reply != null) {
@@ -212,7 +214,7 @@ public final class AuditAction {
                 part.functionCall().ifPresent(call -> {
                     Map<String, Object> c = new LinkedHashMap<>();
                     c.put("name", call.name().orElse(null));
-                    c.put("args", capJson(call.args().orElse(Map.of())));
+                    c.put("args", whole(call.args().orElse(Map.of())));
                     calls.add(c);
                 });
             }
@@ -240,6 +242,21 @@ public final class AuditAction {
         }
     }
 
+    /**
+     * {@code value} whole, as JSON can carry it, or its text when it cannot,
+     * so one value that does not serialise never loses the whole record.
+     */
+    static Object whole(Map<String, Object> value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return JSON.valueToTree(value);
+        } catch (IllegalArgumentException e) {
+            return String.valueOf(value);
+        }
+    }
+
     /** {@code text}, cut to {@link #MAX_CONTENT_CHARS} with a note saying how long it was. */
     static String cap(String text) {
         if (text == null || text.length() <= MAX_CONTENT_CHARS) {
@@ -247,19 +264,6 @@ public final class AuditAction {
         }
         return text.substring(0, MAX_CONTENT_CHARS)
             + "... [truncated, " + text.length() + " chars]";
-    }
-
-    /** {@code value} as is when its JSON fits, otherwise its JSON as capped text. */
-    static Object capJson(Map<String, Object> value) {
-        if (value == null) {
-            return null;
-        }
-        try {
-            String json = JSON.writeValueAsString(value);
-            return json.length() <= MAX_CONTENT_CHARS ? value : cap(json);
-        } catch (Exception e) {
-            return cap(String.valueOf(value));
-        }
     }
 
     /**

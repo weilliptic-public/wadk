@@ -7,13 +7,17 @@ Chat:        adk run hr_agent        (or: adk web)
 Run server:  uvicorn hr_agent.agent:a2a_app --port 8100
 """
 
+from functools import partial
 import os
+
+
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 import weil_ai
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from google.adk.agents import Agent
 from google.adk.agents.remote_a2a_agent import AGENT_CARD_WELL_KNOWN_PATH, RemoteA2aAgent
@@ -21,7 +25,8 @@ from google.adk.models.lite_llm import LiteLlm
 from google.adk.tools.agent_tool import AgentTool
 
 from hr_agent.tools import get_new_hire, query_access_history, send_welcome_email
-from shared.config import IT_AGENT_URL, MODEL
+from shared.config import IT_AGENT_URL, MODEL, sign_challenge
+
 
 AGENT = "hr-agent"
 
@@ -49,7 +54,14 @@ Offboarding ("<name> is leaving"):
 
 Keep replies short."""
 
-@weil_ai.agent(identity=os.environ["HR_AGENT_API_KEY"], secret_key=os.environ["WEIL_HR_SECRET_KEY"], verify=True)
+identity = os.environ["HR_AGENT_API_KEY"]
+get_signature = partial(sign_challenge, identity)
+
+@weil_ai.agent(
+    identity=identity,
+    auth_signer=get_signature,
+    verify=True,
+)
 def build_agent() -> Agent:
     return Agent(
         name="hr_agent",

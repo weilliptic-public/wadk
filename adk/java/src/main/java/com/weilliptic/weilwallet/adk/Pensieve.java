@@ -2,8 +2,10 @@ package com.weilliptic.weilwallet.adk;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.weilliptic.weilwallet.WeilClient;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,7 +28,7 @@ import java.util.Objects;
  * <pre>{@code
  * Pensieve memory = new Pensieve(identity);
  * memory.rememberEntity("self", "preference", List.of("prefers window seats"));
- * memory.rememberRelation("self", "likes_airline", "IndiGo");
+ * memory.rememberRelation("self", "preference", "likes_airline", "IndiGo", "airline");
  * JsonNode graph = memory.recallGraph(null);
  * }</pre>
  *
@@ -73,12 +75,15 @@ public final class Pensieve {
     }
 
     /** Join two existing entities with a directed relation. Writing a duplicate is a no-op. */
-    public JsonNode rememberRelation(String source, String relation, String target)
+    public JsonNode rememberRelation(
+        String source, String sourceType, String relation, String target, String targetType)
         throws IOException, InterruptedException, WeilResult.AppletException {
         return call("remember_relation", args(
             "source", source,
+            "source_type", sourceType,
             "relation", relation,
-            "target", target));
+            "target", target,
+            "target_type", targetType));
     }
 
     /**
@@ -90,48 +95,69 @@ public final class Pensieve {
      */
     public JsonNode rememberBatch(String graphJson)
         throws IOException, InterruptedException, WeilResult.AppletException {
-        return call("remember_batch", args("graph_json", graphJson));
+        return rememberBatch(JSON.readTree(graphJson));
+    }
+
+    public JsonNode rememberBatch(JsonNode graph)
+        throws IOException, InterruptedException, WeilResult.AppletException {
+        return call("remember_batch", args("graph_json", graph));
     }
 
     /** Add observations to an entity that already exists. Known ones are ignored. */
-    public JsonNode addObservations(String entity, List<String> observations)
+    public JsonNode addObservations(String entity, String entityType, List<String> observations)
         throws IOException, InterruptedException, WeilResult.AppletException {
         return call("add_observations", args(
             "entity", entity,
+            "entity_type", entityType,
             "observations", observations));
     }
 
     // ── Forgetting ───────────────────────────────────────────────────────────
 
     /** Remove observations from an entity, leaving the entity itself. */
-    public JsonNode forgetObservations(String entity, List<String> observations)
+    public JsonNode forgetObservations(String entity, String entityType, List<String> observations)
         throws IOException, InterruptedException, WeilResult.AppletException {
         return call("forget_observations", args(
             "entity", entity,
+            "entity_type", entityType,
             "observations", observations));
     }
 
     /** Delete entities outright, with the relations that touch them. */
-    public JsonNode forgetEntities(List<String> names)
+    public record Entity(String name, String entityType) {
+        public Entity {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(entityType, "entityType");
+        }
+    }
+
+    public JsonNode forgetEntities(List<Entity> entities)
         throws IOException, InterruptedException, WeilResult.AppletException {
-        return call("forget_entities", args("names", names));
+        List<Map<String, String>> named = new ArrayList<>(entities.size());
+        for (Entity e : entities) {
+            named.add(Map.of("name", e.name(), "entity_type", e.entityType()));
+        }
+        return call("forget_entities", args("entities", named));
     }
 
     /** Delete one relation, leaving both entities in place. */
-    public JsonNode forgetRelation(String source, String relation, String target)
+    public JsonNode forgetRelation(
+        String source, String sourceType, String relation, String target, String targetType)
         throws IOException, InterruptedException, WeilResult.AppletException {
         return call("forget_relation", args(
             "source", source,
+            "source_type", sourceType,
             "relation", relation,
-            "target", target));
+            "target", target,
+            "target_type", targetType));
     }
 
     // ── Reading ──────────────────────────────────────────────────────────────
 
     /** One entity with its observations, or null when it is not in memory. */
-    public JsonNode recallEntity(String name)
+    public JsonNode recallEntity(String name, String entityType)
         throws IOException, InterruptedException, WeilResult.AppletException {
-        return call("recall_entity", args("name", name));
+        return call("recall_entity", args("name", name, "entity_type", entityType));
     }
 
     /**
@@ -154,19 +180,21 @@ public final class Pensieve {
      * @param direction {@code "out"}, {@code "in"} or {@code "both"}; null means out
      * @param depth     hops to walk, 1 to 5; null means the applet's default
      */
-    public JsonNode traverse(String start, String relation, String direction, Integer depth)
+    public JsonNode traverse(
+        String start, String startType, String relation, String direction, Integer depth)
         throws IOException, InterruptedException, WeilResult.AppletException {
         return call("traverse", args(
             "start", start,
+            "start_type", startType,
             "relation", relation,
             "direction", direction,
             "depth", depth));
     }
 
     /** The predicates attached to one entity, for discovering how it is connected. */
-    public JsonNode listRelationTypes(String name)
+    public JsonNode listRelationTypes(String name, String entityType)
         throws IOException, InterruptedException, WeilResult.AppletException {
-        return call("list_relation_types", args("name", name));
+        return call("list_relation_types", args("name", name, "entity_type", entityType));
     }
 
     /**
@@ -178,6 +206,31 @@ public final class Pensieve {
     public JsonNode recallGraph(Integer limit)
         throws IOException, InterruptedException, WeilResult.AppletException {
         return call("recall_graph", args("limit", limit));
+    }
+
+    public JsonNode invoke(String method, Map<String, ?> arguments)
+        throws IOException, InterruptedException, WeilResult.AppletException {
+        Objects.requireNonNull(method, "method");
+        Map<String, Object> sent = args();
+        if (arguments != null) {
+            arguments.forEach((key, value) -> {
+                if (!"agent_id".equals(key)) {
+                    sent.put(key, value);
+                }
+            });
+        }
+        return call(method, sent);
+    }
+
+    public JsonNode tools()
+        throws IOException, InterruptedException, WeilResult.AppletException {
+        String host = identity.sentinelHost();
+        String result = WeilClient.queryApplet(host, applet.resolve(host, null), "tools", "{}");
+        JsonNode envelope = JSON.readTree(result);
+        if (envelope.has("Err")) {
+            throw new IOException("tools failed: " + envelope.get("Err"));
+        }
+        return reparse(envelope.has("Ok") ? envelope.get("Ok") : envelope);
     }
 
     // ── Internals ────────────────────────────────────────────────────────────

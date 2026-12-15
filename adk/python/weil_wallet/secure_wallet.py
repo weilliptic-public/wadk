@@ -7,15 +7,16 @@ extension. Private-key bytes are never returned to Python.
 from __future__ import annotations
 
 import hashlib
+import asyncio
 import os
 import stat
 import sys
 import httpx
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Awaitable, Callable, Optional, Union
 
 from coincurve import PublicKey as Secp256k1PublicKey
-from .utils import parse_challenge, sign_challenge
+from .utils import _sign_agent_auth, auth_message, parse_challenge
 
 
 def _native() -> Any:
@@ -123,34 +124,40 @@ class SecureAccount:
         return cls(key, address), (org, subgroup, purpose)
 
     @classmethod
-    def from_identity(
+    async def from_identity(
         cls,
         identity: str,
-        secret_key: str,
         sentinel_host: str,
         *,
+        auth_signer: Callable[[bytes], Union[str, Awaitable[str]]],
         verify: bool = True,
         require_lock: bool = True,
     ) -> tuple["SecureAccount", tuple[Optional[str], Optional[str], Optional[str]]]:
         """Fetch an agent wallet over native HTTPS and retain it in secure memory.
 
         The wallet response is received into mlocked memory and never exposed to
-        HTTPX or Python strings. The wallet is fetched with ``unmasked: true``,
+        HTTPX or Python strings. The wallet is fetched with ``remote_sign: false``,
         so the secret key is derived in secure memory and signing is done locally
         via the native backend.
 
+        ``auth_signer`` returns the hex of the 64-byte compact secp256k1 signature (``r || s``)
+        over the SHA-256 of the message it is given.
         """
         if not sentinel_host.startswith("https://"):
             raise ValueError("secure identity wallet lookup requires HTTPS")
+        if not verify:
+            raise ValueError("Secure identity wallet lookup requires TLS verification.")
         native = _native()
         endpoint = sentinel_host.rstrip("/") + "/get_agent_wallet"
-        with httpx.Client(verify=verify, timeout=60.0) as client:
-            challenge = parse_challenge(client.post(
+        async with httpx.AsyncClient(verify=verify, timeout=60.0) as client:
+            challenge = parse_challenge(await client.post(
                 sentinel_host.rstrip("/") + "/get_agent_wallet_challenge",
                 json={"identity": identity},
             ))
-        signature = sign_challenge(secret_key, identity, challenge)
-        key, address, org, subgroup, purpose = native.SecureKey.from_identity(
+        message = auth_message(identity, challenge)
+        signature = await _sign_agent_auth(auth_signer, message)
+        key, address, org, subgroup, purpose = await asyncio.to_thread(
+            native.SecureKey.from_identity,
             identity,
             endpoint,
             challenge,

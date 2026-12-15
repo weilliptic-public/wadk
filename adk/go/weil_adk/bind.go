@@ -93,6 +93,7 @@ func NewLLMAgent(id *Identity, cfg llmagent.Config) (agent.Agent, error) {
 	}
 	// NewAgentTool reads these: ADK keeps an agent's schemas internal.
 	agentSchemas.Store(a, llmSchemas{input: cfg.InputSchema, output: cfg.OutputSchema})
+	prefetchMemoryTools(id, cfg.Toolsets)
 	return Bind(a, id), nil
 }
 

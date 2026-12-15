@@ -6,25 +6,21 @@
 //
 //	go run ./examples/audited_agent "what is my balance?"
 //
-// The one agent, "assistant", acts under identity audited-agent
-// (devnet.AgentOn), which must be given — none is created:
+// The agent acts under an Agent identity, which must be given:
 //
-//	API_KEY                        Anthropic API key
-//	WEIL_IDENTITY_AUDITED_AGENT  its Agent Registry identity (weil_...), or
-//	WEIL_SECRET_KEY_AUDITED_AGENT  the matching agent authentication secret key
-//	WEIL_WALLET_AUDITED_AGENT    a wallet.wc file to sign with
+//	API_KEY                Anthropic API key
+//	WEIL_AGENT_IDENTITY    its identity (weil_...)
+//	WEIL_AGENT_AUTH_KEY    its authentication secret key (hex), read by signChallenge
 //
-// It runs against any platform: WEIL_SENTINEL_HOST targets a Sentinel
-// (default: sentinel.weilliptic.ai), whose TLS
-// certificate is verified unless it is a local platform's self-signed one,
-// or WEIL_TLS_INSECURE=1 (see devnet.VerifyTLS).
 // GATE_APPLET names an applet whose `authorize(tool, args)` method returns
 // {"allowed": bool}; when unset, the gate is skipped. The gate and the audit
-// are called as audited-agent, so it needs whatever the gate applet requires.
+// are called as the agent, so it needs whatever the gate applet requires.
 package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -32,6 +28,8 @@ import (
 	"strings"
 	"time"
 
+	secp "github.com/decred/dcrd/dcrec/secp256k1/v4"
+	"github.com/decred/dcrd/dcrec/secp256k1/v4/ecdsa"
 	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
@@ -46,6 +44,18 @@ import (
 	"github.com/weilliptic-public/wadk/adk/go/weil_adk/internal/devnet"
 )
 
+// signChallenge is an example implementation: it reads the agent's secret key
+// from an environment variable. Provide your own according to where the key is
+// stored (KMS, Vault, ...).
+func signChallenge(_ context.Context, message []byte) (string, error) {
+	raw, err := hex.DecodeString(os.Getenv("WEIL_AGENT_AUTH_KEY"))
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(message)
+	return hex.EncodeToString(ecdsa.SignCompact(secp.PrivKeyFromBytes(raw), digest[:], false)[1:]), nil
+}
+
 func main() {
 	ctx := context.Background()
 	prompt := strings.Join(os.Args[1:], " ")
@@ -53,10 +63,7 @@ func main() {
 		prompt = "Summarise my recent audit activity."
 	}
 
-	// Any platform, production included: Sentinel from WEIL_SENTINEL_HOST
-	// (default: sentinel.weilliptic.ai), TLS verified except for a local platform,
-	// and the agent's own identity required — none is ever created.
-	id, err := devnet.AgentOn(ctx, "audited-agent", devnet.ClientOptions()...)
+	id, err := weiladk.FromIdentity(ctx, os.Getenv("WEIL_AGENT_IDENTITY"), client.AuthSignerFunc(signChallenge))
 	if err != nil {
 		log.Fatal(err)
 	}

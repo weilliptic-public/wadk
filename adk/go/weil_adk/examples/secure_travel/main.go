@@ -237,7 +237,7 @@ func main() {
 			remote(toFlights, "flight_agent", "Searches for flights.", *flightsURL),
 			remote(toHotels, "hotel_agent", "Searches for hotels.", *hotelsURL),
 		},
-		Tools: weiladk.PensieveTools(), // planner.setup_secure_a2a() adds Pensieve
+		Toolsets: []tool.Toolset{weiladk.PensieveTools()}, // planner.setup_secure_a2a() adds Pensieve
 	}))
 	// planner.setup_secure_a2a(): agent and secured-tool audits plus run
 	// traces on the calling side.
@@ -262,7 +262,7 @@ func main() {
 func serve(ctx context.Context, addr, wallet string, cfg llmagent.Config) string {
 	id := devnet.Must(devnet.Agent(ctx, wallet))
 	cfg.Model = devnet.Claude()
-	cfg.Tools = append(cfg.Tools, weiladk.PensieveTools()...) // setup_secure_a2a() adds Pensieve
+	cfg.Toolsets = append(cfg.Toolsets, weiladk.PensieveTools()) // setup_secure_a2a() adds Pensieve
 	specialist := devnet.Must(weiladk.NewLLMAgent(id, cfg))
 
 	base := "http://" + addr

@@ -11,7 +11,7 @@ import inspect
 import json
 import threading
 from collections.abc import Mapping
-from typing import Any, AsyncIterator, Callable, Generic, Optional, TypeVar
+from typing import Any, AsyncIterator, Awaitable, Callable, Generic, Optional, TypeVar, Union
 
 import httpx
 
@@ -32,7 +32,14 @@ from .transaction import (
     TransactionHeader,
     TransactionResult,
 )
-from .utils import current_time_millis, parse_challenge, sign_challenge
+from .utils import (
+    _sign_agent_auth,
+    auth_message,
+    current_time_millis,
+    hash_sha256,
+    parse_challenge,
+    timestamp,
+)
 from .wallet import SelectedAccount, Wallet
 
 
@@ -300,7 +307,10 @@ class WeilClient:
         self._audit_contract_id: Optional[ContractId] = None
         self._publisher_contract_ids: dict[str, ContractId] = {}
         self._agent_registry_contract_id: Optional[ContractId] = None
-        self._remote_signing = False
+
+    @property
+    def _remote_signing(self) -> bool:
+        return self._wallet._masked
 
     @property
     def _http_client(self) -> Any:
@@ -393,9 +403,9 @@ class WeilClient:
     async def from_identity(
         cls,
         identity: str,
-        secret_key: str,
-        concurrency: Optional[int] = None,
         *,
+        auth_signer: Callable[[bytes], Union[str, Awaitable[str]]],
+        concurrency: Optional[int] = None,
         sentinel_host: Optional[str] = SENTINEL_HOST,
         verify: bool = True,
         secure: bool = False,
@@ -404,19 +414,28 @@ class WeilClient:
     ) -> "WeilClient":
         """Create a WeilClient from an agent identity.
 
-        The endpoint always returns a masked wallet, so signing is delegated to
-        the Sentinel. ``secure=True`` fetches the unmasked wallet over native
+        By default the lookup returns a masked wallet and Sentinel signs transactions.
+        ``secure=True`` fetches the unmasked wallet over native
         HTTPS into secure memory — the secret key is derived in mlocked memory
         and signing is done locally, same as a wallet file with ``secure=True``.
 
         Args:
-            secret_key: Hex-encoded agent auth private key for wallet retrieval.
+            identity: Agent identity whose wallet should be resolved.
+            auth_signer: Signs wallet lookup and remote signing requests. Returns
+                the hex of the 64-byte compact secp256k1 signature (``r || s``)
+                over the SHA-256 of the supplied message.
+            concurrency: Max concurrent in-flight Sentinel requests.
+            sentinel_host: Base URL of the Sentinel node.
+            verify: Whether to verify TLS certificates.
+            secure: Fetch the unmasked wallet into native secure memory so
+                transactions are signed locally.
+            require_lock: With ``secure=True``, fail if secure memory cannot be locked.
+            harden_process: With ``secure=True``, disable core dumps before loading keys.
         """
         if secure:
-            wallet = await asyncio.to_thread(
-                Wallet.from_secure_identity,
+            wallet = await Wallet.from_secure_identity(
                 identity,
-                secret_key,
+                auth_signer=auth_signer,
                 sentinel_host=sentinel_host or SENTINEL_HOST,
                 verify=verify,
                 require_lock=require_lock,
@@ -425,14 +444,11 @@ class WeilClient:
         else:
             wallet = await cls.get_agent_wallet(
                 identity,
-                secret_key,
+                auth_signer=auth_signer,
                 sentinel_host=sentinel_host,
                 verify=verify,
             )
-        client = cls(wallet, concurrency, sentinel_host=sentinel_host, verify=verify)
-        if not secure:
-            client._remote_signing = True
-        return client
+        return cls(wallet, concurrency, sentinel_host=sentinel_host, verify=verify)
 
     # ── Multi-account management ───────────────────────────────────────────────
 
@@ -469,6 +485,39 @@ class WeilClient:
     def to_contract_client(self, contract_id: ContractId) -> "WeilContractClient":
         """Create a WeilContractClient bound to a specific ContractId."""
         return WeilContractClient(contract_id=contract_id, client=self)
+
+    @staticmethod
+    async def query_contract(
+        http_client: httpx.AsyncClient,
+        contract_id: ContractId,
+        method: str,
+        method_args: str = "{}",
+        *,
+        wallet_addr: str = "",
+        is_non_blocking: bool = False,
+    ) -> TransactionResult:
+        """Call a contract method without signing, and return the raw result.
+
+        The transaction carries no public key and no signature, so use it only
+        for methods that change no state.
+        """
+        header = TransactionHeader(
+            nonce=int(current_time_millis()),
+            public_key="",
+            from_addr=wallet_addr,
+            to_addr=wallet_addr,
+            weilpod_counter=contract_id.pod_counter(),
+        )
+        args = {
+            "contract_address": contract_id,
+            "contract_method": method,
+            "contract_input_bytes": method_args,
+            "should_hide_args": True,
+        }
+        payload = WeilClient._build_submit_payload("", BaseTransaction(header=header), args)
+        return await PlatformApi.submit_transaction(
+            payload, http_client, is_non_blocking=is_non_blocking
+        )
 
     @staticmethod
     async def get_applet_id_for_name(
@@ -508,36 +557,38 @@ class WeilClient:
     async def get_agent_wallet(
         cls,
         identity: str,
-        secret_key: str,
         *,
+        auth_signer: Callable[[bytes], Union[str, Awaitable[str]]],
         sentinel_host: Optional[str] = SENTINEL_HOST,
         verify: bool = True,
     ) -> Wallet:
         """Fetch the masked wallet registered for an agent identity.
 
-        Signs a fresh challenge with the agent auth key, then calls Sentinel's
-        ``/get_agent_wallet`` endpoint and returns the resulting public-only
-        :class:`Wallet` (signing is delegated to Sentinel).
-
-        Failures come back as ``(status, {"status": "failure", "message": ...})``;
-        only that ``message`` is carried into the raised :class:`RuntimeError`,
-        so the wallet cannot leak through an exception.
+        Sentinel returns a public-only wallet and signs transactions. For a
+        secure-memory wallet use :meth:`from_identity` with ``secure=True``.
 
         Args:
             identity: Agent identity whose wallet should be resolved.
-            secret_key: Hex-encoded agent auth private key.
+            auth_signer: Sync or async signer for wallet lookup and remote signing
+                requests. A sync signer runs in a worker thread. Returns the hex
+                of the 64-byte compact secp256k1 signature (``r || s``) over the
+                SHA-256 of the supplied message.
             sentinel_host: Base URL of the Sentinel node.
             verify: Whether to verify TLS certificates.
         """
+        if not callable(auth_signer):
+            raise TypeError("auth_signer must be callable.")
         async with cls._new_http_client(sentinel_host, verify) as http_client:
             challenge = parse_challenge(await http_client.post(
                 "/get_agent_wallet_challenge", json={"identity": identity}
             ))
+            message = auth_message(identity, challenge)
+            signature = await _sign_agent_auth(auth_signer, message)
             payload: dict[str, Any] = {
                 "identity": identity,
                 "challenge": challenge,
-                "signature": sign_challenge(secret_key, identity, challenge),
-                "unmasked": False,
+                "signature": signature,
+                "remote_sign": True,
             }
             resp = await http_client.post(
                 "/get_agent_wallet",
@@ -568,42 +619,66 @@ class WeilClient:
 
 
         if isinstance(result, dict) and result.get("type") == "wallet":
-            return Wallet.from_wallet_json(result, masked=True)
-
-        if isinstance(result, str):
+            wallet = Wallet.from_wallet_json(result, masked=True)
+        elif isinstance(result, str):
             wallet_json = result.strip()
             if not wallet_json:
                 raise RuntimeError("agent wallet not found for identity")
-            return Wallet.from_wallet_json(wallet_json, masked=True)
+            wallet = Wallet.from_wallet_json(wallet_json, masked=True)
+        else:
+            raise RuntimeError(
+                f"agent wallet lookup failed: unexpected response type {type(result).__name__}"
+            )
 
-        raise RuntimeError(
-            f"agent wallet lookup failed: unexpected response type {type(result).__name__}"
-        )
+        wallet._agent_id = identity
+        wallet._auth_signer = auth_signer
+        return wallet
 
     def wallet_addr(self) -> str:
         """Return the sentinel-minted 72-char hex account address."""
         return self._wallet.get_address()
 
     async def sign_message(self, payload: dict[str, Any]) -> str:
-        """Sign a canonical JSON message via the Sentinel.
+        """Return the wallet signature produced by Sentinel for the payload.
 
-        Used for transaction and MCP auth-header signing on non-secure
-        agent identity clients. Secure clients sign locally and use sign() directly.
+        The agent auth signer signs the request challenge, which contains
+        ``REMOTE_SIGN:``, the UTF-8 agent ID, the unsigned 8-byte big-endian
+        Unix time in milliseconds, and the SHA-256 digest of the raw payload JSON.
         """
-        if not self._remote_signing:
+        agent_id = self._wallet._agent_id
+        auth_signer = self._wallet._auth_signer
+        if agent_id is None or auth_signer is None:
             raise RuntimeError(
-                "sign_message requires an agent identity client (from_identity)"
+                "Remote signing requires an identity and auth_signer. "
+                "Use from_identity() or get_agent_wallet()."
             )
 
-        if not self._wallet._source_json:
-            raise RuntimeError("remote signing wallet is unavailable")
-        req = {
-            "payload": payload,
-            "wallet": json.loads(self._wallet._source_json),
-        }
+        payload_json = json.dumps(
+            payload,
+            separators=(",", ":"),
+            sort_keys=True,
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+        request_time = timestamp()
+        challenge = (
+            b"REMOTE_SIGN:"
+            + agent_id.encode("utf-8")
+            + request_time.to_bytes(8, "big")
+            + hash_sha256(payload_json.encode("utf-8"))
+        )
+        challenge_signature = await _sign_agent_auth(auth_signer, challenge)
+        # Embed the exact payload bytes so Sentinel can hash the raw JSON object.
+        body = (
+            f'{{"identity":{json.dumps(agent_id)},'
+            f'"timestamp":{request_time},'
+            f'"signature":{json.dumps(challenge_signature)},'
+            f'"payload":{payload_json}}}'
+        ).encode("utf-8")
 
-        async with type(self)._new_http_client(self._sentinel_host, self._verify) as http_client:
-            resp = await http_client.post("/sign_payload", json=req)
+        resp = await self._http_client.post(
+            "/sign_payload", content=body, headers={"Content-Type": "application/json"}
+        )
         resp.raise_for_status()
         try:
             data = resp.json()
@@ -625,10 +700,10 @@ class WeilClient:
                 f"remote signing failed: unexpected response type {type(data).__name__}"
             )
 
-        signature = data.get("signature")
-        if signature is None:
+        txn_signature = data.get("signature")
+        if txn_signature is None:
             raise RuntimeError("remote signing failed: response missing signature")
-        return signature
+        return txn_signature
 
     async def execute(
         self,
@@ -1128,11 +1203,11 @@ class WeilContractClient:
         # for every org-less transaction at once.
         if txn_header.org is not None:
             payload["org"] = txn_header.org.to_dict()
-        canonical = dict(sorted(payload.items()))
-        json_str = json.dumps(canonical, separators=(",", ":"), sort_keys=True)
-
         if self._client._remote_signing:
             return await self._client.sign_message(payload)
+
+        canonical = dict(sorted(payload.items()))
+        json_str = json.dumps(canonical, separators=(",", ":"), sort_keys=True)
         return self._client._wallet.sign(json_str.encode("utf-8"))
 
     async def execute(

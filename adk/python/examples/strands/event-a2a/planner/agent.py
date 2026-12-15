@@ -3,14 +3,17 @@
 Start both servers first (see the README), then from examples/strands/event-a2a
 either chat with it:
 
-    python planner/agent.py
+    python -m planner.agent
 
 or ask one question and exit:
 
-    python planner/agent.py "Plan a team offsite in Pune for 60 people on 12 Dec"
+    python -m planner.agent "Plan a team offsite in Pune for 60 people on 12 Dec"
 """
 
+from functools import partial
 import sys
+
+
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
@@ -29,9 +32,12 @@ def estimate_total(venue_per_day: int, catering_total: int, days: int = 1) -> st
     return f"Subtotal Rs {subtotal:,}; with 10% contingency Rs {round(subtotal * 1.1):,}."
 
 
+identity = settings.required("WEIL_PLANNER_IDENTITY")
+get_signature = partial(settings.sign_challenge, identity)
+
 @weil_ai.agent(
-    identity=settings.required("WEIL_PLANNER_IDENTITY"),
-    secret_key=settings.required("WEIL_PLANNER_SECRET_KEY"),
+    identity=identity,
+    auth_signer=get_signature,
     sentinel_host=settings.SENTINEL_HOST,
     verify=settings.VERIFY_SENTINEL_TLS,
 )

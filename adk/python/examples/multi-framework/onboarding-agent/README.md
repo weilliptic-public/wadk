@@ -16,7 +16,7 @@ it_agent/    tools.py + agent.py: LangChain agent via weil_ai.agent_http_app (po
 
 | Need | Weil code |
 |---|---|
-| Agent identity | `@weil_ai.agent(identity=<Agent Registry key>, secret_key=<its authentication secret key>)` on both agents |
+| Agent identity | `@weil_ai.agent(identity=<Agent Registry key>, auth_signer=<signs with its authentication secret key>)` on both agents |
 | IT agent audit hooks | `weil_ai.langchain.create_agent` |
 | IT agent URL + gate | `weil_ai.langchain.to_secure_a2a(..., service="it.acme")`: A2A requests are signature verified and callers must hold the service permission |
 | HR `/run` + A2A gate | `root_agent.setup_secure_a2a(service="hr.acme")`: `/run` and A2A POST calls require a body-bound signature and caller permission |

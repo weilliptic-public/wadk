@@ -148,7 +148,7 @@ Hotels in %s from %s to %s:
 // listening: Python's setup_secure_a2a(service="engg.weil") plus
 // to_secure_a2a(host="127.0.0.1", port=...).
 func serveAgent(addr string, id *weiladk.Identity, cfg llmagent.Config) {
-	cfg.Tools = append(cfg.Tools, weiladk.PensieveTools()...) // setup_secure_a2a adds Pensieve
+	cfg.Toolsets = append(cfg.Toolsets, weiladk.PensieveTools()) // setup_secure_a2a adds Pensieve
 	served, err := weiladk.NewLLMAgent(id, cfg)
 	if err != nil {
 		log.Fatalf("create %s: %v", cfg.Name, err)
@@ -310,7 +310,7 @@ Do not pretend to have searched for flights or hotels yourself.
 			remote(agentIdentity(ctx, "travel-planner-flights"), "flight_agent", "Searches for flights.", flightsAddr),
 			remote(agentIdentity(ctx, "travel-planner-hotels"), "hotel_agent", "Searches for hotels.", hotelsAddr),
 		},
-		Tools: weiladk.PensieveTools(), // setup_secure_a2a adds Pensieve
+		Toolsets: []tool.Toolset{weiladk.PensieveTools()}, // setup_secure_a2a adds Pensieve
 	})
 	if err != nil {
 		log.Fatalf("create travel_planner: %v", err)

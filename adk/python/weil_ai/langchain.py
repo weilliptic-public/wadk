@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
-import contextvars
 import inspect
 import json
 import uuid
@@ -11,6 +9,7 @@ from typing import Any, Iterator, Optional, Union
 
 from .adk import _record_token_usage, _secure_config, secure_a2a_app
 from .agents.weil import (
+    _FACTORY_IDENTITY,
     _as_weil_agent,
     _audit as _write_audit,
     _caller_wallet,
@@ -37,24 +36,10 @@ from .tracer import (
 from .usage import langchain_token_usage, langchain_usage_metadata
 
 
-_FACTORY_IDENTITY: contextvars.ContextVar[Any] = contextvars.ContextVar(
-    "weil_langchain_factory_identity",
-    default=None,
-)
-
-@contextlib.contextmanager
-def _factory_identity(agent: Any) -> Iterator[None]:
-    token = _FACTORY_IDENTITY.set(agent)
-    try:
-        yield
-    finally:
-        _FACTORY_IDENTITY.reset(token)
-
-
 def create_agent(
     *args: Any,
     middleware: Union[tuple[Any, ...], list[Any]] = (),
-    pensieve: bool = True,
+    pensieve: bool = False,
     **kwargs: Any,
 ) -> Any:
     """Create a LangChain agent with Weil middleware injected.
@@ -74,7 +59,12 @@ def create_agent(
     owner = _current_identity()
     weil_middleware = secure_middleware(owner)
     if pensieve:
-        args, kwargs = _add_pensieve_tools(owner, args, kwargs)
+        if "tools" in kwargs:
+            kwargs["tools"] = append_unique_tools(kwargs["tools"], pensieve_tools(owner))
+        elif len(args) > 1:
+            args = (args[0], append_unique_tools(args[1], pensieve_tools(owner)), *args[2:])
+        else:
+            kwargs["tools"] = pensieve_tools(owner)
     agent = langchain_create_agent(
         *args,
         middleware=[weil_middleware, *list(middleware or [])],
@@ -268,7 +258,6 @@ def setup_secure_langchain(
     *,
     audit: bool = True,
     verify: bool = True,
-    pensieve: bool = True,
 ) -> Any:
     """Fallback setup for already-created LangChain agents.
 
@@ -281,8 +270,6 @@ def setup_secure_langchain(
 
     owner = _as_weil_agent(agent, "setup_secure_langchain()")
     inner = _inner(owner)
-    if pensieve:
-        _install_pensieve_tools(owner, inner)
 
     if getattr(inner, "__weil_langchain_wrapped__", False):
         return agent
@@ -323,36 +310,20 @@ def _wrap_invocations(owner: Any, inner: Any, *, verify: bool) -> None:
     setattr(inner, "__weil_langchain_wrapped__", True)
 
 
-def _add_pensieve_tools(
-    owner: Any,
-    args: tuple[Any, ...],
-    kwargs: dict[str, Any],
-) -> tuple[tuple[Any, ...], dict[str, Any]]:
-    additions = make_langchain_pensieve_tools(owner)
-    if len(args) >= 2:
-        updated = list(args)
-        updated[1] = append_unique_tools(updated[1], additions)
-        return tuple(updated), kwargs
+def pensieve_tools(owner: Any = None) -> list[Any]:
+    """Return Pensieve memory tools for *owner*'s wallet.
 
-    updated_kwargs = dict(kwargs)
-    updated_kwargs["tools"] = append_unique_tools(
-        updated_kwargs.get("tools"),
-        additions,
-    )
-    return args, updated_kwargs
+    LangChain binds tools when the graph is compiled, so build them at creation::
 
+        agent = create_agent(model, tools=[calculator, *pensieve_tools()])
 
-def _install_pensieve_tools(owner: Any, agent: Any) -> None:
-    if not hasattr(agent, "tools"):
-        return
-    try:
-        tools = append_unique_tools(
-            getattr(agent, "tools", None) or [],
-            make_langchain_pensieve_tools(owner),
-        )
-        setattr(agent, "tools", tools)
-    except Exception:
-        return
+    Args:
+        owner: Agent or client whose wallet the tools act on; defaults to the
+            current ``@weil_ai.agent`` factory identity.
+    """
+    if owner is None:
+        owner = _current_identity()
+    return make_langchain_pensieve_tools(owner)
 
 
 def _wrap_sync_invocation(owner: Any, fn: Any, verify: bool) -> Any:

@@ -33,7 +33,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"iter"
@@ -45,6 +48,8 @@ import (
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
+	secp "github.com/decred/dcrd/dcrec/secp256k1/v4"
+	"github.com/decred/dcrd/dcrec/secp256k1/v4/ecdsa"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
 	"google.golang.org/adk/v2/agent/remoteagent/v2"
@@ -64,12 +69,20 @@ import (
 
 const service = "engg.weil"
 
+// signChallenge signs with a throwaway key, so the lookup below passes the
+// signature check and fails only because the identity does not exist.
+func signChallenge(_ context.Context, message []byte) (string, error) {
+	digest := sha256.Sum256(message)
+	key := secp.PrivKeyFromBytes(bytes.Repeat([]byte{1}, 32))
+	return hex.EncodeToString(ecdsa.SignCompact(key, digest[:], false)[1:]), nil
+}
+
 func main() {
 	ctx := context.Background()
 	opts := devnet.ClientOptions()
 
 	devnet.Section("1. agent identity lookup")
-	_, err := client.FromIdentity(ctx, "weil_not-a-real-identity", strings.Repeat("01", 32), opts...)
+	_, err := client.FromIdentity(ctx, "weil_not-a-real-identity", client.AuthSignerFunc(signChallenge), opts...)
 	fmt.Println("FromIdentity(bogus):", err)
 
 	planner := devnet.Must(devnet.Agent(ctx, "travel-planner"))
@@ -135,7 +148,7 @@ func main() {
 	p := planner.Client().Pensieve()
 	out, err := p.RememberEntity(ctx, planner.Address(), "self", "person", []string{"prefers aisle seats"})
 	fmt.Println("remember_entity:", js(out), errText(err))
-	out, err = p.RecallEntity(ctx, planner.Address(), "self")
+	out, err = p.RecallEntity(ctx, planner.Address(), "self", "person")
 	fmt.Println("recall_entity  :", clip(js(out), 200), errText(err))
 }
 

@@ -29,14 +29,11 @@ import json
 from typing import Any, Callable, Type
 import httpx
 import logging
-from weil_wallet.api.platform_api import PlatformApi
 from weil_wallet.client import WeilClient
 from weil_wallet.constants import IDENTITY_APPLET_SVC_PREFIX
 from weil_wallet.contract import ContractId
 from weil_wallet.constants import SENTINEL_HOST
 from weil_wallet.errors import WalletNotPermittedError
-from weil_wallet.transaction import BaseTransaction, TransactionHeader
-from weil_wallet.utils import current_time_millis
 from .auth import full_address_from_headers, verify_weil_signature
 from .secured_expr import (
     Outcome,
@@ -246,12 +243,12 @@ async def _publish_secured_check(
                 "payload": f"{wallet_addr} {verdict} @secured check for {svc_name}",
             }
         )
-        await _call_secured_contract(
+        await WeilClient.query_contract(
             http_client,
             publisher_id,
-            wallet_addr,
             "publish",
             method_args,
+            wallet_addr=wallet_addr,
             is_non_blocking=True,
         )
     except Exception:
@@ -266,13 +263,14 @@ async def _secured_key_has_purpose(
     purpose: str,
 ) -> bool:
     """Return whether *key* holds *purpose* on the given identity applet."""
-    value = await _call_secured_contract(
+    resp = await WeilClient.query_contract(
         http_client,
         applet_id,
-        wallet_addr,
         "key_has_purpose",
         json.dumps({"key": key, "purpose": purpose}),
+        wallet_addr=wallet_addr,
     )
+    value = _unwrap_secured_result(resp.txn_result)
     return value is True or value == "true"
 
 
@@ -390,53 +388,6 @@ async def _granting_purpose(
         timeout=60.0,
     ) as client:
         return await check(client)
-
-async def _call_secured_contract(
-    http_client: httpx.AsyncClient,
-    contract_address: Any,
-    wallet_addr: str,
-    method_name: str,
-    method_args: str,
-    *,
-    is_non_blocking: bool = False,
-) -> Any:
-    """Submit a read-only contract call and return its unwrapped result.
-
-    The transaction carries no public key and no signature: ``key_has_purpose``
-    changes no state, so the chain does not require authorization to ask it.
-    ``from_addr`` names the wallet being asked about, not one proving anything —
-    that proof happened earlier, in the signature verification.
-    """
-    from_addr = wallet_addr
-    to_addr = from_addr
-    weilpod_counter = contract_address.pod_counter()
-
-    final_args = {
-        "contract_address": contract_address,
-        "contract_method": method_name,
-        "contract_input_bytes": method_args,
-        "should_hide_args": True,
-    }
-
-    nonce = int(current_time_millis())
-    header = TransactionHeader(
-        nonce=nonce,
-        public_key="",
-        from_addr=from_addr,
-        to_addr=to_addr,
-        weilpod_counter=weilpod_counter,
-    )
-
-    base_txn = BaseTransaction(header=header)
-    payload = WeilClient._build_submit_payload("", base_txn, final_args)
-
-    resp = await PlatformApi.submit_transaction(
-        payload,
-        http_client,
-        is_non_blocking=is_non_blocking,
-    )
-
-    return _unwrap_secured_result(resp.txn_result)
 
 
 def _unwrap_secured_result(txn_result: str) -> Any:

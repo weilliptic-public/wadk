@@ -5,6 +5,9 @@ Run from examples/strands/event-a2a:
     uvicorn venues.agent:a2a_app --port 8201 --env-file .env
 """
 
+
+from functools import partial
+
 import sys
 from pathlib import Path
 
@@ -47,9 +50,12 @@ def hold_venue(venue: str, date: str) -> str:
     return f"Held {venue} for {date}. Hold reference VH-{abs(hash((venue, date))) % 10000:04d}."
 
 
+identity = settings.required("WEIL_VENUES_IDENTITY")
+get_signature = partial(settings.sign_challenge, identity)
+
 @weil_ai.agent(
-    identity=settings.required("WEIL_VENUES_IDENTITY"),
-    secret_key=settings.required("WEIL_VENUES_SECRET_KEY"),
+    identity=identity,
+    auth_signer=get_signature,
     sentinel_host=settings.SENTINEL_HOST,
     verify=settings.VERIFY_SENTINEL_TLS,
 )

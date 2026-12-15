@@ -1,7 +1,7 @@
 // Quickstart: the whole flow in one file, written the way you already write
 // ADK — each step is the ADK call you know, or its weiladk twin.
 //
-//  1. load the agent's identity   devnet.Agent (weiladk.FromIdentity / FromWalletFile)
+//  1. load the agent's identity   weiladk.FromIdentity
 //
 //  2. attach it to an agent       llmagent.New      → weiladk.NewLLMAgent(id, cfg)
 //
@@ -17,22 +17,19 @@
 //
 // The one agent, "assistant", acts under identity quickstart-agent:
 //
-//	WEIL_IDENTITY_QUICKSTART_AGENT  its Agent Registry identity (weil_...), or
+//	WEIL_IDENTITY_QUICKSTART_AGENT  its Agent identity (weil_...)
 //	WEIL_SECRET_KEY_QUICKSTART_AGENT  the matching agent authentication secret key
-//	WEIL_WALLET_QUICKSTART_AGENT    a wallet.wc file, e.g.
-//	                                WEIL_WALLET_QUICKSTART_AGENT=~/.weilliptic/wallet.wc
-//	                                (neither: ~/.weilliptic/agents/quickstart-agent.wc,
-//	                                created on first use)
 //
 // It needs no grants: it reads WUSD and publishes to a topic it creates.
 //
 // Environment: ANTHROPIC_API_KEY (or API_KEY), WEIL_SENTINEL_HOST (default
-// https://sentinel.weilliptic.ai; Sentinel's certificate is verified
-// except for a local platform).
+// https://sentinel.weilliptic.ai).
 package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -40,6 +37,8 @@ import (
 	"strings"
 	"time"
 
+	secp "github.com/decred/dcrd/dcrec/secp256k1/v4"
+	"github.com/decred/dcrd/dcrec/secp256k1/v4/ecdsa"
 	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
@@ -51,7 +50,7 @@ import (
 
 	weiladk "github.com/weilliptic-public/wadk/adk/go/weil_adk"
 	"github.com/weilliptic-public/wadk/adk/go/weil_adk/claudemodel"
-	"github.com/weilliptic-public/wadk/adk/go/weil_adk/internal/devnet"
+	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/client"
 )
 
 const topic = "quickstart-tool-calls"
@@ -60,9 +59,12 @@ func main() {
 	ctx := context.Background()
 
 	// ── 1. Load the agent's identity ────────────────────────────────────
-	// WEIL_IDENTITY_QUICKSTART_AGENT (with WEIL_SECRET_KEY_QUICKSTART_AGENT) or WEIL_WALLET_QUICKSTART_AGENT; only a
-	// local platform's self-signed certificate is accepted unverified.
-	id, err := devnet.Agent(ctx, "quickstart-agent")
+	var opts []client.Option
+	if host := os.Getenv("WEIL_SENTINEL_HOST"); host != "" {
+		opts = append(opts, client.WithSentinelHost(host))
+	}
+	identity := os.Getenv("WEIL_IDENTITY_QUICKSTART_AGENT")
+	id, err := weiladk.FromIdentity(ctx, identity, client.AuthSignerFunc(signChallenge), opts...)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -179,4 +181,14 @@ func ensureTopic(ctx context.Context, id *weiladk.Identity) {
 	if err != nil && !strings.Contains(err.Error(), "exists") {
 		log.Fatal(err)
 	}
+}
+
+func signChallenge(_ context.Context, message []byte) (string, error) {
+	raw, err := hex.DecodeString(strings.TrimSpace(os.Getenv("WEIL_SECRET_KEY_QUICKSTART_AGENT")))
+	var key secp.PrivateKey
+	if err != nil || len(raw) != secp.PrivKeyBytesLen || key.Key.SetByteSlice(raw) || key.Key.IsZero() {
+		return "", fmt.Errorf("missing or invalid WEIL_SECRET_KEY_QUICKSTART_AGENT")
+	}
+	digest := sha256.Sum256(message)
+	return hex.EncodeToString(ecdsa.SignCompact(&key, digest[:], false)[1:]), nil
 }

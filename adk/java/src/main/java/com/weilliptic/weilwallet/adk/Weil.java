@@ -12,6 +12,7 @@ import com.google.adk.tools.BaseTool;
 import com.google.genai.types.Content;
 import com.google.genai.types.Part;
 
+import com.weilliptic.weilwallet.AuthSigner;
 import com.weilliptic.weilwallet.TraceAction;
 import com.weilliptic.weilwallet.WeilClient;
 
@@ -55,7 +56,9 @@ import java.util.function.Supplier;
  *   <li>{@code WEIL_AGENT_KEY} and {@code WEIL_AGENT_SECRET_KEY} (or
  *       {@code WEIL_WALLET_FILE}) and {@code SENTINEL_HOST}: the agent's
  *       wallet, loaded once per process
- *       and shared by everything here;</li>
+ *       and shared by everything here. To keep the agent auth key out of
+ *       the environment, set {@code WEIL_AGENT_KEY} only and pass a signer
+ *       to {@link #useAuthSigner} first;</li>
  *   <li>{@code WEIL_SERVICE}: for {@link #toSecureA2a} given no service, the
  *       subgroup a caller must hold Execution or Management in to reach the
  *       agent at all (HTTP 403 before the agent runs); unset, signatures are
@@ -65,9 +68,10 @@ import java.util.function.Supplier;
  * <p>Every run gets the same plugin: an on-chain audit record of each step,
  * a trace of the run (the prompt and every tool call) kept on
  * {@code weilchain::weil} and published to {@code publisher::<org>} on topic
- * {@code audits} when the run ends, as the Python SDK's tracer does, and a
- * gate on every tool method carrying {@link WeilSecured}, on the service the
- * annotation names. Its records are sent from a background queue, one at a
+ * {@code audits} when the run ends, as the Python SDK's tracer does, each
+ * model response's token usage recorded on {@code agent_registry::weil} (see
+ * {@link UsageAction}), and a gate on every tool method carrying
+ * {@link WeilSecured}, on the service the annotation names. Its records are sent from a background queue, one at a
  * time in the order made, so the agent waits only for the gates; whatever is
  * still queued is sent before the process exits, when a chat ends or the
  * process is stopped. The wallet starts loading in the background as soon as
@@ -83,6 +87,8 @@ public final class Weil {
     public static final String AUDIT_TOPIC = TraceAction.TOPIC;
 
     private static WeilIdentity identity;
+    /** Signs with the agent auth key in place of WEIL_AGENT_SECRET_KEY; see {@link #useAuthSigner}. */
+    private static AuthSigner authSigner;
     private static final List<WeilPlugin> plugins = new ArrayList<>();
     private static boolean shutDown;
     private static boolean warming;
@@ -104,6 +110,31 @@ public final class Weil {
             Runtime.getRuntime().addShutdownHook(new Thread(Weil::shutdown, "weil-shutdown"));
         }
         return identity;
+    }
+
+    /**
+     * Sign with the agent auth key through {@code signer}, wherever the key is
+     * kept, instead of reading {@code WEIL_AGENT_SECRET_KEY}. The agent is
+     * still {@code WEIL_AGENT_KEY}.
+     *
+     * <pre>
+     * Weil.useAuthSigner(message -&gt; myKeyService.signSha256(message));
+     * </pre>
+     *
+     * <p>Call it before anything here uses the wallet: {@link #identity()},
+     * {@link #memory()}, {@link #runner}, {@link #plugin()} and the rest.</p>
+     *
+     * @throws IllegalStateException if the identity is already set up
+     */
+    public static synchronized void useAuthSigner(AuthSigner signer) {
+        if (signer == null) {
+            throw new IllegalArgumentException("signer is required");
+        }
+        if (identity != null) {
+            throw new IllegalStateException("Weil.useAuthSigner must be called before the agent's"
+                + " identity is first used (Weil.identity(), memory(), runner(), plugin(), ...)");
+        }
+        authSigner = signer;
     }
 
     /** Use {@code wallet} instead of the env's; for tests, before anything else here. */
@@ -133,6 +164,8 @@ public final class Weil {
             // can name the trace it belongs to.
             .withActions(TraceAction.actions())
             .withActions(AuditAction.withContent())
+            // Each model response's tokens, to agent_registry::weil, as Python records them.
+            .withActions(UsageAction.defaults())
             .withActions(PermissionGate.annotated(id, System.getenv("SENTINEL_HOST")))
             .withActions(extra)
             .onError((ev, action, err) ->
@@ -507,13 +540,13 @@ public final class Weil {
     }
 
     /** The graph-memory tools over this wallet's memory. */
-    public static List<BaseTool> memory() {
-        return PensieveTools.all(identity());
+    public static List<Object> memory() {
+        return List.of(PensieveTools.all(identity()));
     }
 
     /** {@code tools} and then the graph-memory tools, as one list for an agent. */
-    public static List<BaseTool> withMemory(BaseTool... tools) {
-        List<BaseTool> all = new ArrayList<>(List.of(tools));
+    public static List<Object> withMemory(BaseTool... tools) {
+        List<Object> all = new ArrayList<>(List.of(tools));
         all.addAll(memory());
         return all;
     }
@@ -550,24 +583,29 @@ public final class Weil {
      * when the key is a placeholder. A missing or bad key fails that first use.
      */
     private static WeilIdentity loadIdentity() {
-        String apiKey = System.getenv("WEIL_AGENT_KEY");
+        String identity = System.getenv("WEIL_AGENT_KEY");
         String secretKey = System.getenv("WEIL_AGENT_SECRET_KEY");
         String host = System.getenv("SENTINEL_HOST");
-        if (apiKey != null && !apiKey.isBlank()) {
+        if (identity != null && !identity.isBlank()) {
             String sentinel = host != null && !host.isBlank() ? host : null;
+            AuthSigner signer = authSigner;
             return WeilIdentity.deferred(() -> {
+                if (signer != null) {
+                    return WeilClient.fromIdentity(identity, signer, sentinel);
+                }
                 if (secretKey == null || secretKey.isBlank()) {
                     throw new IllegalStateException("set WEIL_AGENT_SECRET_KEY, the agent auth"
-                        + " secret key returned with WEIL_AGENT_KEY");
+                        + " secret key returned with WEIL_AGENT_KEY, or pass a signer to"
+                        + " Weil.useAuthSigner(...) before the agent starts");
                 }
-                return WeilClient.fromIdentity(apiKey, secretKey, sentinel);
+                return WeilClient.fromIdentity(identity, AuthSigner.fromSecretKey(secretKey), sentinel);
             }, sentinel);
         }
         String walletFile = System.getenv("WEIL_WALLET_FILE");
         return WeilIdentity.deferred(() -> {
             if (walletFile == null || walletFile.isBlank()) {
                 throw new IllegalStateException(
-                    "set WEIL_AGENT_KEY (Agent Registry API key) or WEIL_WALLET_FILE");
+                    "set WEIL_AGENT_KEY (Agent Registry identity) or WEIL_WALLET_FILE");
             }
             return WeilClient.fromWalletFile(walletFile);
         }, null);

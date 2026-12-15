@@ -19,11 +19,13 @@ development headers (`libssl-dev`), and libcurl development headers
 Secure Agent Registry loading performs the `/get_agent_wallet` HTTPS request
 through libcurl in the native extension. The response is written directly into
 a protected mapping and never enters HTTPX or Python's JSON parser.
+The caller supplies a challenge signing callback (`auth_signer`) that signs with the
+agent auth secret key. Secure identity lookup requires TLS verification.
 
 ```python
 @weil_ai.agent(
     identity=os.environ["WEIL_IDENTITY"],
-    secret_key=os.environ["WEIL_AGENT_SECRET_KEY"],
+    auth_signer=get_signature,
     secure=True,
     require_lock=True,
     harden_process=True,

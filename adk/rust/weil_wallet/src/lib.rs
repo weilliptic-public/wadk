@@ -41,6 +41,7 @@ use api::{
 };
 use constants::{DEFAULT_CONCURRENCY, SENTINEL_HOST};
 use contract::ContractId;
+use futures_util::future::BoxFuture;
 use reqwest::Client;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -50,7 +51,7 @@ use tokio::sync::{Mutex, Semaphore};
 use transaction::{
     value_to_btreemap, BaseTransaction, OrgContext, TransactionHeader, TransactionResult,
 };
-use utils::{current_time_millis, hash_sha256};
+use utils::{current_time_millis, hash_sha256, timestamp};
 use wallet::{SelectedAccount, Wallet};
 
 const AUDIT_APPLET_SVC_NAME: &str = "auditor::weil";
@@ -66,6 +67,87 @@ pub mod transaction;
 pub mod utils;
 pub mod wallet;
 
+/// An agent identity proves who it is by signing messages with its **agent auth
+/// key**: once to look up its wallet, and again for every remote signing
+/// request. This crate never holds that key. Implement [`AuthSigner`] to sign
+/// wherever the key lives (an environment variable, AWS KMS, Vault, an HSM).
+///
+/// # Signature format
+/// Sign the SHA-256 of the message with secp256k1 ECDSA and return the compact
+/// 64-byte signature (`r || s`) as hex, without a recovery ID or `0x` prefix.
+///
+/// # Closure or function: a key you hold in memory
+/// Any `async` closure or function matching
+/// `F: Fn(Vec<u8>) -> Fut + Send + Sync + 'static`,
+/// `Fut: Future<Output = anyhow::Result<String>> + Send + 'static`
+/// is an [`AuthSigner`] and can be passed directly to
+/// [`WeilClient::from_identity`]:
+///
+/// ```no_run
+/// use weil_wallet::WeilClient;
+///
+/// # async fn example(identity: &str) -> anyhow::Result<()> {
+/// // A closure capturing your key.
+/// let signer = |message: Vec<u8>| async move {
+///     // Sign `message` with your key, e.g. SHA-256 + secp256k1 ECDSA,
+///     // and return the compact 64-byte signature as hex.
+///     Ok::<String, anyhow::Error>(todo!("sign {message:?} with your key"))
+/// };
+/// let client = WeilClient::from_identity(identity, signer, None, None).await?;
+///
+/// // Or a plain `async fn` with the same signature.
+/// async fn sign(message: Vec<u8>) -> anyhow::Result<String> {
+///     todo!("sign {message:?} with your key")
+/// }
+/// let client = WeilClient::from_identity(identity, sign, None, None).await?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Trait: a signer with state, such as a KMS client
+/// Implement [`AuthSigner`] on your own type when the signer holds a client, a
+/// key ID or a region:
+///
+/// ```no_run
+/// use futures_util::future::BoxFuture;
+/// use weil_wallet::{AuthSigner, WeilClient};
+///
+/// # struct Kms;
+/// # impl Kms {
+/// #     async fn sign(&self, _key_id: &str, _message: &[u8]) -> anyhow::Result<String> { Ok(String::new()) }
+/// # }
+/// struct KmsSigner {
+///     kms: Kms,
+///     key_id: String,
+/// }
+///
+/// impl AuthSigner for KmsSigner {
+///     fn sign(&self, message: Vec<u8>) -> BoxFuture<'_, anyhow::Result<String>> {
+///         Box::pin(async move { self.kms.sign(&self.key_id, &message).await })
+///     }
+/// }
+///
+/// # async fn example() -> anyhow::Result<()> {
+/// let signer = KmsSigner { kms: Kms, key_id: "agent-auth-key".into() };
+/// let client = WeilClient::from_identity("weil_...", signer, None, None).await?;
+/// # Ok(())
+/// # }
+/// ```
+pub trait AuthSigner: Send + Sync + 'static {
+    /// Returns the hex signature of `message`.
+    fn sign(&self, message: Vec<u8>) -> BoxFuture<'_, anyhow::Result<String>>;
+}
+
+impl<F, Fut> AuthSigner for F
+where
+    F: Fn(Vec<u8>) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = anyhow::Result<String>> + Send + 'static,
+{
+    fn sign(&self, message: Vec<u8>) -> BoxFuture<'_, anyhow::Result<String>> {
+        Box::pin(self(message))
+    }
+}
+
 /// High-level client for interacting with **WeilChain** applet methods.
 ///
 /// Internally wraps a `reqwest::Client`, a signer [`Wallet`] (behind a `Mutex`
@@ -78,6 +160,8 @@ pub struct WeilClient {
     semaphore: Arc<Semaphore>,
     audit_contract_id: Arc<Mutex<Option<ContractId>>>,
     sentinel_host: String,
+    agent_id: Option<String>,
+    auth_signer: Option<Arc<dyn AuthSigner>>,
 }
 
 impl WeilClient {
@@ -103,28 +187,30 @@ impl WeilClient {
             })),
             audit_contract_id: Arc::new(Mutex::new(None)),
             sentinel_host: SENTINEL_HOST.to_string(),
+            agent_id: None,
+            auth_signer: None,
         })
     }
 
     /// Construct a [`WeilClient`] from an **agent identity**.
     ///
     /// Resolves the identity's wallet via Sentinel's `/get_agent_wallet` endpoint.
-    /// The wallet is masked (no local secret key), so executions must use the
-    /// remote-signing path ([`WeilClient::execute_remotely`]), which delegates
-    /// signing to Sentinel's `/sign_payload` endpoint.
+    /// The wallet is masked (no local secret key), so executions automatically
+    /// delegate transaction signing to Sentinel's `/sign_payload` endpoint.
     ///
     /// # Arguments
-    /// - `identity`: agent identity whose wallet should be resolved.
-    /// - `secret_key`: agent auth private key returned when the identity was generated.
-    /// - `concurrency`: max concurrent HTTP submissions (defaults to [`DEFAULT_CONCURRENCY`]).
-    /// - `sentinel_host`: Sentinel base URL (defaults to [`SENTINEL_HOST`]).
+    /// - `identity` — agent identity whose wallet should be resolved.
+    /// - `auth_signer` — [`AuthSigner`] for wallet lookup and each remote signing request.
+    /// - `concurrency` — max concurrent HTTP submissions (defaults to 64).
+    /// - `sentinel_host` — Sentinel base URL (defaults to the configured network's endpoint).
     pub async fn from_identity(
         identity: &str,
-        secret_key: &str,
+        auth_signer: impl AuthSigner,
         concurrency: Option<usize>,
         sentinel_host: Option<String>,
     ) -> Result<Self, anyhow::Error> {
-        let wallet = Wallet::from_identity(identity, secret_key, sentinel_host.clone()).await?;
+        let wallet = Wallet::from_identity(identity, &auth_signer, sentinel_host.clone()).await?;
+        let auth_signer: Arc<dyn AuthSigner> = Arc::new(auth_signer);
         Ok(Self {
             http_client: Client::builder()
                 .danger_accept_invalid_certs(true)
@@ -136,7 +222,61 @@ impl WeilClient {
             })),
             audit_contract_id: Arc::new(Mutex::new(None)),
             sentinel_host: sentinel_host.unwrap_or_else(|| SENTINEL_HOST.to_string()),
+            agent_id: Some(identity.to_owned()),
+            auth_signer: Some(auth_signer),
         })
+    }
+
+    /// Signs a canonical JSON payload via Sentinel's `/sign_payload` endpoint.
+    ///
+    /// Used by agent identity clients, whose wallet holds no local secret key.
+    /// The [`AuthSigner`] signs a challenge containing the identity, timestamp
+    /// and payload hash. Sentinel returns the wallet signature in hex.
+    /// Errors if the client has no agent identity, signing fails, Sentinel
+    /// returns a non-2xx response or the response has no signature.
+    async fn remote_sign(&self, payload: Value) -> anyhow::Result<String> {
+        let (Some(agent_id), Some(auth_signer)) = (&self.agent_id, &self.auth_signer) else {
+            anyhow::bail!("remote signing requires an agent identity client");
+        };
+        let payload = value_to_btreemap(payload);
+        let digest = hash_sha256(&serde_json::to_vec(&payload)?);
+        let timestamp = timestamp() as u64;
+        let challenge = [
+            b"REMOTE_SIGN:".as_slice(),
+            agent_id.as_bytes(),
+            &timestamp.to_be_bytes(),
+            &digest,
+        ]
+        .concat();
+        let signature = auth_signer.sign(challenge).await?;
+        let body = json!({
+            "identity": agent_id,
+            "timestamp": timestamp,
+            "signature": signature,
+            "payload": payload,
+        });
+        let url = format!("{}/sign_payload", self.sentinel_host.trim_end_matches('/'));
+        let resp = self.http_client.post(&url).json(&body).send().await?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            anyhow::bail!("sign_payload failed: HTTP {} {}", status, text);
+        }
+        let data: Value = resp.json().await?;
+        let signed_payload = data
+            .get("signature")
+            .or_else(|| data.get("Ok"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "sign_payload failed: {}",
+                    data.get("Err")
+                        .map(|v| v.to_string())
+                        .unwrap_or_else(|| data.to_string())
+                )
+            })?;
+        Ok(signed_payload.to_string())
     }
 
     /// Construct a [`WeilClient`] from a `wallet.wc` file.
@@ -303,8 +443,8 @@ impl WeilClient {
     /// Execute a contract method with **remote signing** and wait for the normal
     /// (non-streaming) result.
     ///
-    /// Signs via Sentinel's `/sign_payload` endpoint instead of a local secret
-    /// key; use this for agent identity clients ([`WeilClient::from_identity`]).
+    /// Requires an agent identity client. [`WeilClient::execute`] already
+    /// selects remote signing automatically for these clients.
     /// Convenience wrapper around [`WeilContractClient::execute_remotely`].
     pub async fn execute_remotely(
         &self,
@@ -709,8 +849,7 @@ impl WeilContractClient {
             .sign_and_construct_txn(
                 method_name,
                 method_args,
-                should_hide_args.unwrap_or(true),
-                false,
+                should_hide_args.unwrap_or(true)
             )
             .await?;
 
@@ -741,8 +880,7 @@ impl WeilContractClient {
             .sign_and_construct_txn(
                 method_name,
                 method_args,
-                should_hide_args.unwrap_or(true),
-                false,
+                should_hide_args.unwrap_or(true)
             )
             .await?;
 
@@ -771,28 +909,12 @@ impl WeilContractClient {
         should_hide_args: Option<bool>,
         is_non_blocking: Option<bool>,
     ) -> anyhow::Result<TransactionResult> {
-        let (base_txn, signature, args) = self
-            .sign_and_construct_txn(
-                method_name,
-                method_args,
-                should_hide_args.unwrap_or(true),
-                true,
-            )
-            .await?;
-
-        let resp = self
-            .hit_api(
-                signature,
-                &base_txn,
-                args,
-                is_non_blocking.unwrap_or(false),
-                |payload: SubmitTxnRequest, http_client: Client, is_non_blocking: bool| {
-                    PlatformApi::submit_transaction(payload, http_client, is_non_blocking)
-                },
-            )
-            .await;
-
-        resp
+        anyhow::ensure!(
+            self.client.agent_id.is_some(),
+            "remote signing requires an agent identity client"
+        );
+        self.execute(method_name, method_args, should_hide_args, is_non_blocking)
+            .await
     }
 
     /// Execute an exported method of the bound applet and return a **streaming** response.
@@ -805,12 +927,7 @@ impl WeilContractClient {
         should_hide_args: Option<bool>,
     ) -> anyhow::Result<ByteStream> {
         let (base_txn, signature, args) = self
-            .sign_and_construct_txn(
-                method_name,
-                method_args,
-                should_hide_args.unwrap_or(true),
-                false,
-            )
+            .sign_and_construct_txn(method_name, method_args, should_hide_args.unwrap_or(true))
             .await?;
 
         let resp = self
@@ -830,15 +947,13 @@ impl WeilContractClient {
 
     /// Construct and sign the base transaction for a method call.
     ///
-    /// Locks the wallet mutex briefly to snapshot the current account's address,
-    /// public key, and produce the signature, then releases the lock before any
-    /// network I/O.
+    /// Snapshot the active account before signing so the wallet lock is
+    /// released before any network I/O.
     async fn sign_and_construct_txn(
         &self,
         method_name: String,
         method_args: String,
         should_hide_args: bool,
-        is_remote: bool,
     ) -> Result<(BaseTransaction, String, ExecuteArgs), anyhow::Error> {
         let contract_id = self.contract_id.clone();
         let weilpod_counter = contract_id.pod_counter()?;
@@ -864,8 +979,9 @@ impl WeilContractClient {
             (wallet.clone(), header)
         };
 
-        let signature = if is_remote {
-            self.remote_sign_execute_args(&wallet, &txn_header, &args)
+        let signature = if self.client.agent_id.is_some() {
+            self.client
+                .remote_sign(self.execute_payload(&txn_header, &args))
                 .await?
         } else {
             self.sign_execute_args(&wallet, &txn_header, &args)?
@@ -924,22 +1040,6 @@ impl WeilContractClient {
         let json_payload_btreemap = value_to_btreemap(self.execute_payload(txn_header, args));
         let json_payload = serde_json::to_string(&json_payload_btreemap)?;
         wallet.sign(json_payload.as_bytes())
-    }
-
-    async fn remote_sign_execute_args(
-        &self,
-        wallet: &Wallet,
-        txn_header: &TransactionHeader,
-        args: &ExecuteArgs,
-    ) -> anyhow::Result<String> {
-        let json_payload = self.execute_payload(txn_header, args);
-        wallet
-            .remote_sign(
-                &json_payload,
-                &self.client.sentinel_host,
-                &self.client.http_client,
-            )
-            .await
     }
 
     /// Common submission path for both normal and streaming executions.

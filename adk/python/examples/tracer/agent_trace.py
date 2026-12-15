@@ -23,7 +23,7 @@ def _make_client() -> WeilClient:
         os.path.join(os.path.dirname(os.path.dirname(script_dir)), "wallet.wc"),
     ):
         if os.path.isfile(candidate):
-            wallet = Wallet.from_account_export_file(candidate)
+            wallet = Wallet.from_wallet_file(candidate)
             return WeilClient(wallet)
     raise FileNotFoundError(
         "wallet.wc not found. Place it next to this script, in examples/, python/, or cwd."

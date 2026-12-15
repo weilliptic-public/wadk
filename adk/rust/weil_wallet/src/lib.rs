@@ -221,7 +221,11 @@ impl WeilClient {
                 None => DEFAULT_CONCURRENCY,
             })),
             audit_contract_id: Arc::new(Mutex::new(None)),
-            sentinel_host: sentinel_host.unwrap_or_else(|| SENTINEL_HOST.to_string()),
+            sentinel_host: sentinel_host
+                .as_deref()
+                .unwrap_or(SENTINEL_HOST)
+                .trim_end_matches('/')
+                .to_string(),
             agent_id: Some(identity.to_owned()),
             auth_signer: Some(auth_signer),
         })

@@ -24,7 +24,7 @@ import java.util.Map;
  *
  * <p>Environment:</p>
  * <pre>
- *   WEIL_AGENT_KEY     Agent Registry API key   (or WEIL_WALLET_FILE)
+ *   WEIL_AGENT_KEY     Agent Registry identity  (or WEIL_WALLET_FILE)
  *   WEIL_AGENT_SECRET_KEY  agent auth secret key returned with it
  *   WEIL_WALLET_FILE   path to a wallet.wc      (alternative to the key)
  *   SENTINEL_HOST      Sentinel URL             (optional)

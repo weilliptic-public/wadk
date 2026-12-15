@@ -93,34 +93,6 @@ public final class WeilIdentity implements AutoCloseable {
         return new WeilIdentity(WeilClient.fromIdentity(identity, authSigner, sentinelHost), sentinelHost);
     }
 
-    /** @deprecated Use {@link #fromIdentity(String, String)}. */
-    @Deprecated
-    public static WeilIdentity fromApiKey(String apiKey, String secretKey)
-        throws IOException, InterruptedException {
-        return fromIdentity(apiKey, secretKey);
-    }
-
-    /** @deprecated Use {@link #fromIdentity(String, String, String)}. */
-    @Deprecated
-    public static WeilIdentity fromApiKey(String apiKey, String secretKey, String sentinelHost)
-        throws IOException, InterruptedException {
-        return fromIdentity(apiKey, secretKey, sentinelHost);
-    }
-
-    /** @deprecated Use {@link #fromIdentity(String, AuthSigner)}. */
-    @Deprecated
-    public static WeilIdentity fromApiKey(String apiKey, AuthSigner authSigner)
-        throws IOException, InterruptedException {
-        return fromIdentity(apiKey, authSigner);
-    }
-
-    /** @deprecated Use {@link #fromIdentity(String, AuthSigner, String)}. */
-    @Deprecated
-    public static WeilIdentity fromApiKey(String apiKey, AuthSigner authSigner, String sentinelHost)
-        throws IOException, InterruptedException {
-        return fromIdentity(apiKey, authSigner, sentinelHost);
-    }
-
     /**
      * The wallet's client, loading it first if this identity is
      * {@link #deferred}.

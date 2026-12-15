@@ -583,29 +583,29 @@ public final class Weil {
      * when the key is a placeholder. A missing or bad key fails that first use.
      */
     private static WeilIdentity loadIdentity() {
-        String apiKey = System.getenv("WEIL_AGENT_KEY");
+        String identity = System.getenv("WEIL_AGENT_KEY");
         String secretKey = System.getenv("WEIL_AGENT_SECRET_KEY");
         String host = System.getenv("SENTINEL_HOST");
-        if (apiKey != null && !apiKey.isBlank()) {
+        if (identity != null && !identity.isBlank()) {
             String sentinel = host != null && !host.isBlank() ? host : null;
             AuthSigner signer = authSigner;
             return WeilIdentity.deferred(() -> {
                 if (signer != null) {
-                    return WeilClient.fromIdentity(apiKey, signer, sentinel);
+                    return WeilClient.fromIdentity(identity, signer, sentinel);
                 }
                 if (secretKey == null || secretKey.isBlank()) {
                     throw new IllegalStateException("set WEIL_AGENT_SECRET_KEY, the agent auth"
                         + " secret key returned with WEIL_AGENT_KEY, or pass a signer to"
                         + " Weil.useAuthSigner(...) before the agent starts");
                 }
-                return WeilClient.fromIdentity(apiKey, AuthSigner.fromSecretKey(secretKey), sentinel);
+                return WeilClient.fromIdentity(identity, AuthSigner.fromSecretKey(secretKey), sentinel);
             }, sentinel);
         }
         String walletFile = System.getenv("WEIL_WALLET_FILE");
         return WeilIdentity.deferred(() -> {
             if (walletFile == null || walletFile.isBlank()) {
                 throw new IllegalStateException(
-                    "set WEIL_AGENT_KEY (Agent Registry API key) or WEIL_WALLET_FILE");
+                    "set WEIL_AGENT_KEY (Agent Registry identity) or WEIL_WALLET_FILE");
             }
             return WeilClient.fromWalletFile(walletFile);
         }, null);

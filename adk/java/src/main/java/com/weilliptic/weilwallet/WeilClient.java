@@ -152,14 +152,14 @@ public class WeilClient implements AutoCloseable {
     private static JsonNode getAgentWalletJson(
         HttpClient httpClient,
         String sentinelHost,
-        String apiKey,
+        String identity,
         AuthSigner authSigner
     ) throws IOException, InterruptedException {
-        String challenge = getAgentWalletChallenge(httpClient, sentinelHost, apiKey);
+        String challenge = getAgentWalletChallenge(httpClient, sentinelHost, identity);
         Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("identity", apiKey);
+        payload.put("identity", identity);
         payload.put("challenge", challenge);
-        payload.put("signature", signWith(authSigner, authMessage(apiKey, challenge)));
+        payload.put("signature", signWith(authSigner, authMessage(identity, challenge)));
         // Sentinel signs for this client, so it asks for the masked wallet, as
         // the Python, Go and Rust SDKs do.
         payload.put("remote_sign", true);

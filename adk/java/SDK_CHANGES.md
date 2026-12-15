@@ -84,7 +84,7 @@ Measured against `dev`'s tip, which already has the earlier ADK copy.
 The core package, `com.weilliptic.weilwallet`, existed on `dev`. On `dev` it
 could load a wallet from a local `wallet.wc` file, sign transactions with that
 wallet's private keys, and call applets (`execute`, `audit`). The changes
-below let it run AI agents: agents started from an Agent Registry API key,
+below let it run AI agents: agents started from an Agent Registry identity,
 agents that prove who they are to each other, and agents that check each
 other's permissions on chain.
 
@@ -94,7 +94,7 @@ other's permissions on chain.
 |---|---|
 | Before | An account was always a full key pair: a private key and the Sentinel-minted address. The public key was worked out from the private key, and every account could sign. |
 | Now | A second kind of account, built from a **public key and address only** (`Account(publicKey, address)`). The public key is stored up front for both kinds. Asking a public-key-only account to sign throws "account has no local secret key; use remote signing". |
-| Why | An agent created in the Agent Registry gets an API key, not a private key: its private key stays on the Sentinel, which signs for it. The SDK still needs the account's address and public key (the public key goes in every transaction header), but cannot sign locally. Before this, such an account could not be represented. |
+| Why | An agent created in the Agent Registry gets an identity, not a private key: its private key stays on the Sentinel, which signs for it. The SDK still needs the account's address and public key (the public key goes in every transaction header), but cannot sign locally. Before this, such an account could not be represented. |
 | Used by | `Wallet` in masked mode (below), so by every agent started with `WEIL_AGENT_KEY`. |
 
 ### `Wallet.java` (changed)
@@ -103,7 +103,7 @@ other's permissions on chain.
 |---|---|
 | Before | One way in, `Wallet.fromWalletFile(path)`, which reads `wallet.wc`, **re-derives** each derived account's private key from the master key (`xprv`), **reads** each external account's private key (`secret_key`), selects the active account and reads the organisation. A wallet without private keys could not be loaded. |
 | Now | `Wallet.fromWalletJson(json, masked)`. With `masked = false` it is exactly the old behaviour, and `fromWalletFile` calls it that way. With `masked = true` it builds every account from its `public_key` and `account_address` alone, skipping `xprv` and `secret_key`. Account selection and organisation reading are shared and unchanged. |
-| Why | Starting an agent from an API key returns the agent's wallet from the Sentinel **masked**: addresses and public keys, no private keys. The old loader required private keys. |
+| Why | Starting an agent from its identity returns the agent's wallet from the Sentinel **masked**: addresses and public keys, no private keys. The old loader required private keys. |
 
 ### `WeilAuth.java` (new)
 

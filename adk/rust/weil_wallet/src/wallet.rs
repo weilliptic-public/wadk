@@ -354,9 +354,9 @@ impl Wallet {
     ///
     /// Fetches the masked wallet JSON from Sentinel's `/get_agent_wallet` endpoint,
     /// then parses and constructs the wallet.
-    pub async fn from_identity(
+    pub async fn from_identity<A: AuthSigner>(
         identity: &str,
-        auth_signer: &dyn AuthSigner,
+        auth_signer: &A,
         sentinel_host: Option<String>,
     ) -> anyhow::Result<Self> {
         let wallet_json = Self::get_agent_wallet(identity, auth_signer, sentinel_host).await?;
@@ -454,9 +454,9 @@ impl Wallet {
     /// `/get_agent_wallet`. With `remote_sign` set to true, Sentinel returns the
     /// masked wallet as a JSON object or string. Non-JSON responses are treated
     /// as error messages.
-    async fn get_agent_wallet(
+    async fn get_agent_wallet<A: AuthSigner>(
         identity: &str,
-        auth_signer: &dyn AuthSigner,
+        auth_signer: &A,
         sentinel_host: Option<String>,
     ) -> anyhow::Result<String> {
         let sentinel_host = sentinel_host

@@ -76,19 +76,32 @@ pub mod wallet;
 /// Sign the SHA-256 of the message with secp256k1 ECDSA and return the compact
 /// 64-byte signature (`r || s`) as hex, without a recovery ID or `0x` prefix.
 ///
-/// # Closure: a key you hold in memory
-/// Any `async` closure from `Vec<u8>` to `anyhow::Result<String>` is an
-/// [`AuthSigner`]:
+/// # Closure or function: a key you hold in memory
+/// Any `async` closure or function matching
+/// `F: Fn(Vec<u8>) -> Fut + Send + Sync + 'static`,
+/// `Fut: Future<Output = anyhow::Result<String>> + Send + 'static`
+/// is an [`AuthSigner`] and can be passed directly to
+/// [`WeilClient::from_identity`]:
 ///
-/// ```ignore
-/// // `sha2` and `libsecp256k1` are your own dependencies.
-/// let secret = libsecp256k1::SecretKey::parse_slice(&hex::decode(std::env::var("AGENT_AUTH_KEY")?)?)?;
-/// let signer = move |message: Vec<u8>| async move {
-///     let digest = sha2::Sha256::digest(&message);
-///     let (sig, _) = libsecp256k1::sign(&libsecp256k1::Message::parse_slice(&digest)?, &secret);
-///     Ok::<_, anyhow::Error>(hex::encode(sig.serialize()))
+/// ```no_run
+/// use weil_wallet::WeilClient;
+///
+/// # async fn example(identity: &str) -> anyhow::Result<()> {
+/// // A closure capturing your key.
+/// let signer = |message: Vec<u8>| async move {
+///     // Sign `message` with your key, e.g. SHA-256 + secp256k1 ECDSA,
+///     // and return the compact 64-byte signature as hex.
+///     Ok::<String, anyhow::Error>(todo!("sign {message:?} with your key"))
 /// };
-/// let client = WeilClient::from_identity(&identity, signer, None, None).await?;
+/// let client = WeilClient::from_identity(identity, signer, None, None).await?;
+///
+/// // Or a plain `async fn` with the same signature.
+/// async fn sign(message: Vec<u8>) -> anyhow::Result<String> {
+///     todo!("sign {message:?} with your key")
+/// }
+/// let client = WeilClient::from_identity(identity, sign, None, None).await?;
+/// # Ok(())
+/// # }
 /// ```
 ///
 /// # Trait: a signer with state, such as a KMS client
@@ -196,8 +209,8 @@ impl WeilClient {
         concurrency: Option<usize>,
         sentinel_host: Option<String>,
     ) -> Result<Self, anyhow::Error> {
+        let wallet = Wallet::from_identity(identity, &auth_signer, sentinel_host.clone()).await?;
         let auth_signer: Arc<dyn AuthSigner> = Arc::new(auth_signer);
-        let wallet = Wallet::from_identity(identity, &*auth_signer, sentinel_host.clone()).await?;
         Ok(Self {
             http_client: Client::builder()
                 .danger_accept_invalid_certs(true)

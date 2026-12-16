@@ -376,7 +376,9 @@ fn wasm_inteface_template(
 
     let state_and_args_snippet = if is_args {
         if macro_name == "callback" {
-            let method_arg_ty = method_arg_types[1];
+            // A callback with the wrong parameters gets no export here; the
+            // `#[callback]` attribute reports the error.
+            let method_arg_ty = *method_arg_types.get(1)?;
 
             let (ok_ty, _) = ok_err_ty_from_result(method_arg_ty)?;
 

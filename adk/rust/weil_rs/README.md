@@ -2,7 +2,7 @@
 
 [![crates.io](https://img.shields.io/crates/v/weil-rs.svg)](https://crates.io/crates/weil-rs)
 [![docs.rs](https://img.shields.io/docsrs/weil-rs)](https://docs.rs/weil-rs)
-[![license](https://img.shields.io/crates/l/weil-rs.svg)](LICENSE)
+[![license](https://img.shields.io/crates/l/weil-rs.svg)](https://github.com/weilliptic-public/wadk/blob/main/adk/rust/weil_rs/LICENSE)
 
 The Rust SDK for writing **WeilChain applets**: smart contracts compiled to
 `wasm32-unknown-unknown` and executed by the WeilChain runtime.
@@ -61,7 +61,7 @@ Build the applet and deploy the resulting `.wasm` with the Weil CLI:
 cargo build --target wasm32-unknown-unknown --release
 ```
 
-A complete version lives in [`examples/counter.rs`](examples/counter.rs).
+A complete version lives in [`examples/counter.rs`](https://github.com/weilliptic-public/wadk/blob/main/adk/rust/weil_rs/examples/counter.rs).
 
 ## What's inside
 

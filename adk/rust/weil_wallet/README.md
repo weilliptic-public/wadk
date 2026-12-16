@@ -2,7 +2,7 @@
 
 [![crates.io](https://img.shields.io/crates/v/weil-wallet.svg)](https://crates.io/crates/weil-wallet)
 [![docs.rs](https://img.shields.io/docsrs/weil-wallet)](https://docs.rs/weil-wallet)
-[![license](https://img.shields.io/crates/l/weil-wallet.svg)](LICENSE)
+[![license](https://img.shields.io/crates/l/weil-wallet.svg)](https://github.com/weilliptic-public/wadk/blob/main/adk/rust/weil_wallet/LICENSE)
 
 Wallet and client SDK for calling **WeilChain applets** from native Rust: load a
 `wallet.wc` file, sign transactions with secp256k1, and submit them through the

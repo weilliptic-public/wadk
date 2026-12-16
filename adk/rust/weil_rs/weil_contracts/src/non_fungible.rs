@@ -65,11 +65,11 @@ impl Token {
     }
 }
 
-// TODO: validate the token id in the various methods.
-/// Token identifier with potential restrictions (to be enforced):
-/// - disallowed special characters
-/// - min/max length
-/// - numeric constraints
+/// Token identifier.
+///
+/// A valid token id is 1 to 255 bytes long and contains neither `$` (the
+/// separator in allowance keys) nor control characters. Every method that
+/// takes a token id rejects invalid ones.
 pub type TokenId = String;
 
 /// Sentinel for "no token" used in approve-for-all keys.
@@ -94,7 +94,7 @@ pub struct NonFungibleToken {
     owners: WeilMap<TokenId, Address>,
     /// Inverted index: `owner_addr` → set of owned `token_id`s.
     /// (Complementary to the Ledger applet.)
-    owned: WeilMap<Address, BTreeSet<TokenId>>, // TODO: complement to the Ledger applet.
+    owned: WeilMap<Address, BTreeSet<TokenId>>,
     /// `<owner address>$<TokenId Hex encoded>` → `<allowed address>`
     ///
     /// If an entry exists, `<owner>` authorized `<allowed>` to transfer `<token_id>`.
@@ -148,9 +148,15 @@ impl NonFungibleToken {
         self.creator.clone()
     }
 
-    /// Validate a token identifier according to length policy.
+    /// Validate a token identifier (see [`TokenId`]).
+    ///
+    /// The empty id is reserved for "approve for all" allowances, and `$`
+    /// separates owner and token id in allowance keys.
     fn is_valid_id(token_id: &TokenId) -> bool {
-        !token_id.is_empty() && token_id.len() < 256
+        !token_id.is_empty()
+            && token_id.len() < 256
+            && !token_id.contains('$')
+            && !token_id.chars().any(char::is_control)
     }
 
     /// Whether the token has an owner and is not burned.
@@ -488,10 +494,18 @@ impl NonFungibleToken {
     /// 4. Update the owner’s `owned` set.
     ///
     /// # Errors
+    /// - Invalid token id.
     /// - Token already minted.
     /// - Ledger mint failure.
     pub fn mint(&mut self, token_id: TokenId, token: Token) -> Result<()> {
         let from_addr = Runtime::sender();
+
+        if !Self::is_valid_id(&token_id) {
+            return Err(Error::msg(format!(
+                "`{}` is not a valid token id",
+                token_id
+            )));
+        }
 
         if self.has_been_minted(&token_id) {
             return Err(Error::msg(format!(
@@ -526,5 +540,24 @@ impl NonFungibleToken {
             .map_err(Error::msg)?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NonFungibleToken;
+
+    #[test]
+    fn token_id_validation() {
+        let valid = |id: &str| NonFungibleToken::is_valid_id(&id.to_string());
+
+        assert!(valid("1"));
+        assert!(valid("token-42"));
+        assert!(valid(&"a".repeat(255)));
+
+        assert!(!valid(""), "empty id is the approve-for-all sentinel");
+        assert!(!valid(&"a".repeat(256)));
+        assert!(!valid("a$b"), "`$` separates allowance keys");
+        assert!(!valid("a\nb"));
     }
 }

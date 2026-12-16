@@ -24,7 +24,6 @@ allow = [
     "MIT",
     "Apache-2.0",
     "ISC",
-    "BSD-2-Clause",
     "BSD-3-Clause",
     "Unicode-3.0",
     "Zlib",
@@ -39,6 +38,16 @@ multiple-versions = "warn"
 wildcards = "deny"
 # Internal path dependencies carry a version, so they are not wildcards.
 allow-wildcard-paths = true
+# Duplicates we cannot remove ourselves. Drop an entry once its upstream
+# moves to the versions the rest of the graph uses.
+skip-tree = [
+    # bip32 -> bs58 0.5 still uses the RustCrypto 0.10 stack (sha2, digest,
+    # block-buffer, crypto-common, cpufeatures); k256 0.14 and weil-wallet use 0.11.
+    { crate = "bs58@0.5.1", reason = "bip32 0.6 pulls sha2 0.10 through bs58" },
+    # reqwest -> hyper-util -> system-configuration 0.7 uses core-foundation 0.9;
+    # rustls-platform-verifier uses 0.10. macOS only.
+    { crate = "system-configuration@0.7.0", reason = "hyper-util pulls core-foundation 0.9 on macOS" },
+]
 
 [sources]
 unknown-registry = "deny"

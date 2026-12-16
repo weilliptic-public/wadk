@@ -1,0 +1,82 @@
+name: Release Rust crates
+
+# Publishes weil-macros -> weil-rs -> weil-contracts -> weil-wallet to
+# crates.io with Trusted Publishing (OIDC; no long-lived token).
+# Trigger: push a tag `rust-vX.Y.Z` (see RELEASING.md), or run manually
+# with the tag name for a dry run / re-run.
+
+on:
+  push:
+    tags: ["rust-v*"]
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Only run `cargo publish --dry-run`"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-rust
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+    working-directory: adk/rust
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write # crates.io Trusted Publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+
+      - name: Check tag matches workspace version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.name == "weil-rs") | .version')
+          tag="${GITHUB_REF_NAME#rust-v}"
+          if [ "$version" != "$tag" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match workspace version $version"; exit 1
+          fi
+
+      - name: Test
+        run: cargo test --locked --workspace --lib --tests
+
+      - name: Dry run
+        if: github.ref_type != 'tag' && inputs.dry-run
+        # weil-rs/weil-contracts/weil-wallet need the earlier crates on
+        # crates.io, so only the first can be fully verified before release.
+        run: |
+          cargo publish --locked --dry-run -p weil-macros
+          cargo package --locked --workspace --no-verify
+
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        if: github.ref_type == 'tag' || !inputs.dry-run
+        id: auth
+
+      - name: Publish (dependency order)
+        if: github.ref_type == 'tag' || !inputs.dry-run
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          set -euo pipefail
+          for crate in weil-macros weil-rs weil-contracts weil-wallet; do
+            echo "::group::$crate"
+            # cargo waits for each crate to appear in the index before returning.
+            cargo publish --locked -p "$crate"
+            echo "::endgroup::"
+          done

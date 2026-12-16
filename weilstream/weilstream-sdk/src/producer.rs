@@ -1,6 +1,6 @@
 use crate::proxy::{TopicInfo, WeilStreamPublisherClient};
 use serde::Serialize;
-use weil_wallet::{contract::ContractId, wallet::Wallet};
+use weil_wallet::{AuthSigner, contract::ContractId, wallet::Wallet};
 use weilstream_core::PublishReceipt;
 
 pub const MAX_PAYLOAD_SIZE: u32 = 10240; // 10Kb
@@ -19,14 +19,14 @@ impl WeilStreamProducer {
     pub async fn from_identity(
         applet_id: ContractId,
         identity: String,
-        secret_key: String,
+        auth_signer: impl AuthSigner,
         sentinel_host: Option<String>,
     ) -> Result<Self, anyhow::Error> {
         Ok(WeilStreamProducer {
             weil_client: WeilStreamPublisherClient::from_identity(
                 applet_id,
                 identity,
-                secret_key,
+                auth_signer,
                 sentinel_host,
             )
             .await?,

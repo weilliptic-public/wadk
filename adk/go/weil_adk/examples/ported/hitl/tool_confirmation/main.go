@@ -99,12 +99,12 @@ func createRootAgent(ctx context.Context) (agent.Agent, error) {
 	}
 
 	tools := []tool.Tool{transferTool, closeTool}
-	tools = append(tools, weiladk.PensieveTools()...) // setup_secure_a2a(pensieve=True)
 
 	return weiladk.NewLLMAgent(hitlserve.Identity(ctx, "tool-confirmation-money-transfer-assistant"), llmagent.Config{
-		Name:  "money_transfer_assistant",
-		Model: hitlserve.GPT4o(ctx),
-		Tools: tools,
+		Name:     "money_transfer_assistant",
+		Model:    hitlserve.GPT4o(ctx),
+		Tools:    tools,
+		Toolsets: []tool.Toolset{weiladk.PensieveTools()}, // setup_secure_a2a(pensieve=True)
 	})
 }
 

@@ -37,7 +37,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use tokio::sync::mpsc::{Receiver, Sender, channel};
 use tokio::task::JoinHandle;
-use weil_wallet::{contract::ContractId, wallet::Wallet};
+use weil_wallet::{AuthSigner, contract::ContractId, wallet::Wallet};
 use weilstream_core::{
     ERR_OFFSET_OUT_OF_RANGE, ERR_UNKNOWN_TOPIC, StreamBatch, StreamRecord, low_water_from_error,
 };
@@ -151,7 +151,7 @@ impl WeilStreamConsumer {
         applet_id: ContractId,
         max_count: u32,
         identity: String,
-        secret_key: String,
+        auth_signer: impl AuthSigner,
         sentinel_host: Option<String>,
     ) -> Result<Self, anyhow::Error> {
         Ok(WeilStreamConsumer {
@@ -165,7 +165,7 @@ impl WeilStreamConsumer {
                 WeilStreamConsumerClient::from_identity(
                     applet_id,
                     identity,
-                    secret_key,
+                    auth_signer,
                     sentinel_host,
                 )
                 .await?,

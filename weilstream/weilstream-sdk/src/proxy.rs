@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use weil_rs::errors::WeilError;
 use weil_wallet::{
-    WeilClient, WeilContractClient,
+    AuthSigner, WeilClient, WeilContractClient,
     contract::ContractId,
     transaction::{TransactionResult, TransactionStatus},
     wallet::Wallet,
@@ -94,11 +94,11 @@ impl WeilStreamConsumerClient {
     pub async fn from_identity(
         contract_id: ContractId,
         identity: String,
-        secret_key: String,
+        auth_signer: impl AuthSigner,
         sentinel_host: Option<String>,
     ) -> Result<Self, anyhow::Error> {
         Ok(WeilStreamConsumerClient {
-            client: WeilClient::from_identity(&identity, &secret_key, None, sentinel_host)
+            client: WeilClient::from_identity(&identity, auth_signer, None, sentinel_host)
                 .await?
                 .to_contract_client(contract_id),
             is_remote: true,
@@ -356,11 +356,11 @@ impl WeilStreamPublisherClient {
     pub async fn from_identity(
         contract_id: ContractId,
         identity: String,
-        secret_key: String,
+        auth_signer: impl AuthSigner,
         sentinel_host: Option<String>,
     ) -> Result<Self, anyhow::Error> {
         Ok(WeilStreamPublisherClient {
-            client: WeilClient::from_identity(&identity, &secret_key, None, sentinel_host)
+            client: WeilClient::from_identity(&identity, auth_signer, None, sentinel_host)
                 .await?
                 .to_contract_client(contract_id),
             is_remote: true,

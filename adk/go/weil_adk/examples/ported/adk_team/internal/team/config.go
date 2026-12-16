@@ -149,7 +149,7 @@ func Identity(ctx context.Context) *weiladk.Identity {
 		case os.Getenv("WEIL_ADK_TEAM_WALLET") != "":
 			identity, err = weiladk.FromWalletFile(os.Getenv("WEIL_ADK_TEAM_WALLET"), devnet.ClientOptions()...)
 		case os.Getenv("WEIL_ADK_TEAM_AGENT_IDENTITY") != "":
-			identity, err = weiladk.FromIdentity(ctx, os.Getenv("WEIL_ADK_TEAM_AGENT_IDENTITY"), os.Getenv("WEIL_ADK_TEAM_AGENT_SECRET_KEY"), devnet.ClientOptions()...)
+			identity, err = weiladk.FromIdentity(ctx, os.Getenv("WEIL_ADK_TEAM_AGENT_IDENTITY"), devnet.AuthSigner(os.Getenv("WEIL_ADK_TEAM_AGENT_SECRET_KEY")), devnet.ClientOptions()...)
 		default:
 			err = errors.New("set WEIL_ADK_TEAM_AGENT_IDENTITY (or WEIL_ADK_TEAM_WALLET)")
 		}

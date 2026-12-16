@@ -23,6 +23,8 @@ package devnet
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +42,8 @@ import (
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 
+	secp "github.com/decred/dcrd/dcrec/secp256k1/v4"
+	"github.com/decred/dcrd/dcrec/secp256k1/v4/ecdsa"
 	weiladk "github.com/weilliptic-public/wadk/adk/go/weil_adk"
 	"github.com/weilliptic-public/wadk/adk/go/weil_adk/claudemodel"
 	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/api"
@@ -83,7 +87,7 @@ func resolve(ctx context.Context, name string, opts []client.Option, create bool
 		if os.Getenv("WEIL_SECRET_KEY_"+key) == "" {
 			return nil, fmt.Errorf("agent %s: %s is set but WEIL_SECRET_KEY_%s is not", name, source, key)
 		}
-		id, err = weiladk.FromIdentity(ctx, os.Getenv(source), os.Getenv("WEIL_SECRET_KEY_"+key), opts...)
+		id, err = weiladk.FromIdentity(ctx, os.Getenv(source), AuthSigner(os.Getenv("WEIL_SECRET_KEY_"+key)), opts...)
 	case os.Getenv("WEIL_WALLET_"+key) != "":
 		source = "WEIL_WALLET_" + key
 		id, err = weiladk.FromWalletFile(os.Getenv(source), opts...)
@@ -374,4 +378,17 @@ func NewRunner(app string, root agent.Agent, plugins runner.PluginConfig) *runne
 		PluginConfig:      plugins,
 		AutoCreateSession: true,
 	}))
+}
+
+// AuthSigner signs agent challenges with the hex secret key secretKey
+// (SHA-256, then a compact secp256k1 signature without the recovery byte).
+func AuthSigner(secretKey string) client.AuthSigner {
+	return client.AuthSignerFunc(func(_ context.Context, message []byte) (string, error) {
+		raw, err := hex.DecodeString(strings.TrimSpace(secretKey))
+		if err != nil {
+			return "", fmt.Errorf("invalid agent secret key hex: %w", err)
+		}
+		digest := sha256.Sum256(message)
+		return hex.EncodeToString(ecdsa.SignCompact(secp.PrivKeyFromBytes(raw), digest[:], false)[1:]), nil
+	})
 }

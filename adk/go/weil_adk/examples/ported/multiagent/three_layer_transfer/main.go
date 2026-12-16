@@ -42,6 +42,7 @@ import (
 	"google.golang.org/adk/v2/model/openaimodel"
 	"google.golang.org/adk/v2/plugin"
 	"google.golang.org/adk/v2/runner"
+	"google.golang.org/adk/v2/tool"
 
 	weiladk "github.com/weilliptic-public/wadk/adk/go/weil_adk"
 	"github.com/weilliptic-public/wadk/adk/go/weil_adk/internal/devnet"
@@ -120,7 +121,7 @@ func newRootAgent(ctx context.Context) agent.Agent {
     `,
 		SubAgents: []agent.Agent{writerAgent},
 		// setup_secure_a2a(pensieve=True) adds the Pensieve tools to the root.
-		Tools: weiladk.PensieveTools(),
+		Toolsets: []tool.Toolset{weiladk.PensieveTools()},
 	})
 	if err != nil {
 		log.Fatalf("Failed to create root_agent: %v", err)

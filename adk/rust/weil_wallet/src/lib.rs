@@ -438,22 +438,6 @@ impl WeilClient {
         Ok(client)
     }
 
-    /// Return a copy of this client that talks to the Sentinel at `host`
-    /// (e.g. `https://sentinel-dev.weilliptic.ai`) instead of
-    /// [`SENTINEL_HOST`].
-    ///
-    /// Use this to target a local, staging or test network with a client
-    /// built by [`WeilClient::new`] or [`WeilClient::from_wallet_file`];
-    /// [`WeilClient::from_identity`] takes the host as an argument instead.
-    pub fn with_sentinel_host(&self, host: impl Into<String>) -> Self {
-        let mut client = self.clone();
-        client.sentinel_host = host.into().trim_end_matches('/').to_string();
-        // Applet addresses differ between networks, so the cached auditor
-        // address must not carry over.
-        client.audit_contract_id = Arc::new(Mutex::new(None));
-        client
-    }
-
     /// Return a copy of this client that skips TLS certificate verification.
     ///
     /// **Only** for local development against a gateway with a self-signed

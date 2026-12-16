@@ -14,9 +14,8 @@ impl PlatformApi {
         client: Client,
         is_non_blocking: bool,
     ) -> Result<Response, anyhow::Error> {
-        let tx_payload = compress(&payload).map_err(|err| {
-            anyhow::Error::msg(format!("payload compression failed: {}", err.to_string()))
-        })?;
+        let tx_payload = compress(&payload)
+            .map_err(|err| anyhow::Error::msg(format!("payload compression failed: {}", err)))?;
 
         let form = multipart::Form::new().part(
             "transaction",

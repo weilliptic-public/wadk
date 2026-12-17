@@ -11,6 +11,7 @@ to [Semantic Versioning](https://semver.org/).
 First release on crates.io.
 
 ### Added
+- `Runtime::uuid_raw`, which returns a UUID v4 string with hyphens.
 - `Runtime::parse_human_time`, which turns a phrase such as `"last 24 hours"`
   into a `utils::ParsedTimeInterval` using the host's time parser.
 

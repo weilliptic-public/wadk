@@ -1363,7 +1363,8 @@ impl Runtime {
     pub fn uuid_raw() -> String {
         // SAFETY: `uuid_raw` returns a pointer to a UTF-8 string; host does not signal errors here.
         let ptr = unsafe { uuid_raw() };
-        host_value("a uuid", ptr)
+        // SAFETY: `ptr` was just returned by the host import called above.
+        unsafe { host_value("a uuid", ptr) }
     }
 
     /// Submits an attestation of `claim_data` for `wallet_addr` in `org`, tied to

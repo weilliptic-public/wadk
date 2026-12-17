@@ -186,7 +186,8 @@ func main() {
     - Always respond to the user with the tool results.
     `,
 		// weil: setup_secure_a2a() adds Pensieve to the root.
-		Tools:                 append([]tool.Tool{reimburseTool, timeOffTool}, weiladk.PensieveTools()...),
+		Tools:                 []tool.Tool{reimburseTool, timeOffTool},
+		Toolsets:              []tool.Toolset{weiladk.PensieveTools()},
 		GenerateContentConfig: &genai.GenerateContentConfig{Temperature: genai.Ptr[float32](0.1)},
 	})
 	if err != nil {

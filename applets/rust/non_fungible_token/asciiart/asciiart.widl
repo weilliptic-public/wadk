@@ -12,7 +12,7 @@ interface AsciiArt {
     query func owner_of(token_id: string) -> result<string, string>;
     query func details(token_id: string) -> result<TokenDetails, string>;
     mutate func approve(spender: string, token_id: string) -> result<(), string>;
-    mutate func set_approve_for_all(spender: string, approval: bool);
+    mutate func set_approve_for_all(spender: string, approval: bool) -> result<(), string>;
     mutate func transfer(to_addr: string, token_id: string) -> result<(), string>;
     mutate func transfer_from(from_addr: string, to_addr: string, token_id: string) -> result<(), string>;
     query func get_approved(token_id: string) -> result<list<string>, string>;

@@ -153,7 +153,7 @@ Returns:
 			" sub-agents.",
 		SubAgents: []agent.Agent{infoAgent, closeAgent},
 		// setup_secure_a2a(pensieve=True) adds the Pensieve tools to the root.
-		Tools: weiladk.PensieveTools(),
+		Toolsets: []tool.Toolset{weiladk.PensieveTools()},
 	})
 	if err != nil {
 		log.Fatalf("Failed to create sub_agents: %v", err)

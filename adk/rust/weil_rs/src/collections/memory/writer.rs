@@ -2,6 +2,7 @@ use super::WeilMemory;
 use std::io::{self, Write};
 
 /// `WeilMemory` writer which implements `io::Write`.
+#[derive(Debug)]
 pub struct WeilMemoryWriter {
     memory: WeilMemory,
     position: usize,

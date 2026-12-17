@@ -21,6 +21,16 @@ impl<T> WeilVec<T> {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_len_for_tests(&mut self, len: usize) {
+        self.len = len;
+    }
+
+    /// Returns `true` if it holds no elements.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     /// Returns length of the `WeilVec<T>`.
     pub fn len(&self) -> usize {
         self.len
@@ -29,11 +39,16 @@ impl<T> WeilVec<T> {
 
 impl<T: WeilType> WeilVec<T> {
     /// Appends an element to the back of a collection.
+    ///
+    /// # Panics
+    /// If `item` cannot be serialized to JSON, or the length would overflow `usize`.
     pub fn push(&mut self, item: T) {
-        Memory::write_collection(self.state_tree_key(&self.len), item)
-            .expect("generated vec key must be valid");
+        let new_len = self.len.checked_add(1).expect("WeilVec length overflow");
 
-        self.len += 1;
+        Memory::write_collection(self.state_tree_key(&self.len), item)
+            .unwrap_or_else(|err| panic!("WeilVec::push failed: {}", err));
+
+        self.len = new_len;
     }
 
     /// Returns the owned element at the index or None if out of bounds.
@@ -48,7 +63,9 @@ impl<T: WeilType> WeilVec<T> {
     ///
     /// # Example
     ///
-    /// ```
+    /// ```no_run
+    /// use weil_rs::collections::{vec::WeilVec, WeilId};
+    ///
     /// let mut vec: WeilVec<Vec<usize>> = WeilVec::new(WeilId(0));
     ///
     /// vec.push(vec![1, 2, 3]);
@@ -71,15 +88,23 @@ impl<T: WeilType> WeilVec<T> {
             return None;
         }
 
-        let val = Memory::read_collection(self.state_tree_key(&index)).unwrap();
+        let val = Memory::read_collection(self.state_tree_key(&index)).unwrap_or_else(|| {
+            panic!(
+                "WeilVec element {} of {} is missing from storage",
+                index, self.len
+            )
+        });
 
         Some(val)
     }
 
     /// Sets the element at the index.
     ///
-    /// # Error
-    /// The method returns error if out of bounds.
+    /// # Errors
+    /// If `index` is out of bounds.
+    ///
+    /// # Panics
+    /// If `item` cannot be serialized to JSON.
     pub fn set(&self, index: usize, item: T) -> Result<(), IndexOutOfBoundsError> {
         if index >= self.len {
             return Err(IndexOutOfBoundsError {
@@ -89,27 +114,33 @@ impl<T: WeilType> WeilVec<T> {
         }
 
         Memory::write_collection(self.state_tree_key(&index), item)
-            .expect("generated vec key must be valid");
+            .unwrap_or_else(|err| panic!("WeilVec::set failed: {}", err));
 
         Ok(())
     }
 
     /// Removes the last element and returns it, or None if it is empty.
     pub fn pop(&mut self) -> Option<T> {
-        if self.len() == 0 {
+        if self.is_empty() {
             return None;
         }
 
         let last_index = self.len() - 1;
 
-        let val = Memory::delete_collection(self.state_tree_key(&last_index)).unwrap();
+        let val =
+            Memory::delete_collection(self.state_tree_key(&last_index)).unwrap_or_else(|| {
+                panic!(
+                    "WeilVec element {} of {} is missing from storage",
+                    last_index, self.len
+                )
+            });
         self.len -= 1;
 
         Some(val)
     }
 
     /// Returns the iterator of the `WeilVec<T>`.
-    pub fn iter(&self) -> WeilVecIter<T> {
+    pub fn iter(&self) -> WeilVecIter<'_, T> {
         WeilVecIter {
             curr_index: 0,
             v_ref: self,
@@ -155,6 +186,7 @@ impl<'a, T: WeilType> IntoIterator for &'a WeilVec<T> {
 }
 
 /// Iterator for `WeilVec<T>`.
+#[derive(Debug)]
 pub struct WeilVecIter<'a, T> {
     curr_index: usize,
     v_ref: &'a WeilVec<T>,

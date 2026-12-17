@@ -2,6 +2,7 @@ use super::WeilMemory;
 use std::io::{self, Read};
 
 /// `WeilMemory` reader which implements `io::Read`.
+#[derive(Debug)]
 pub struct WeilMemoryReader {
     memory: WeilMemory,
     position: usize,

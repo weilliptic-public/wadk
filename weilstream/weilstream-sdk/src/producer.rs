@@ -1,6 +1,6 @@
-use crate::proxy::{S3Credentials, TopicInfo, WeilStreamPublisherClient};
+use crate::proxy::{TopicInfo, WeilStreamPublisherClient};
 use serde::Serialize;
-use weil_wallet::{contract::ContractId, wallet::Wallet};
+use weil_wallet::{AuthSigner, contract::ContractId, wallet::Wallet};
 use weilstream_core::PublishReceipt;
 
 pub const MAX_PAYLOAD_SIZE: u32 = 10240; // 10Kb
@@ -16,13 +16,20 @@ impl WeilStreamProducer {
         })
     }
 
-    pub async fn with_apikey(
+    pub async fn from_identity(
         applet_id: ContractId,
-        api_key: String,
-        creds: Option<S3Credentials>,
+        identity: String,
+        auth_signer: impl AuthSigner,
+        sentinel_host: Option<String>,
     ) -> Result<Self, anyhow::Error> {
         Ok(WeilStreamProducer {
-            weil_client: WeilStreamPublisherClient::with_apikey(applet_id, api_key, creds).await?,
+            weil_client: WeilStreamPublisherClient::from_identity(
+                applet_id,
+                identity,
+                auth_signer,
+                sentinel_host,
+            )
+            .await?,
         })
     }
 

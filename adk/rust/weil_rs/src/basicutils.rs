@@ -11,11 +11,13 @@ static TILDA: char = '~';
 
 static INVALID_KEY_CHARS: [char; 4] = [COLON, FORWARD_SLASH, ASTERISK, TILDA];
 
+/// Error message returned when a collection key fails [`is_valid_key`].
 pub const INVALID_KEY_ERROR: &str =
     "invalid key - contains reserved characters. Must not contain : ~ / *";
 
 // checks if the key is valid (does not contain invalid characters)
 // `:` and `/` are separators in the platform's storage keys.
+/// Returns `true` if `key` is non-empty and contains none of the reserved characters `:` `/` `*` `~`.
 pub fn is_valid_key(key: &str) -> bool {
     !key.is_empty() && key.chars().all(|c| !INVALID_KEY_CHARS.contains(&c))
 }

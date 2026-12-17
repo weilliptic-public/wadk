@@ -125,7 +125,6 @@ func createRootAgent(ctx context.Context) (agent.Agent, error) {
 	}
 
 	tools := []tool.Tool{runSQLTool, sendEmailTool}
-	tools = append(tools, weiladk.PensieveTools()...) // setup_secure_a2a(pensieve=True)
 
 	return weiladk.NewLLMAgent(hitlserve.Identity(ctx, "classifier-tool-gate-customer-db-assistant"), llmagent.Config{
 		Name:  "customer_db_assistant",
@@ -134,6 +133,7 @@ func createRootAgent(ctx context.Context) (agent.Agent, error) {
 			" query or change the `customers` table, and `send_email` to email a" +
 			" customer. Report tool results to the user.",
 		Tools:               tools,
+		Toolsets:            []tool.Toolset{weiladk.PensieveTools()}, // setup_secure_a2a(pensieve=True)
 		BeforeToolCallbacks: []llmagent.BeforeToolCallback{toolGate},
 	})
 }

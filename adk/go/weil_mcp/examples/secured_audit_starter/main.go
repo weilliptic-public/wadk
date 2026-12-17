@@ -30,6 +30,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,6 +41,8 @@ import (
 	"os"
 	"strings"
 
+	secp "github.com/decred/dcrd/dcrec/secp256k1/v4"
+	"github.com/decred/dcrd/dcrec/secp256k1/v4/ecdsa"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	weilmcp "github.com/weilliptic-public/wadk/adk/go/weil_mcp"
@@ -233,7 +237,7 @@ func agentWallet(ctx context.Context, name string, opts ...client.Option) (*clie
 	)
 	switch {
 	case os.Getenv("WEIL_IDENTITY_"+key) != "":
-		c, err = client.FromIdentity(ctx, os.Getenv("WEIL_IDENTITY_"+key), os.Getenv("WEIL_SECRET_KEY_"+key), opts...)
+		c, err = client.FromIdentity(ctx, os.Getenv("WEIL_IDENTITY_"+key), authSigner(os.Getenv("WEIL_SECRET_KEY_"+key)), opts...)
 	case os.Getenv("WEIL_WALLET_"+key) != "":
 		c, err = client.FromWalletFile(os.Getenv("WEIL_WALLET_"+key), opts...)
 	default:
@@ -329,4 +333,17 @@ func main() {
 	if err := runClient(context.Background()); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// authSigner signs agent challenges with the hex secret key secretKey
+// (SHA-256, then a compact secp256k1 signature without the recovery byte).
+func authSigner(secretKey string) client.AuthSigner {
+	return client.AuthSignerFunc(func(_ context.Context, message []byte) (string, error) {
+		raw, err := hex.DecodeString(strings.TrimSpace(secretKey))
+		if err != nil {
+			return "", fmt.Errorf("invalid agent secret key hex: %w", err)
+		}
+		digest := sha256.Sum256(message)
+		return hex.EncodeToString(ecdsa.SignCompact(secp.PrivKeyFromBytes(raw), digest[:], false)[1:]), nil
+	})
 }

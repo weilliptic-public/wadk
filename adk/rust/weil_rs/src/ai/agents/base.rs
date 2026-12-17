@@ -5,6 +5,7 @@ use anyhow::Result;
 use serde::Serialize;
 
 /// Helper for interacting with a base (single-task) agent contract.
+#[derive(Debug)]
 pub struct BaseAgentHelper {
     contract_id: String,
 }
@@ -43,7 +44,7 @@ impl BaseAgentHelper {
         task_prompt: String,
     ) -> Result<String> {
         #[derive(Debug, Serialize)]
-        struct run_taskArgs {
+        struct RunTaskArgs {
             mcp_contract_addresses: Vec<String>,
             server_names: Vec<String>,
             model: Model,
@@ -51,16 +52,13 @@ impl BaseAgentHelper {
             task_prompt: String,
         }
 
-        let serialized_args = Some(
-            serde_json::to_string(&run_taskArgs {
-                mcp_contract_addresses,
-                server_names,
-                model,
-                model_key,
-                task_prompt,
-            })
-            .unwrap(),
-        );
+        let serialized_args = Some(serde_json::to_string(&RunTaskArgs {
+            mcp_contract_addresses,
+            server_names,
+            model,
+            model_key,
+            task_prompt,
+        })?);
 
         let resp = Runtime::call_contract::<String>(
             self.contract_id.to_string(),

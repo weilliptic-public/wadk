@@ -74,6 +74,7 @@ extern "C" {
     fn call_xpod_contract(ptr: i32) -> i32;
     fn debug_log(log: i32);
     fn uuid() -> i32;
+    fn uuid_raw() -> i32;
     fn applet_addr_for_name(name: i32) -> i32;
     fn get_applet_details(applet_id: i32) -> i32;
     fn attest(org: i32, wallet_addr: i32, txn_id: i32, claim_data: i32, webhook: i32) -> i32;
@@ -1171,6 +1172,16 @@ impl Runtime {
     pub fn uuid() -> String {
         // SAFETY: `uuid` returns a pointer to a UTF-8 string; host does not signal errors here.
         let ptr = unsafe { uuid() };
+        let uuid_str = read_bytes_from_memory(ptr).unwrap(); // safe to unwrap since the
+                                                             // host-native function does not have any error propagation, but just Ok(...)
+
+        uuid_str
+    }
+
+     /// Returns a randomly generated UUID v4 string with hyphens.
+    pub fn uuid_raw() -> String {
+        // SAFETY: `uuid_raw` returns a pointer to a UTF-8 string; host does not signal errors here.
+        let ptr = unsafe { uuid_raw() };
         let uuid_str = read_bytes_from_memory(ptr).unwrap(); // safe to unwrap since the
                                                              // host-native function does not have any error propagation, but just Ok(...)
 

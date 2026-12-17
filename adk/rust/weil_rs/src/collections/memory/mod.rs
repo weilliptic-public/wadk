@@ -7,11 +7,15 @@ use bytesize::KIB;
 use chunk::Chunk;
 use serde::{Deserialize, Serialize};
 
+/// Chunk size constant used by `WeilMemory`.
 pub mod chunk;
+/// [`WeilMemoryReader`](reader::WeilMemoryReader), an `io::Read` adapter over `WeilMemory`.
 pub mod reader;
+/// [`WeilMemoryWriter`](writer::WeilMemoryWriter), an `io::Write` adapter over `WeilMemory`.
 pub mod writer;
 
 /// Index for the `WeilMemory` when viewed as `WeilVec<Chunk>`.
+#[derive(Debug)]
 pub struct ChunkIndex(pub u32);
 
 /// A collection internally described as `WeilVec<Chunk>` which enable wider resolution for each element (typically called chunks with size 4KiB).
@@ -173,7 +177,9 @@ impl WeilMemory {
                 start_chunk_index,
                 start_index,
             } => {
-                let chunk = self.chunk(ChunkIndex(start_chunk_index)).unwrap();
+                let chunk = self
+                    .chunk(ChunkIndex(start_chunk_index))
+                    .expect("chunk index is within the allocated chunks");
 
                 for i in 0..bytes_to_read {
                     dst[i] = chunk[start_index as usize + i];
@@ -185,7 +191,9 @@ impl WeilMemory {
                 in_between_chunks,
                 end_index,
             } => {
-                let chunk = self.chunk(ChunkIndex(start_chunk_index)).unwrap();
+                let chunk = self
+                    .chunk(ChunkIndex(start_chunk_index))
+                    .expect("chunk index is within the allocated chunks");
                 let mut curr_index = 0;
 
                 for i in start_index..self.chunk_size {
@@ -196,7 +204,9 @@ impl WeilMemory {
                 let mut curr_chunk_index = start_chunk_index + 1;
 
                 for _ in 0..in_between_chunks {
-                    let chunk = self.chunk(ChunkIndex(curr_chunk_index)).unwrap();
+                    let chunk = self
+                        .chunk(ChunkIndex(curr_chunk_index))
+                        .expect("chunk index is within the allocated chunks");
 
                     for i in 0..self.chunk_size {
                         dst[curr_index] = chunk[i as usize];
@@ -206,7 +216,9 @@ impl WeilMemory {
                     curr_chunk_index += 1;
                 }
 
-                let chunk = self.chunk(ChunkIndex(curr_chunk_index)).unwrap();
+                let chunk = self
+                    .chunk(ChunkIndex(curr_chunk_index))
+                    .expect("chunk index is within the allocated chunks");
 
                 for i in 0..end_index {
                     dst[curr_index] = chunk[i as usize];
@@ -244,14 +256,16 @@ impl WeilMemory {
                 start_chunk_index,
                 start_index,
             } => {
-                let mut chunk = self.chunk(ChunkIndex(start_chunk_index)).unwrap();
+                let mut chunk = self
+                    .chunk(ChunkIndex(start_chunk_index))
+                    .expect("chunk index is within the allocated chunks");
 
                 for i in 0..bytes_to_write {
                     chunk[start_index as usize + i] = src[i];
                 }
 
                 self.set_chunk(ChunkIndex(start_chunk_index), chunk)
-                    .unwrap();
+                    .expect("chunk index is within the allocated chunks");
             }
             ChunkSpanResult::MultipleChunks {
                 start_chunk_index,
@@ -259,7 +273,9 @@ impl WeilMemory {
                 in_between_chunks,
                 end_index,
             } => {
-                let mut chunk = self.chunk(ChunkIndex(start_chunk_index)).unwrap();
+                let mut chunk = self
+                    .chunk(ChunkIndex(start_chunk_index))
+                    .expect("chunk index is within the allocated chunks");
                 let mut curr_index = 0;
 
                 for i in start_index..self.chunk_size {
@@ -268,31 +284,37 @@ impl WeilMemory {
                 }
 
                 self.set_chunk(ChunkIndex(start_chunk_index), chunk)
-                    .unwrap();
+                    .expect("chunk index is within the allocated chunks");
 
                 let mut curr_chunk_index = start_chunk_index + 1;
 
                 for _ in 0..in_between_chunks {
-                    let mut chunk = self.chunk(ChunkIndex(curr_chunk_index)).unwrap();
+                    let mut chunk = self
+                        .chunk(ChunkIndex(curr_chunk_index))
+                        .expect("chunk index is within the allocated chunks");
 
                     for i in 0..self.chunk_size {
                         chunk[i as usize] = src[curr_index];
                         curr_index += 1;
                     }
 
-                    self.set_chunk(ChunkIndex(curr_chunk_index), chunk).unwrap();
+                    self.set_chunk(ChunkIndex(curr_chunk_index), chunk)
+                        .expect("chunk index is within the allocated chunks");
 
                     curr_chunk_index += 1;
                 }
 
-                let mut chunk = self.chunk(ChunkIndex(curr_chunk_index)).unwrap();
+                let mut chunk = self
+                    .chunk(ChunkIndex(curr_chunk_index))
+                    .expect("chunk index is within the allocated chunks");
 
                 for i in 0..end_index {
                     chunk[i as usize] = src[curr_index];
                     curr_index += 1;
                 }
 
-                self.set_chunk(ChunkIndex(curr_chunk_index), chunk).unwrap();
+                self.set_chunk(ChunkIndex(curr_chunk_index), chunk)
+                    .expect("chunk index is within the allocated chunks");
 
                 debug_assert!(curr_index == bytes_to_write);
             }

@@ -40,6 +40,16 @@ pub struct DatadogConfig {
     app_key: String,
 }
 
+impl std::fmt::Debug for DatadogConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DatadogConfig")
+            .field("site", &self.site)
+            .field("api_key", &"<redacted>")
+            .field("app_key", &"<redacted>")
+            .finish()
+    }
+}
+
 impl DatadogConfig {
     /// Create a new [`DatadogConfig`].
     ///
@@ -59,7 +69,7 @@ impl DatadogConfig {
 /// Client which wraps a subset of Datadog's Metrics APIs.
 ///
 /// See: <https://docs.datadoghq.com/api/latest/metrics/>
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct DatadogClient {
     /// Authentication and site selection.
     config: DatadogConfig,
@@ -152,7 +162,7 @@ impl DatadogClient {
 }
 
 /// Minimal metric definition returned by `/api/v2/metrics`.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct MetricInfo {
     /// Metric type (as returned by Datadog, e.g., `"gauge"`, `"count"`).
     #[serde(rename = "type")]
@@ -162,7 +172,7 @@ pub struct MetricInfo {
 }
 
 /// Response body for `GET /api/v2/metrics`.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ListMetricsResponse {
     /// Collection of metric definitions.
     pub data: Vec<MetricInfo>,
@@ -171,7 +181,7 @@ pub struct ListMetricsResponse {
 /// A single queried series entry in the time-series response.
 ///
 /// Fields follow Datadog's `/api/v1/query` response schema.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct QuerySeriesEntry {
     /// Aggregation used (e.g., `"avg"`, `"sum"`).
     pub aggr: String,
@@ -196,7 +206,7 @@ pub struct QuerySeriesEntry {
 }
 
 /// Response body for `GET /api/v1/query`.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct QueryResponse {
     /// Request status (e.g., `"ok"`).
     pub status: String,

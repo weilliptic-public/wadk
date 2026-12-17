@@ -120,54 +120,71 @@ impl ContractCallError {
 #[derive(Debug, Error, Serialize, Deserialize, Clone)]
 #[non_exhaustive]
 pub enum WeilError {
+    /// The JSON arguments passed to a contract method could not be deserialized.
     #[error("arguments for method `{}` cannot be deserialized: {}", ._0.method_name, ._0.err_msg)]
     MethodArgumentDeserializationError(MethodError),
 
+    /// A contract method returned an `Err`; carries the method name and its error message.
     #[error("method `{}` returned with an error: {}", ._0.method_name, ._0.err_msg)]
     FunctionReturnedWithError(MethodError),
 
+    /// The WASM module trapped while executing a contract method.
     #[error("a trap occurred while executing method `{}`: {}", ._0.method_name, ._0.err_msg)]
     TrapOccurredWhileWasmModuleExecution(MethodError),
 
+    /// The given key has no entry in the persisted collection state.
     #[error("key `{0}` not found in the collection state")]
     KeyNotFoundInCollection(String),
 
+    /// Deleting the collection item with the given key returned no value.
     #[error("no value returned from deleting collection item with key `{0}`")]
     NoValueReturnedFromDeletingCollectionItem(String),
 
+    /// No collection entries exist whose keys start with the given prefix.
     #[error("no entry found in collections for keys with prefix `{0}`")]
     EntriesNotFoundInCollectionForKeysWithPrefix(String),
 
+    /// A cross-contract call reached the target contract, but its method failed.
     #[error("error occurred while executing contract method `{}` with id `{}`: {}", ._0.method_name, ._0.contract_id, ._0.err_msg)]
     ContractMethodExecutionError(ContractCallError),
 
+    /// A cross-contract call to the given contract and method was invalid.
     #[error("invalid cross contract call with id `{}` to method `{}`: {}", ._0.contract_id, ._0.method_name, ._0.err_msg)]
     InvalidCrossContractCallError(ContractCallError),
 
+    /// The result of a cross-contract call could not be deserialized into the expected type.
     #[error("result from cross contract call with id `{}` and method `{}` cannot be deserialized: {}", ._0.contract_id, ._0.method_name, ._0.err_msg)]
     CrossContractCallResultDeserializationError(ContractCallError),
 
+    /// An error reported by the LLM cluster.
     #[error("LLM cluster error occurred: {0}")]
     LLMClusterError(String),
 
+    /// A streaming response could not be deserialized.
     #[error("streaming response cannot be deserialized: {0}")]
     StreamingResponseDeserializationError(String),
 
+    /// Data received from the host was malformed (e.g. not valid UTF-8 or an undecodable error payload).
     #[error("invalid data received: {0}")]
     InvalidDataReceivedError(String),
 
+    /// An outbound call (outcall) to an external service failed.
     #[error("error making an outcall: {0}")]
     OutcallError(String),
 
+    /// The host reported a problem with the WASM module (e.g. size limit reached or missing `__new`/`__free` exports), or a host query result could not be decoded.
     #[error("invalid wasm module: {0}")]
     InvalidWasmModuleError(String),
 
+    /// A WeilChain platform-level error.
     #[error("platform error: {0}")]
     PlatformError(String),
 
+    /// An error occurred while reading or writing a byte stream.
     #[error("stream error: {0}")]
     ByteStreamError(String),
 
+    /// Catch-all error with a free-form message (e.g. a value that could not be serialized to JSON).
     #[error("error occured while processing the request: {0}")]
     GenericError(String),
 }
@@ -184,39 +201,50 @@ impl WeilError {
         ))
     }
 
+    /// Creates a [`WeilError::ByteStreamError`] with the given message.
     pub fn new_byte_stream_error(msg: String) -> Self {
         Self::ByteStreamError(msg)
     }
+    /// Creates a [`WeilError::PlatformError`] with the given message.
     pub fn new_platform_error(msg: String) -> Self {
         Self::PlatformError(msg)
     }
+    /// Creates a [`WeilError::OutcallError`] with the given message.
     pub fn new_outcall_error(msg: String) -> Self {
         Self::OutcallError(msg)
     }
+    /// Creates a [`WeilError::StreamingResponseDeserializationError`] with the given message.
     pub fn new_streaming_response_deserialization_error(msg: String) -> Self {
         Self::StreamingResponseDeserializationError(msg)
     }
+    /// Creates a [`WeilError::LLMClusterError`] with the given message.
     pub fn new_llm_cluster_error(msg: String) -> Self {
         Self::LLMClusterError(msg)
     }
+    /// Creates a [`WeilError::NoValueReturnedFromDeletingCollectionItem`] for the given key.
     pub fn new_no_value_returned_from_deleting_collection_item_error(key: String) -> Self {
         Self::NoValueReturnedFromDeletingCollectionItem(key)
     }
+    /// Creates a [`WeilError::EntriesNotFoundInCollectionForKeysWithPrefix`] for the given key prefix.
     pub fn new_entries_not_found_in_collection_for_keys_with_prefix_error(prefix: String) -> Self {
         Self::EntriesNotFoundInCollectionForKeysWithPrefix(prefix)
     }
+    /// Creates a [`WeilError::FunctionReturnedWithError`] from a method name and the error it returned.
     pub fn new_function_returned_with_error<T: ToString>(method_name: String, err: T) -> Self {
         Self::FunctionReturnedWithError(MethodError::new(method_name, err.to_string()))
     }
+    /// Creates a [`WeilError::TrapOccurredWhileWasmModuleExecution`] from a method name and the trap error.
     pub fn new_trap_occurred_while_module_execution_error(
         method_name: String,
         err: anyhow::Error,
     ) -> Self {
         Self::TrapOccurredWhileWasmModuleExecution(MethodError::new(method_name, err.to_string()))
     }
+    /// Creates a [`WeilError::KeyNotFoundInCollection`] for the given key.
     pub fn new_key_not_found_in_collection_error(key: String) -> Self {
         Self::KeyNotFoundInCollection(key)
     }
+    /// Creates a [`WeilError::ContractMethodExecutionError`] from a contract id, method name and error.
     pub fn new_contract_method_execution_error<T: ToString>(
         contract_id: String,
         method_name: String,
@@ -228,6 +256,7 @@ impl WeilError {
             err_msg: err.to_string(),
         })
     }
+    /// Creates a [`WeilError::InvalidCrossContractCallError`] from a contract id, method name and message.
     pub fn new_invalid_cross_contract_call_error(
         contract_id: String,
         method_name: String,
@@ -239,6 +268,7 @@ impl WeilError {
             err_msg: err,
         })
     }
+    /// Creates a [`WeilError::CrossContractCallResultDeserializationError`] from a contract id, method name and `serde_json` error.
     pub fn new_cross_contract_call_result_deserialization_error(
         contract_id: String,
         method_name: String,

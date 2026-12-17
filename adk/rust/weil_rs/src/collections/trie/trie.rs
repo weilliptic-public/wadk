@@ -35,6 +35,11 @@ where
         self.do_insert(None, key, val)
     }
 
+    /// Like [`Self::insert`], but writes to the partitioned row `{contract_id}_{suffix}`.
+    ///
+    /// # Errors
+    /// If the storage key contains reserved characters or the value cannot be
+    /// serialized to JSON.
     pub fn insert_with_suffix(
         &mut self,
         suffix: String,
@@ -57,6 +62,11 @@ where
         self.do_get(None, key)
     }
 
+    /// Like [`Self::get`], but reads from the partitioned row `{contract_id}_{suffix}`.
+    ///
+    /// # Panics
+    /// If the stored value does not deserialize as `T`, or the host reports an
+    /// error other than a missing key.
     pub fn get_with_suffix(&self, suffix: String, key: &str) -> Option<T> {
         self.do_get(Some(suffix), key)
     }
@@ -74,6 +84,11 @@ where
         self.do_remove(None, key)
     }
 
+    /// Like [`Self::remove`], but removes from the partitioned row `{contract_id}_{suffix}`.
+    ///
+    /// # Panics
+    /// If the removed value does not deserialize as `T`, or the host reports an
+    /// error other than a missing value.
     pub fn remove_with_suffix(&self, suffix: String, key: &str) -> Option<T> {
         self.do_remove(Some(suffix), key)
     }
@@ -91,6 +106,8 @@ where
         self.do_get_with_prefix_and_suffix(None, prefix)
     }
 
+    /// Like [`Self::get_with_prefix`], but reads from the partitioned row
+    /// `{contract_id}_{suffix}`.
     pub fn get_with_prefix_and_suffix(
         &self,
         suffix: String,

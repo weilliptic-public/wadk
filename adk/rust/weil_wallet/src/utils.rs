@@ -32,10 +32,13 @@ pub(crate) fn current_time_millis() -> f64 {
 /// Return the current Unix time in **milliseconds** as `u128`.
 ///
 /// Uses [`SystemTime::now`] and `duration_since(UNIX_EPOCH)`.
-/// Panics only if system time is before the Unix epoch (unlikely on sane systems).
+/// # Panics
+/// If the system clock is set before the Unix epoch.
 pub(crate) fn timestamp() -> u128 {
     let now = SystemTime::now();
-    let elapsed = now.duration_since(SystemTime::UNIX_EPOCH).unwrap();
+    let elapsed = now
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .expect("system clock is set before 1970-01-01");
     elapsed.as_millis()
 }
 
@@ -58,6 +61,11 @@ pub(crate) fn compress<T: Serialize>(value: &T) -> Result<Vec<u8>, anyhow::Error
 /*
 read a file from a given offset and return up to `limit` bytes
 */
+/// Reads up to `limit` bytes of `file_path` starting at byte `offset`, as UTF-8.
+///
+/// # Errors
+/// If the file cannot be opened, seeked or read, or the bytes read are not
+/// valid UTF-8.
 pub fn read_file_range_utf8(file_path: &str, offset: u64, limit: usize) -> io::Result<String> {
     let mut file = File::open(file_path)?;
 

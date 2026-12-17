@@ -47,3 +47,16 @@ thiserror = "2.0.21"
 tokio = { version = "1.54.0", features = ["sync"] }
 url = "2.5.8"
 uuid = { version = "1.28.0", features = ["serde", "v4"] }
+zeroize = "1.8"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "allow"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"

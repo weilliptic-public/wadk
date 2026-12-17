@@ -5,6 +5,7 @@ use anyhow::Result;
 use serde::Serialize;
 
 /// Registry client for flow execution context (get/persist) via contract calls.
+#[derive(Debug)]
 pub struct FlowRegistry {
     contract_id: String,
 }
@@ -47,8 +48,10 @@ impl FlowRegistry {
             flow_id: String,
         }
 
-        let serialized_args =
-            Some(serde_json::to_string(&GetExecutionContextArgs { namespace, flow_id }).unwrap());
+        let serialized_args = Some(serde_json::to_string(&GetExecutionContextArgs {
+            namespace,
+            flow_id,
+        })?);
 
         let resp = Runtime::call_contract::<Option<String>>(
             self.contract_id.to_string(),
@@ -83,14 +86,11 @@ impl FlowRegistry {
             ctx: String,
         }
 
-        let serialized_args = Some(
-            serde_json::to_string(&PersistExecutionContextArgs {
-                namespace,
-                flow_id,
-                ctx,
-            })
-            .unwrap(),
-        );
+        let serialized_args = Some(serde_json::to_string(&PersistExecutionContextArgs {
+            namespace,
+            flow_id,
+            ctx,
+        })?);
 
         Runtime::call_contract::<()>(
             self.contract_id.to_string(),

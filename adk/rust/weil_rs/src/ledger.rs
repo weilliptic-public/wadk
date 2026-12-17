@@ -23,6 +23,7 @@ use serde::Serialize;
 /// 1. Serialize a small argument struct to JSON,
 /// 2. Call the Ledger contract by name,
 /// 3. Deserialize and return the typed result (or `()` for side-effect calls).
+#[derive(Debug)]
 pub struct Ledger;
 
 impl Ledger {
@@ -43,7 +44,7 @@ impl Ledger {
             addr: String,
         }
 
-        let serialized_args = serde_json::to_string(&LedgerBalancesMethodArgs { addr }).unwrap();
+        let serialized_args = serde_json::to_string(&LedgerBalancesMethodArgs { addr })?;
         let balances = Runtime::call_contract::<WeilTriePrefixMap<u64>>(
             Runtime::ledger_contract_id(),
             "balances_for".to_string(),
@@ -68,8 +69,7 @@ impl Ledger {
             symbol: String,
         }
 
-        let serialized_args =
-            serde_json::to_string(&LedgerBalanceMethodArgs { addr, symbol }).unwrap();
+        let serialized_args = serde_json::to_string(&LedgerBalanceMethodArgs { addr, symbol })?;
         let balances = Runtime::call_contract::<u64>(
             Runtime::ledger_contract_id(),
             "balance_for".to_string(),
@@ -102,8 +102,7 @@ impl Ledger {
             from_addr,
             to_addr,
             amount,
-        })
-        .unwrap();
+        })?;
 
         Runtime::call_contract::<()>(
             Runtime::ledger_contract_id(),
@@ -135,8 +134,7 @@ impl Ledger {
             symbol,
             to_addr,
             amount,
-        })
-        .unwrap();
+        })?;
 
         Runtime::call_contract::<()>(
             Runtime::ledger_contract_id(),
@@ -174,8 +172,7 @@ impl Ledger {
             symbol,
             account,
             amount,
-        })
-        .unwrap();
+        })?;
 
         Runtime::call_contract::<()>(
             Runtime::ledger_contract_id(),

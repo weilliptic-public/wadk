@@ -41,3 +41,6 @@ targets = ["wasm32-unknown-unknown"]
 name = "counter"
 crate-type = ["cdylib"]
 test = false
+
+[lints]
+workspace = true

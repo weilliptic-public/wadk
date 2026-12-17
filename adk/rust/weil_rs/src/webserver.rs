@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::Path};
 
 /// Upload/serving state for a file's chunked memory.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 enum State {
     /// Chunks are still being written into the underlying [`WeilMemory`].
     UploadInProcess(WeilMemory),
@@ -43,7 +43,7 @@ enum State {
 impl WeilType for State {}
 
 /// Metadata and state for a single file path.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 struct FileEntry {
     /// Expected number of chunks for this file.
     total_chunks: u32,
@@ -60,7 +60,7 @@ impl WeilType for FileEntry {}
 /// Uses a [`WeilMap`] keyed by a normalized path (see `WebServer::path_key`) to
 /// store `FileEntry` items. Each entry points to a [`WeilMemory`] holding fixed-size
 /// chunks of the file. The server can respond to `GET` and `HEAD` with per-chunk bodies.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct WebServer {
     /// Maps file paths to their entries
     map_obj: WeilMap<String, FileEntry>,
@@ -103,15 +103,14 @@ impl WebServer {
     fn get_content_header(file_path: &String) -> String {
         let path = Path::new(file_path);
 
-        let file_extension = path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .map(String::from)
-            .unwrap();
+        // Extensionless paths (e.g. `LICENSE`) get the generic binary type.
+        let Some(file_extension) = path.extension().and_then(|ext| ext.to_str()) else {
+            return "application/octet-stream".to_string();
+        };
 
-        let mime_type = MimeGuess::from_ext(&file_extension);
-
-        mime_type.first_or_octet_stream().to_string()
+        MimeGuess::from_ext(file_extension)
+            .first_or_octet_stream()
+            .to_string()
     }
 
     /// Start a new chunked upload for `path`.

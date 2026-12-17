@@ -17,6 +17,7 @@
 //! | `#[secured_user(..)]`, `#[secured_admin(..)]` | methods | Org/group authorization fixed at compile time |
 //! | `#[tenancy_user]`, `#[tenancy_admin]` | methods | Org/group authorization taken from call arguments |
 //! | `#[event("publisher")]` | structs | A publishable event type plus a local `emit!` macro |
+#![forbid(unsafe_code)]
 
 extern crate proc_macro;
 use contract::{

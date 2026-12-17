@@ -60,22 +60,32 @@
 //! - [`weil-wallet`](https://docs.rs/weil-wallet): the off-chain client for
 //!   calling applets.
 
+/// Agent and flow-registry helpers.
 pub mod ai;
+/// Validation helpers for collection keys.
 pub mod basicutils;
+/// Persistent `WeilMap`, `WeilVec`, `WeilSet`, tries and chunked memory.
 pub mod collections;
 pub mod config;
+/// Salesforce CRM client (CRUD, SOQL queries, describe) via host calls.
 pub mod crm;
 pub mod datadog;
 pub mod db;
 pub mod errors;
+/// Event support for applets: the `emit!` macro and event defaults.
 pub mod event;
+/// HTTP outcalls from an applet.
 pub mod http;
+/// Request and response types for HTTP outcalls.
 pub mod idempod;
 pub mod ledger;
+/// Wire types for the S3 and SQS clients.
 pub mod mcp;
 pub mod runtime;
+/// Amazon S3-compatible object storage operations via host calls.
 pub mod s3;
 pub mod secured;
+/// Amazon SQS operations via host calls.
 pub mod sqs;
 pub mod traits;
 pub mod utils;

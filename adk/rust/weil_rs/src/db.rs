@@ -86,6 +86,7 @@ extern "C" {
 /// Generic database façade using URL-based FFI endpoints.
 ///
 /// This type has no fields and acts purely as a namespace for static helpers.
+#[derive(Debug)]
 pub struct DB;
 
 impl DB {
@@ -131,7 +132,7 @@ impl DB {
         let ptr = unsafe { query(raw_url.as_ptr() as _, raw_query.as_ptr() as _) };
 
         let result = read_bytes_from_memory(ptr)?;
-        let parsed_result = serde_json::from_str::<Vec<String>>(&result).unwrap();
+        let parsed_result = serde_json::from_str::<Vec<String>>(&result)?;
 
         Ok(parsed_result)
     }
@@ -155,7 +156,7 @@ impl DB {
         let ptr = unsafe { execute(raw_url.as_ptr() as _, raw_query.as_ptr() as _) };
 
         let result = read_bytes_from_memory(ptr)?;
-        let parsed_result = serde_json::from_str::<u64>(&result).unwrap();
+        let parsed_result = serde_json::from_str::<u64>(&result)?;
 
         Ok(parsed_result)
     }
@@ -164,6 +165,7 @@ impl DB {
 /// SAP HANA-specific façade using structured JSON parameters.
 ///
 /// This type has no fields and acts purely as a namespace for HANA helpers.
+#[derive(Debug)]
 pub struct HanaDB;
 
 /// Parameters for a HANA **query** request passed over FFI.

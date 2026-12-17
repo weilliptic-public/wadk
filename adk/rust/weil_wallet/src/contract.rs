@@ -77,7 +77,7 @@ impl<'de> Visitor<'de> for ContractIdVisitor {
     where
         E: serde::de::Error,
     {
-        Ok(ContractId(Arc::new(v.to_string())))
+        v.parse().map_err(E::custom)
     }
 }
 
@@ -134,6 +134,11 @@ mod tests {
                 "{bad:?} accepted"
             );
         }
+    }
+
+    #[test]
+    fn deserialization_rejects_malformed_ids() {
+        assert!(serde_json::from_str::<ContractId>("\"not-an-id\"").is_err());
     }
 
     #[test]

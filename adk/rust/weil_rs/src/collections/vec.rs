@@ -21,12 +21,12 @@ impl<T> WeilVec<T> {
         }
     }
 
-    /// Returns length of the `WeilVec<T>`.
-    /// Returns `true` if the vector holds no elements.
+    /// Returns `true` if it holds no elements.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
+    /// Returns length of the `WeilVec<T>`.
     pub fn len(&self) -> usize {
         self.len
     }
@@ -78,7 +78,12 @@ impl<T: WeilType> WeilVec<T> {
             return None;
         }
 
-        let val = Memory::read_collection(self.state_tree_key(&index)).unwrap();
+        let val = Memory::read_collection(self.state_tree_key(&index)).unwrap_or_else(|| {
+            panic!(
+                "WeilVec element {} of {} is missing from storage",
+                index, self.len
+            )
+        });
 
         Some(val)
     }
@@ -109,7 +114,13 @@ impl<T: WeilType> WeilVec<T> {
 
         let last_index = self.len() - 1;
 
-        let val = Memory::delete_collection(self.state_tree_key(&last_index)).unwrap();
+        let val =
+            Memory::delete_collection(self.state_tree_key(&last_index)).unwrap_or_else(|| {
+                panic!(
+                    "WeilVec element {} of {} is missing from storage",
+                    last_index, self.len
+                )
+            });
         self.len -= 1;
 
         Some(val)
@@ -162,6 +173,7 @@ impl<'a, T: WeilType> IntoIterator for &'a WeilVec<T> {
 }
 
 /// Iterator for `WeilVec<T>`.
+#[derive(Debug)]
 pub struct WeilVecIter<'a, T> {
     curr_index: usize,
     v_ref: &'a WeilVec<T>,

@@ -28,3 +28,6 @@ thiserror.workspace = true
 [package.metadata.docs.rs]
 default-target = "wasm32-unknown-unknown"
 targets = ["wasm32-unknown-unknown"]
+
+[lints]
+workspace = true

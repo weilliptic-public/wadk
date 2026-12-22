@@ -35,6 +35,11 @@ where
         self.do_insert(None, key, val)
     }
 
+    /// Like [`Self::insert`], but writes to the partitioned row `{contract_id}_{suffix}`.
+    ///
+    /// # Errors
+    /// If the storage key contains reserved characters or the value cannot be
+    /// serialized to JSON.
     pub fn insert_with_suffix(
         &mut self,
         suffix: String,
@@ -47,9 +52,7 @@ where
     fn do_insert(&mut self, suffix: Option<String>, key: String, val: T) -> Result<(), String> {
         let storage_key = self.state_tree_key(&key);
         match suffix {
-            Some(suffix) => {
-                Memory::write_collection_with_suffix(storage_key, val, suffix.as_str())
-            }
+            Some(suffix) => Memory::write_collection_with_suffix(storage_key, val, suffix.as_str()),
             None => Memory::write_collection(storage_key, val),
         }
     }
@@ -59,6 +62,11 @@ where
         self.do_get(None, key)
     }
 
+    /// Like [`Self::get`], but reads from the partitioned row `{contract_id}_{suffix}`.
+    ///
+    /// # Panics
+    /// If the stored value does not deserialize as `T`, or the host reports an
+    /// error other than a missing key.
     pub fn get_with_suffix(&self, suffix: String, key: &str) -> Option<T> {
         self.do_get(Some(suffix), key)
     }
@@ -76,6 +84,11 @@ where
         self.do_remove(None, key)
     }
 
+    /// Like [`Self::remove`], but removes from the partitioned row `{contract_id}_{suffix}`.
+    ///
+    /// # Panics
+    /// If the removed value does not deserialize as `T`, or the host reports an
+    /// error other than a missing value.
     pub fn remove_with_suffix(&self, suffix: String, key: &str) -> Option<T> {
         self.do_remove(Some(suffix), key)
     }
@@ -93,6 +106,8 @@ where
         self.do_get_with_prefix_and_suffix(None, prefix)
     }
 
+    /// Like [`Self::get_with_prefix`], but reads from the partitioned row
+    /// `{contract_id}_{suffix}`.
     pub fn get_with_prefix_and_suffix(
         &self,
         suffix: String,
@@ -128,20 +143,17 @@ where
         suffix: String,
         items: Vec<&str>,
     ) -> Option<WeilTriePrefixMap<T>> {
-        let storage_items: Vec<String> = items
-            .iter()
-            .map(|p| self.state_tree_key(p))
-            .collect();
+        let storage_items: Vec<String> = items.iter().map(|p| self.state_tree_key(p)).collect();
         Memory::read_items_for_trie_with_suffix(storage_items, suffix.as_str())
     }
 
-    /// Range variant of [`get_with_prefix_and_suffix`]. Returns every
+    /// Range variant of `get_with_prefix_and_suffix`. Returns every
     /// entry on the partition row `{contract_id}_{suffix}` whose
     /// column key falls in the closed byte-lex interval
     /// `[start_key, end_key]`. ONE host call, ONE SQL query,
     /// constant-size FFI payload regardless of window width.
     ///
-    /// Use this — instead of [`get_items_with_suffix`] — when
+    /// Use this — instead of `get_items_with_suffix` — when
     /// the keys are lex-sortable and span a contiguous band. The
     /// canonical case is a date window over `pad_me`-padded day-epoch
     /// keys: pass the start day's key and the end day's key, get every

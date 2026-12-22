@@ -51,7 +51,7 @@ func SecuredTool[In, Out any](name, description string, fn functiontool.Func[In,
 // appended to its tools (setup_secure_a2a's pensieve=True). The rest of
 // setup_secure_a2a — audits and traces — is the runner's Plugin.
 func RootAgent(ctx context.Context, cfg llmagent.Config) agent.Agent {
-	cfg.Tools = append(cfg.Tools, weiladk.PensieveTools()...)
+	cfg.Toolsets = append(cfg.Toolsets, weiladk.PensieveTools())
 	a, err := weiladk.NewLLMAgent(Identity(ctx), cfg)
 	if err != nil {
 		Fatalf("agent %s: %v", cfg.Name, err)

@@ -11,7 +11,7 @@
 //!
 //! ## Usage
 //! ```rust
-//! # use your_crate::{DatadogClient, DatadogConfig};
+//! use weil_rs::datadog::{DatadogClient, DatadogConfig};
 //! let cfg = DatadogConfig::new(
 //!     "api.datadoghq.com".to_string(),
 //!     "<api_key>".to_string(),
@@ -40,6 +40,16 @@ pub struct DatadogConfig {
     app_key: String,
 }
 
+impl std::fmt::Debug for DatadogConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DatadogConfig")
+            .field("site", &self.site)
+            .field("api_key", &"<redacted>")
+            .field("app_key", &"<redacted>")
+            .finish()
+    }
+}
+
 impl DatadogConfig {
     /// Create a new [`DatadogConfig`].
     ///
@@ -59,7 +69,7 @@ impl DatadogConfig {
 /// Client which wraps a subset of Datadog's Metrics APIs.
 ///
 /// See: <https://docs.datadoghq.com/api/latest/metrics/>
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct DatadogClient {
     /// Authentication and site selection.
     config: DatadogConfig,
@@ -80,8 +90,8 @@ impl DatadogClient {
     /// A parsed [`ListMetricsResponse`] containing metric metadata.
     ///
     /// # Errors
-    /// Propagates HTTP/transport errors from [`HttpClient::send`] and JSON decoding
-    /// errors from [`Response::json`](crate::http::Response::json).
+    /// Propagates HTTP/transport errors from `HttpClient::send` and JSON decoding
+    /// errors from `HttpResponse::json`.
     pub fn list_metrics(&self) -> Result<ListMetricsResponse, anyhow::Error> {
         let mut req = HttpClient::request(
             &format!("https://{}/api/v2/metrics", self.config.site),
@@ -118,8 +128,8 @@ impl DatadogClient {
     /// A parsed [`QueryResponse`] including one or more series with point lists.
     ///
     /// # Errors
-    /// Propagates HTTP/transport errors from [`HttpClient::send`] and JSON decoding
-    /// errors from [`Response::json`](crate::http::Response::json).
+    /// Propagates HTTP/transport errors from `HttpClient::send` and JSON decoding
+    /// errors from `HttpResponse::json`.
     pub fn query(
         &self,
         query_str: String,
@@ -152,7 +162,7 @@ impl DatadogClient {
 }
 
 /// Minimal metric definition returned by `/api/v2/metrics`.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct MetricInfo {
     /// Metric type (as returned by Datadog, e.g., `"gauge"`, `"count"`).
     #[serde(rename = "type")]
@@ -162,7 +172,7 @@ pub struct MetricInfo {
 }
 
 /// Response body for `GET /api/v2/metrics`.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ListMetricsResponse {
     /// Collection of metric definitions.
     pub data: Vec<MetricInfo>,
@@ -171,7 +181,7 @@ pub struct ListMetricsResponse {
 /// A single queried series entry in the time-series response.
 ///
 /// Fields follow Datadog's `/api/v1/query` response schema.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct QuerySeriesEntry {
     /// Aggregation used (e.g., `"avg"`, `"sum"`).
     pub aggr: String,
@@ -196,7 +206,7 @@ pub struct QuerySeriesEntry {
 }
 
 /// Response body for `GET /api/v1/query`.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct QueryResponse {
     /// Request status (e.g., `"ok"`).
     pub status: String,

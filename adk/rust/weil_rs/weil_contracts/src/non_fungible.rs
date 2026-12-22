@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use thiserror::Error;
 use weil_macros::WeilType;
 use weil_rs::{
-    collections::{map::WeilMap, WeilId},
+    collections::{map::WeilMap, WeilId, WeilIdGenerator},
     ledger::Ledger,
     runtime::Runtime,
 };
@@ -65,11 +65,11 @@ impl Token {
     }
 }
 
-// TODO: validate the token id in the various methods.
-/// Token identifier with potential restrictions (to be enforced):
-/// - disallowed special characters
-/// - min/max length
-/// - numeric constraints
+/// Token identifier.
+///
+/// A valid token id is 1 to 255 bytes long and contains neither `$` (the
+/// separator in allowance keys) nor control characters. Every method that
+/// takes a token id rejects invalid ones.
 pub type TokenId = String;
 
 /// Sentinel for "no token" used in approve-for-all keys.
@@ -94,7 +94,7 @@ pub struct NonFungibleToken {
     owners: WeilMap<TokenId, Address>,
     /// Inverted index: `owner_addr` → set of owned `token_id`s.
     /// (Complementary to the Ledger applet.)
-    owned: WeilMap<Address, BTreeSet<TokenId>>, // TODO: complement to the Ledger applet.
+    owned: WeilMap<Address, BTreeSet<TokenId>>,
     /// `<owner address>$<TokenId Hex encoded>` → `<allowed address>`
     ///
     /// If an entry exists, `<owner>` authorized `<allowed>` to transfer `<token_id>`.
@@ -107,15 +107,34 @@ pub struct NonFungibleToken {
 impl NonFungibleToken {
     /// Create a new NFT collection, setting `creator` to the current sender.
     ///
-    /// Initializes internal maps with deterministic IDs.
+    /// Stores its four internal maps under `WeilId(1)` to `WeilId(4)`; use
+    /// [`NonFungibleToken::with_id_generator`] if your applet uses those ids.
     pub fn new(name: String) -> Self {
+        Self::with_ids(name, [WeilId(1), WeilId(2), WeilId(3), WeilId(4)])
+    }
+
+    /// Like [`NonFungibleToken::new`], but takes the ids of its internal maps
+    /// from `id_gen`, so they cannot collide with the applet's other collections.
+    pub fn with_id_generator(name: String, id_gen: &mut WeilIdGenerator) -> Self {
+        Self::with_ids(
+            name,
+            [
+                id_gen.next_id(),
+                id_gen.next_id(),
+                id_gen.next_id(),
+                id_gen.next_id(),
+            ],
+        )
+    }
+
+    fn with_ids(name: String, [tokens, owners, owned, allowances]: [WeilId; 4]) -> Self {
         NonFungibleToken {
             name,
             creator: Runtime::sender(),
-            tokens: WeilMap::new(WeilId(1)),
-            owners: WeilMap::new(WeilId(2)),
-            owned: WeilMap::new(WeilId(3)),
-            allowances: WeilMap::new(WeilId(4)),
+            tokens: WeilMap::new(tokens),
+            owners: WeilMap::new(owners),
+            owned: WeilMap::new(owned),
+            allowances: WeilMap::new(allowances),
         }
     }
 
@@ -129,9 +148,15 @@ impl NonFungibleToken {
         self.creator.clone()
     }
 
-    /// Validate a token identifier according to length policy.
+    /// Validate a token identifier (see [`TokenId`]).
+    ///
+    /// The empty id is reserved for "approve for all" allowances, and `$`
+    /// separates owner and token id in allowance keys.
     fn is_valid_id(token_id: &TokenId) -> bool {
-        token_id.len() > 0 && token_id.len() < 256
+        !token_id.is_empty()
+            && token_id.len() < 256
+            && !token_id.contains('$')
+            && !token_id.chars().any(char::is_control)
     }
 
     /// Whether the token has an owner and is not burned.
@@ -224,7 +249,7 @@ impl NonFungibleToken {
 
         // Update the owners
         let Some(mut old_owners_tokens) = self.owned.get(&from_addr) else {
-            return Err(Error::msg(format!("owned tokens is missing")));
+            return Err(Error::msg("owned tokens is missing".to_string()));
         };
         old_owners_tokens.remove(&token_id);
         self.owned
@@ -261,7 +286,7 @@ impl NonFungibleToken {
         if !Self::is_valid_id(&token_id) {
             return Err(Error::msg(format!(
                 "`{}` is not a valid token id",
-                &token_id
+                token_id
             )));
         }
 
@@ -269,14 +294,14 @@ impl NonFungibleToken {
         let Some(old_owner) = self.owners.get(&token_id) else {
             return Err(Error::msg(format!(
                 "token `{}` is missing an owner",
-                &token_id
+                token_id
             )));
         };
 
         if old_owner != from_addr {
             return Err(Error::msg(format!(
                 "token `{}` not owned by {}",
-                &token_id, &from_addr
+                token_id, from_addr
             )));
         }
 
@@ -305,7 +330,7 @@ impl NonFungibleToken {
         if !Self::is_valid_id(&token_id) {
             return Err(Error::msg(format!(
                 "`{}` is not a valid token id",
-                &token_id
+                token_id
             )));
         }
 
@@ -313,14 +338,14 @@ impl NonFungibleToken {
         let Some(old_owner) = self.owners.get(&token_id) else {
             return Err(Error::msg(format!(
                 "token `{}` is missing an owner",
-                &token_id
+                token_id
             )));
         };
 
         if old_owner != from_addr {
             return Err(Error::msg(format!(
                 "token `{}` not owned by {}",
-                &token_id, &from_addr
+                token_id, from_addr
             )));
         }
 
@@ -340,7 +365,7 @@ impl NonFungibleToken {
             if !allowed {
                 return Err(Error::msg(format!(
                     "transfer of token `{}` not authorized",
-                    &token_id
+                    token_id
                 )));
             }
         };
@@ -361,7 +386,7 @@ impl NonFungibleToken {
         if !Self::is_valid_id(&token_id) {
             return Err(Error::msg(format!(
                 "`{}` is not a valid token id",
-                &token_id
+                token_id
             )));
         }
 
@@ -458,6 +483,10 @@ impl NonFungibleToken {
 
     /// Mint a new token to the caller and register it in the collection.
     ///
+    /// Performs **no authorization**: any caller can mint any unused token id.
+    /// The applet embedding `NonFungibleToken` must restrict who may call it
+    /// (for example to [`NonFungibleToken::creator`]).
+    ///
     /// Steps:
     /// 1. Ensure token has not already been minted,
     /// 2. Call [`Ledger::mint`] for accounting,
@@ -465,10 +494,18 @@ impl NonFungibleToken {
     /// 4. Update the owner’s `owned` set.
     ///
     /// # Errors
+    /// - Invalid token id.
     /// - Token already minted.
     /// - Ledger mint failure.
     pub fn mint(&mut self, token_id: TokenId, token: Token) -> Result<()> {
         let from_addr = Runtime::sender();
+
+        if !Self::is_valid_id(&token_id) {
+            return Err(Error::msg(format!(
+                "`{}` is not a valid token id",
+                token_id
+            )));
+        }
 
         if self.has_been_minted(&token_id) {
             return Err(Error::msg(format!(
@@ -477,12 +514,12 @@ impl NonFungibleToken {
             )));
         }
 
-        let Ok(()) = Ledger::mint(token_id.clone(), from_addr.clone(), 1) else {
-            return Err(Error::msg(format!(
-                "`{}` could not be transferred by the Ledger",
-                token_id
-            )));
-        };
+        Ledger::mint(token_id.clone(), from_addr.clone(), 1).map_err(|err| {
+            Error::msg(format!(
+                "`{}` could not be minted by the Ledger: {}",
+                token_id, err
+            ))
+        })?;
 
         self.tokens
             .insert(token_id.clone(), token)
@@ -503,5 +540,24 @@ impl NonFungibleToken {
             .map_err(Error::msg)?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NonFungibleToken;
+
+    #[test]
+    fn token_id_validation() {
+        let valid = |id: &str| NonFungibleToken::is_valid_id(&id.to_string());
+
+        assert!(valid("1"));
+        assert!(valid("token-42"));
+        assert!(valid(&"a".repeat(255)));
+
+        assert!(!valid(""), "empty id is the approve-for-all sentinel");
+        assert!(!valid(&"a".repeat(256)));
+        assert!(!valid("a$b"), "`$` separates allowance keys");
+        assert!(!valid("a\nb"));
     }
 }

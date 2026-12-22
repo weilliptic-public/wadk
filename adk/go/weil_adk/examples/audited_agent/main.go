@@ -41,7 +41,7 @@ import (
 
 	weiladk "github.com/weilliptic-public/wadk/adk/go/weil_adk"
 	"github.com/weilliptic-public/wadk/adk/go/weil_adk/claudemodel"
-	"github.com/weilliptic-public/wadk/adk/go/weil_adk/internal/devnet"
+	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/client"
 )
 
 // signChallenge is an example implementation: it reads the agent's secret key

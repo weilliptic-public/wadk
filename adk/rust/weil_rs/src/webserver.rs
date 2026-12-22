@@ -12,7 +12,7 @@
 //! [`WebServer::http_content`] with `GET`/`HEAD`, returning appropriate status,
 //! headers (content type inferred via [`mime_guess`]), and body bytes.
 //!
-//! Paths become map keys by Base32-encoding them (see [`WebServer::path_key`]):
+//! Paths become map keys by Base32-encoding them (see `WebServer::path_key`):
 //! every path gets its own key, and no key can contain a character the
 //! platform reserves.
 
@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::Path};
 
 /// Upload/serving state for a file's chunked memory.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 enum State {
     /// Chunks are still being written into the underlying [`WeilMemory`].
     UploadInProcess(WeilMemory),
@@ -43,7 +43,7 @@ enum State {
 impl WeilType for State {}
 
 /// Metadata and state for a single file path.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 struct FileEntry {
     /// Expected number of chunks for this file.
     total_chunks: u32,
@@ -57,10 +57,10 @@ impl WeilType for FileEntry {}
 
 /// Minimal HTTP-like file server over chunked storage.
 ///
-/// Uses a [`WeilMap`] keyed by a normalized path (see [`WebServer::path_key`]) to
-/// store [`FileEntry`] items. Each entry points to a [`WeilMemory`] holding fixed-size
+/// Uses a [`WeilMap`] keyed by a normalized path (see `WebServer::path_key`) to
+/// store `FileEntry` items. Each entry points to a [`WeilMemory`] holding fixed-size
 /// chunks of the file. The server can respond to `GET` and `HEAD` with per-chunk bodies.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct WebServer {
     /// Maps file paths to their entries
     map_obj: WeilMap<String, FileEntry>,
@@ -80,11 +80,7 @@ impl WebServer {
     {
         WebServer {
             map_obj: WeilMap::new(id),
-            chunk_size: if let Some(x) = chunk_size {
-                x
-            } else {
-                16 * 1024
-            },
+            chunk_size: chunk_size.unwrap_or(16 * 1024),
         }
     }
 
@@ -107,15 +103,14 @@ impl WebServer {
     fn get_content_header(file_path: &String) -> String {
         let path = Path::new(file_path);
 
-        let file_extension = path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .map(String::from)
-            .unwrap();
+        // Extensionless paths (e.g. `LICENSE`) get the generic binary type.
+        let Some(file_extension) = path.extension().and_then(|ext| ext.to_str()) else {
+            return "application/octet-stream".to_string();
+        };
 
-        let mime_type = MimeGuess::from_ext(&file_extension);
-
-        mime_type.first_or_octet_stream().to_string()
+        MimeGuess::from_ext(file_extension)
+            .first_or_octet_stream()
+            .to_string()
     }
 
     /// Start a new chunked upload for `path`.
@@ -135,7 +130,7 @@ impl WebServer {
         let path_key = WebServer::path_key(&path);
         Runtime::debug_log(&format!("[start_file_upload] path_key: {}", path_key));
 
-        let memory = WeilMemory::with_num_chunks(id, total_chunks, self.chunk_size as u32)
+        let memory = WeilMemory::with_num_chunks(id, total_chunks, self.chunk_size)
             .map_err(|err| err.to_string())?;
 
         self.map_obj.insert(
@@ -166,9 +161,9 @@ impl WebServer {
 
     /// Upload a single `chunk` at `index` for the file at `path`.
     ///
-    /// The file must have been initialized with [`start_file_upload`]. While
+    /// The file must have been initialized with `start_file_upload`. While
     /// uploading, the entry remains in `UploadInProcess` until finalized by
-    /// [`finish_upload`].
+    /// `finish_upload`.
     ///
     /// # Errors
     /// - Returns an error if the path is unknown (no prior `start_file_upload`).
@@ -209,7 +204,7 @@ impl WebServer {
 
     /// Finalize the upload for `path`, marking it `Ready` and recording `size_bytes`.
     ///
-    /// After this call, chunks can be served via [`http_content`].
+    /// After this call, chunks can be served via `http_content`.
     ///
     /// # Errors
     /// - Returns an error if the path is unknown.
@@ -276,18 +271,18 @@ impl WebServer {
         if let Some(entry) = body {
             match entry.state {
                 State::UploadInProcess(_) => {
-                    return (400, HashMap::new(), b"File upload in process".to_vec());
+                    (400, HashMap::new(), b"File upload in process".to_vec())
                 }
                 State::Ready(memory) => {
                     let Some(chunk) = memory.chunk(ChunkIndex(index)) else {
                         return (400, HashMap::new(), b"index out of bounds".to_vec());
                     };
 
-                    return (200, headers, chunk);
+                    (200, headers, chunk)
                 }
             }
         } else {
-            return (404, HashMap::new(), b"Not Found".to_vec());
+            (404, HashMap::new(), b"Not Found".to_vec())
         }
     }
 
@@ -300,9 +295,9 @@ impl WebServer {
         let body = self.map_obj.get(&path_key);
 
         if let Some(entry) = body {
-            return Ok(entry.size_bytes);
+            Ok(entry.size_bytes)
         } else {
-            return Err("Not Found".to_string());
+            Err("Not Found".to_string())
         }
     }
 

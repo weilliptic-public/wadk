@@ -10,34 +10,41 @@ extern "C" {
 }
 
 /// Available HTTP methods
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub enum HttpMethod {
+    /// HTTP `GET`.
     Get,
+    /// HTTP `POST`.
     Post,
+    /// HTTP `PUT`.
     Put,
+    /// HTTP `DELETE`.
     Delete,
+    /// HTTP `PATCH`.
     Patch,
+    /// HTTP `HEAD`.
     Head,
 }
 
-impl ToString for HttpMethod {
-    fn to_string(&self) -> String {
-        match self {
-            HttpMethod::Get => "GET".to_string(),
-            HttpMethod::Post => "POST".to_string(),
-            HttpMethod::Put => "PUT".to_string(),
-            HttpMethod::Delete => "DELETE".to_string(),
-            HttpMethod::Patch => "PATCH".to_string(),
-            HttpMethod::Head => "HEAD".to_string(),
-        }
+impl std::fmt::Display for HttpMethod {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            HttpMethod::Get => "GET",
+            HttpMethod::Post => "POST",
+            HttpMethod::Put => "PUT",
+            HttpMethod::Delete => "DELETE",
+            HttpMethod::Patch => "PATCH",
+            HttpMethod::Head => "HEAD",
+        })
     }
 }
 
 /// HTTP client for making outcalls from inside of the WeilApplet.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct HttpClient;
 
 impl HttpClient {
+    /// Creates a new `HttpClient`.
     pub fn new() -> Self {
         HttpClient
     }
@@ -45,6 +52,7 @@ impl HttpClient {
     /// Constructs the `RequestBuilder` with the provided method and url.
     pub fn request(url: &str, method: HttpMethod) -> RequestBuilder {
         RequestBuilder {
+            error: None,
             url: url.to_string(),
             method,
             headers: FxHashMap::default(),
@@ -67,6 +75,24 @@ pub struct RequestBuilder {
     headers: FxHashMap<String, String>,
     body: Option<String>,
     query_params: Vec<(String, String)>,
+    /// Set when building the request failed (e.g. a body that cannot be
+    /// serialized); reported by [`RequestBuilder::send`].
+    error: Option<String>,
+}
+
+// Header values and bodies routinely carry credentials, so only header names
+// and whether a body is set are printed.
+impl std::fmt::Debug for RequestBuilder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RequestBuilder")
+            .field("method", &self.method)
+            .field("url", &self.url)
+            .field("headers", &self.headers.keys().collect::<Vec<_>>())
+            .field("has_body", &self.body.is_some())
+            .field("query_params", &self.query_params)
+            .field("error", &self.error)
+            .finish()
+    }
 }
 
 impl RequestBuilder {
@@ -98,12 +124,19 @@ impl RequestBuilder {
         self
     }
 
+    /// Set the request body to the JSON serialization of `json` and set Content-Type to application/json.
+    /// If serialization fails, the error is reported by [`RequestBuilder::send`].
     pub fn json<T>(mut self, json: &T) -> RequestBuilder
     where
         T: Serialize + ?Sized,
     {
-        let serialized_body = serde_json::to_string(json).unwrap();
-        self.body = Some(serialized_body);
+        match serde_json::to_string(json) {
+            Ok(serialized_body) => self.body = Some(serialized_body),
+            Err(err) => {
+                self.error = Some(format!("request body could not be serialized: {}", err));
+                return self;
+            }
+        }
 
         self.headers
             .insert("Content-Type".to_string(), "application/json".to_string());
@@ -154,7 +187,15 @@ impl RequestBuilder {
     }
 
     /// Sends it to the target URL, returning a `HttpResponse`.
+    ///
+    /// # Errors
+    /// If building the request failed (see [`RequestBuilder::json`]), the
+    /// outcall fails, or the host response cannot be decoded.
     pub fn send(self) -> Result<HttpResponse, anyhow::Error> {
+        if let Some(err) = self.error {
+            return Err(anyhow::Error::msg(err));
+        }
+
         let args = OutcallRequest {
             url: self.url,
             method: self.method.to_string(),
@@ -164,8 +205,11 @@ impl RequestBuilder {
         };
 
         let args_buf = get_length_prefixed_bytes_from_result(Ok(args));
+        // SAFETY: `args_buf` is a live length-prefixed buffer that outlives this
+        // synchronous host call, and `make_http_outcall` only reads from it.
         let result_ptr = unsafe { make_http_outcall(args_buf.as_ptr() as i32) };
-        let serialized_result = read_bytes_from_memory(result_ptr)?;
+        // SAFETY: `result_ptr` was just returned by the host import called above.
+        let serialized_result = unsafe { read_bytes_from_memory(result_ptr) }?;
         let response: OutcallResponse = serde_json::from_str(&serialized_result)?;
         Ok(HttpResponse {
             status: response.status,

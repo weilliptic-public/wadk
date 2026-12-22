@@ -292,10 +292,11 @@ impl State for StateA {
             let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
 
             let res = match base_agent_helper.run_task(
-                prompt.into(),
-                mcp_addresses[0].clone(), //or any corresponding mcp for this task
+                vec![mcp_addresses[0].clone()], //or any corresponding mcp for this task
+                vec![],
                 ctx.model.clone(),
-                ctx.model_key.clone()
+                ctx.model_key.clone(),
+                prompt.clone(),
             ).map_err(|e| e.to_string()) {
                 Ok(r) => r,
                 Err(_) => return (None, RunStatus::Failed),
@@ -332,10 +333,11 @@ impl State for StateB {
             let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
 
             let res = match base_agent_helper.run_task(
-                prompt.into(),
-                mcp_addresses[0].clone(), //or any corresponding mcp for this task
+                vec![mcp_addresses[0].clone()], //or any corresponding mcp for this task
+                vec![],
                 ctx.model.clone(),
-                ctx.model_key.clone()
+                ctx.model_key.clone(),
+                prompt.clone(),
             ).map_err(|e| e.to_string()) {
                 Ok(r) => r,
                 Err(_) => return (None, RunStatus::Failed),
@@ -415,10 +417,11 @@ impl State for StateD {
             let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
 
             let res = match base_agent_helper.run_task(
-                prompt.into(),
-                mcp_addresses[0].clone(), //or any corresponding mcp for this task
+                vec![mcp_addresses[0].clone()], //or any corresponding mcp for this task
+                vec![],
                 ctx.model.clone(),
-                ctx.model_key.clone()
+                ctx.model_key.clone(),
+                prompt.clone(),
             ).map_err(|e| e.to_string()) {
                 Ok(r) => r,
                 Err(_) => return (None, RunStatus::Failed),
@@ -455,10 +458,11 @@ impl State for StateE {
             let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
 
             let res = match base_agent_helper.run_task(
-                prompt.into(),
-                mcp_addresses[0].clone(), //or any corresponding mcp for this task
+                vec![mcp_addresses[0].clone()], //or any corresponding mcp for this task
+                vec![],
                 ctx.model.clone(),
-                ctx.model_key.clone()
+                ctx.model_key.clone(),
+                prompt.clone(),
             ).map_err(|e| e.to_string()) {
                 Ok(r) => r,
                 Err(_) => return (None, RunStatus::Failed),

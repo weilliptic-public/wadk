@@ -18,7 +18,7 @@
 //! ```rust
 //! use serde::Deserialize;
 //! use weil_rs::errors::WeilError;
-//! // use your_crate::utils::try_into_result;
+//! use weil_rs::utils::try_into_result;
 //!
 //! #[derive(Deserialize)]
 //! struct Foo { x: i32 }
@@ -89,21 +89,12 @@ pub fn try_into_result<T: DeserializeOwned>(
 ///
 /// ## Example (cleaning a JSON-escaped SQL string)
 /// ```
-/// let raw_sql = r#"SELECT \n    COUNT(DISTINCT CS_BILL_CUSTOMER_SK) AS Billed_Customers,\n    
-/// COUNT(DISTINCT CS_SHIP_CUSTOMER_SK) AS Shipped_Customers\nFROM \n    
-/// SNOWFLAKE_SAMPLE_DATA.TPCDS_SF10TCL.CATALOG_SALES\nWHERE \n    
-/// CS_SOLD_DATE_SK BETWEEN (SELECT D_DATE_SK FROM SNOWFLAKE_SAMPLE_DATA.TPCDS_SF10TCL.DATE_DIM WHERE D_DATE = '2002-01-01') \n    
-/// AND (SELECT D_DATE_SK FROM SNOWFLAKE_SAMPLE_DATA.TPCDS_SF10TCL.DATE_DIM WHERE D_DATE = '2002-01-31')\n    
-/// AND CS_BILL_CUSTOMER_SK IS NOT NULL\n    AND CS_SHIP_CUSTOMER_SK IS NOT NULL;\n"#;
+/// use weil_rs::utils::cleanse_input_string;
 ///
-/// let cleaned = cleanse_input_string(raw_sql);
-///
-/// // Becomes a single line, JSON escapes removed, extra spaces collapsed:
-/// assert_eq!(cleaned, "SELECT COUNT(DISTINCT CS_BILL_CUSTOMER_SK) AS Billed_Customers, COUNT(DISTINCT CS_SHIP_CUSTOMER_SK)
-/// AS Shipped_Customers FROM SNOWFLAKE_SAMPLE_DATA.TPCDS_SF10TCL.CATALOG_SALES WHERE CS_SOLD_DATE_SK
-/// BETWEEN (SELECT D_DATE_SK FROM SNOWFLAKE_SAMPLE_DATA.TPCDS_SF10TCL.DATE_DIM WHERE D_DATE = '2002-01-01')
-/// AND (SELECT D_DATE_SK FROM SNOWFLAKE_SAMPLE_DATA.TPCDS_SF10TCL.DATE_DIM WHERE D_DATE = '2002-01-31')
-/// AND CS_BILL_CUSTOMER_SK IS NOT NULL AND CS_SHIP_CUSTOMER_SK IS NOT NULL;");
+/// // `\n` escapes and runs of whitespace collapse to single spaces,
+/// // and stray backslashes are dropped:
+/// let raw_sql = r#"SELECT \n    COUNT(*)\nFROM   ORDERS\n  WHERE id = 1;"#;
+/// assert_eq!(cleanse_input_string(raw_sql), "SELECT COUNT(*) FROM ORDERS WHERE id = 1;");
 /// ```
 ///
 /// ## Caution
@@ -129,7 +120,7 @@ pub fn cleanse_input_string(input: &str) -> String {
 }
 
 /// Parsed absolute time interval derived from a human-readable phrase.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ParsedTimeInterval {
     /// Start of the interval (typically RFC3339, as defined by the host).
     pub from: String,
@@ -152,7 +143,7 @@ const SECS_IN_DAY: u64 = 86400;
 /// consistent ordering in key-value stores or filenames.
 ///
 /// # Examples
-/// ```
+/// ```ignore
 /// assert_eq!(pad_to(7, 3), "007");
 /// assert_eq!(pad_to(123, 3), "123");
 /// ```
@@ -160,7 +151,7 @@ fn pad_to(value: usize, pad: usize) -> String {
     format!("{:0>width$}", value.to_string(), width = pad)
 }
 
-/// Return the **per-day epoch** as a zero-padded string of width [`EPOCH_WIDTH`].
+/// Return the **per-day epoch** as a zero-padded string of width `EPOCH_WIDTH`.
 ///
 /// The value is computed as:
 /// `floor((now_unix_seconds) / SECS_IN_DAY)`
@@ -173,6 +164,8 @@ fn pad_to(value: usize, pad: usize) -> String {
 ///
 /// # Examples
 /// ```
+/// use weil_rs::utils::get_per_day_epoch;
+///
 /// let day = get_per_day_epoch().unwrap();
 /// assert!(day.len() >= 1);
 /// ```
@@ -306,6 +299,7 @@ impl AppletDetails {
 /// - `MethodNotFound`   → -32601
 /// - `InvalidParams`    → -32602
 /// - `InternalError`    → -32603
+#[derive(Debug)]
 pub enum ErrorCode {
     /// Invalid JSON was received by the server.
     ParseError,
@@ -375,6 +369,8 @@ impl JsonRpcResponse {
     ///
     /// # Examples
     /// ```
+    /// use weil_rs::utils::JsonRpcResponse;
+    ///
     /// let resp = JsonRpcResponse::ok(serde_json::json!(1), serde_json::json!({"ok":true}));
     /// assert!(resp.error.is_none());
     /// assert!(resp.result.is_some());
@@ -395,6 +391,8 @@ impl JsonRpcResponse {
     ///
     /// # Examples
     /// ```
+    /// use weil_rs::utils::{ErrorCode, JsonRpcResponse};
+    ///
     /// let resp = JsonRpcResponse::err(
     ///     serde_json::json!("req-1"),
     ///     ErrorCode::InvalidParams,

@@ -2,17 +2,17 @@
 //!
 //! This module defines core transaction data structures used by the client/SDK:
 //!
-//! - [`TransactionHeader`]: immutable header fields plus a mutable optional signature.
+//! - `TransactionHeader`: immutable header fields plus a mutable optional signature.
 //! - [`TransactionStatus`]: lifecycle states for a transaction.
 //! - [`TransactionResult`]: canonical result envelope returned from the chain.
-//! - [`BaseTransaction`]: header + TTL wrapper suitable for submission.
+//! - `BaseTransaction`: header + TTL wrapper suitable for submission.
 //! - [`value_to_btreemap`]: helper to normalize a `serde_json::Value::Object` into a `BTreeMap`.
 //!
 //! Timestamps are recorded in **milliseconds since UNIX epoch**. Addresses are stored as
 //! `Arc<String>` for cheap cloning. Public keys are expected to be **hex-encoded**.
 
 use crate::current_time_millis;
-use libsecp256k1::{PublicKey, PublicKeyFormat};
+use k256::ecdsa::VerifyingKey;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
@@ -119,26 +119,32 @@ impl TransactionHeader {
         self.signature = Some(String::from(signature))
     }
 
-    /// Parse the hex-encoded `public_key` into a secp256k1 [`PublicKey`].
+    /// Parse the hex-encoded `public_key` into a secp256k1 [`VerifyingKey`].
     ///
     /// Expects **full (uncompressed)** format bytes.
     ///
     /// # Errors
     /// - If the hex string cannot be decoded.
     /// - If the resulting bytes are not a valid secp256k1 public key.
-    pub fn parsed_public_key(&self) -> anyhow::Result<PublicKey> {
-        let public_key_as_vec = hex::decode(self.public_key.as_bytes()).unwrap();
-        let public_key =
-            PublicKey::parse_slice(public_key_as_vec.as_slice(), Some(PublicKeyFormat::Full))?;
+    pub fn parsed_public_key(&self) -> anyhow::Result<VerifyingKey> {
+        let public_key_as_vec = hex::decode(self.public_key.as_bytes())?;
+        // SEC1 uncompressed: a 0x04 tag followed by the 64-byte point.
+        if public_key_as_vec.len() != 65 || public_key_as_vec[0] != 0x04 {
+            anyhow::bail!("public key is not in uncompressed (65-byte) SEC1 format");
+        }
+        let public_key = VerifyingKey::from_sec1_bytes(&public_key_as_vec)
+            .map_err(|e| anyhow::anyhow!("invalid public key: {}", e))?;
 
         Ok(public_key)
     }
 }
 
 /// Lifecycle states for a transaction.
-#[derive(PartialEq, Eq, Clone, Deserialize, Serialize, Debug)]
+#[derive(PartialEq, Eq, Clone, Deserialize, Serialize, Debug, Default)]
+#[non_exhaustive]
 pub enum TransactionStatus {
     /// Transaction is submitted and awaiting confirmation.
+    #[default]
     InProgress,
     /// Transaction has been included/confirmed in a block.
     Confirmed,
@@ -146,12 +152,6 @@ pub enum TransactionStatus {
     Finalized,
     /// Transaction failed (rejected, reverted, or invalid).
     Failed,
-}
-
-impl Default for TransactionStatus {
-    fn default() -> Self {
-        TransactionStatus::InProgress
-    }
 }
 
 /// Canonical result envelope returned by the chain for a submitted transaction.

@@ -4,7 +4,7 @@ record AuroraDBConfig{
     endpoint: string
 }
 
-@secured("engg.weil")
+@secured_user("engg.weil")
 interface SecuredAurora{
     config -> AuroraDBConfig;
 

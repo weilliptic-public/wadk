@@ -9,11 +9,11 @@
 //!   specific [`ContractId`], offering `execute` and `execute_with_streaming`.
 //!
 //! ## How it works
-//! 1. Build an [`ExecuteArgs`] payload for the target applet method.
-//! 2. Construct a [`TransactionHeader`] with a nonce and addressing metadata.
+//! 1. Build an `ExecuteArgs` payload for the target applet method.
+//! 2. Construct a `TransactionHeader` with a nonce and addressing metadata.
 //! 3. Canonicalize the payload (sorted `BTreeMap`), JSON-encode, and **sign** with
 //!    the wallet's secp256k1 key.
-//! 4. Wrap into a [`BaseTransaction`] with a default TTL.
+//! 4. Wrap into a `BaseTransaction` with a default TTL.
 //! 5. Submit via the platform API, optionally obtaining a streaming response
 //!    ([`streaming::ByteStream`]).
 //!
@@ -34,12 +34,13 @@
 //! # Ok(())
 //! # }
 //! ```
+#![forbid(unsafe_code)]
 
 use api::{
     request::{SubmitTxnRequest, Transaction, UserTransaction, Verifier},
     PlatformApi,
 };
-use constants::{DEFAULT_CONCURRENCY, SENTINEL_HOST};
+use constants::{CONNECT_TIMEOUT, DEFAULT_CONCURRENCY, SENTINEL_HOST};
 use contract::ContractId;
 use futures_util::future::BoxFuture;
 use reqwest::Client;
@@ -50,6 +51,7 @@ use streaming::ByteStream;
 use tokio::sync::{Mutex, Semaphore};
 use transaction::{
     value_to_btreemap, BaseTransaction, OrgContext, TransactionHeader, TransactionResult,
+    TransactionStatus,
 };
 use utils::{current_time_millis, hash_sha256, timestamp};
 use wallet::{SelectedAccount, Wallet};
@@ -57,11 +59,15 @@ use wallet::{SelectedAccount, Wallet};
 const AUDIT_APPLET_SVC_NAME: &str = "auditor::weil";
 const COMMIT_DETAILS_COLLECTION: &str = "COMMIT_DETAILS";
 
+/// Request types submitted to the platform API.
 pub mod api;
 pub mod constants;
+/// [`ContractId`], the address of an applet.
 pub mod contract;
 pub mod errors;
+/// Client for the flow registry applet.
 pub mod flow_registry;
+/// [`ByteStream`], streaming responses from applet calls.
 pub mod streaming;
 pub mod transaction;
 pub mod utils;
@@ -148,6 +154,10 @@ where
     }
 }
 
+/// The secp256k1 implementation whose key types appear in this crate's API
+/// (e.g. [`wallet::Wallet::get_public_key`]).
+pub use k256;
+
 /// High-level client for interacting with **WeilChain** applet methods.
 ///
 /// Internally wraps a `reqwest::Client`, a signer [`Wallet`] (behind a `Mutex`
@@ -162,6 +172,25 @@ pub struct WeilClient {
     sentinel_host: String,
     agent_id: Option<String>,
     auth_signer: Option<Arc<dyn AuthSigner>>,
+    default_headers: reqwest::header::HeaderMap,
+    accept_invalid_certs: bool,
+}
+
+// Default headers may carry session keys, so only their names are printed;
+// the wallet's own `Debug` already redacts key material.
+impl std::fmt::Debug for WeilClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WeilClient")
+            .field("wallet", &self.wallet)
+            .field("sentinel_host", &self.sentinel_host)
+            .field(
+                "default_headers",
+                &self.default_headers.keys().collect::<Vec<_>>(),
+            )
+            .field("accept_invalid_certs", &self.accept_invalid_certs)
+            .field("available_permits", &self.semaphore.available_permits())
+            .finish_non_exhaustive()
+    }
 }
 
 impl WeilClient {
@@ -172,14 +201,11 @@ impl WeilClient {
     /// - `concurrency`: optional maximum number of concurrent HTTP submissions.
     ///   Defaults to [`DEFAULT_CONCURRENCY`].
     ///
-    /// # Notes
-    /// - TLS certificate verification is disabled (`danger_accept_invalid_certs(true)`),
-    ///   which is convenient for dev/test environments with self-signed certs.
+    /// TLS certificates are verified. For a development gateway with a
+    /// self-signed certificate, see [`WeilClient::danger_accept_invalid_certs`].
     pub fn new(wallet: Wallet, concurrency: Option<usize>) -> Result<Self, anyhow::Error> {
         Ok(Self {
-            http_client: Client::builder()
-                .danger_accept_invalid_certs(true)
-                .build()?,
+            http_client: Client::builder().connect_timeout(CONNECT_TIMEOUT).build()?,
             wallet: Arc::new(std::sync::Mutex::new(wallet)),
             semaphore: Arc::new(Semaphore::new(match concurrency {
                 Some(c) => c,
@@ -189,6 +215,8 @@ impl WeilClient {
             sentinel_host: SENTINEL_HOST.to_string(),
             agent_id: None,
             auth_signer: None,
+            default_headers: reqwest::header::HeaderMap::new(),
+            accept_invalid_certs: false,
         })
     }
 
@@ -212,9 +240,7 @@ impl WeilClient {
         let wallet = Wallet::from_identity(identity, &auth_signer, sentinel_host.clone()).await?;
         let auth_signer: Arc<dyn AuthSigner> = Arc::new(auth_signer);
         Ok(Self {
-            http_client: Client::builder()
-                .danger_accept_invalid_certs(true)
-                .build()?,
+            http_client: Client::builder().connect_timeout(CONNECT_TIMEOUT).build()?,
             wallet: Arc::new(std::sync::Mutex::new(wallet)),
             semaphore: Arc::new(Semaphore::new(match concurrency {
                 Some(c) => c,
@@ -228,6 +254,8 @@ impl WeilClient {
                 .to_string(),
             agent_id: Some(identity.to_owned()),
             auth_signer: Some(auth_signer),
+            default_headers: reqwest::header::HeaderMap::new(),
+            accept_invalid_certs: false,
         })
     }
 
@@ -319,7 +347,7 @@ impl WeilClient {
     /// previous account must not leak into calls made under the new one.
     pub async fn set_account(&self, selected: &SelectedAccount) -> anyhow::Result<()> {
         {
-            let mut wallet = self.wallet.lock().unwrap();
+            let mut wallet = self.lock_wallet();
             wallet.set_index(selected)?;
         }
         *self.audit_contract_id.lock().await = None;
@@ -333,17 +361,17 @@ impl WeilClient {
     /// silently get the wrong wallet whenever `selected_account.type ==
     /// "external"`.
     pub fn current_address(&self) -> String {
-        self.wallet.lock().unwrap().get_address().to_string()
+        self.lock_wallet().get_address().to_string()
     }
 
     /// Return the number of derived (HD) accounts in the wallet.
     pub async fn derived_account_count(&self) -> usize {
-        self.wallet.lock().unwrap().derived_account_count()
+        self.lock_wallet().derived_account_count()
     }
 
     /// Return the number of externally added accounts in the wallet.
     pub async fn external_account_count(&self) -> usize {
-        self.wallet.lock().unwrap().external_account_count()
+        self.lock_wallet().external_account_count()
     }
 
     // ── Internal ─────────────────────────────────────────────────────────────
@@ -363,7 +391,7 @@ impl WeilClient {
         if let Some(ref id) = *guard {
             return Ok(id.clone());
         }
-        let wallet_address = self.wallet.lock().unwrap().get_address().to_string();
+        let wallet_address = self.lock_wallet().get_address().to_string();
         let url = format!("{}/get_applet_address", self.sentinel_host);
         let body = json!({ "svc_name": AUDIT_APPLET_SVC_NAME, "wallet_address": wallet_address });
         let resp = self.http_client.post(&url).json(&body).send().await?;
@@ -405,11 +433,38 @@ impl WeilClient {
             );
         }
         let mut client = self.clone();
-        client.http_client = Client::builder()
-            .danger_accept_invalid_certs(true)
-            .default_headers(map)
-            .build()?;
+        client.default_headers = map;
+        client.http_client = client.build_http_client()?;
         Ok(client)
+    }
+
+    /// Return a copy of this client that skips TLS certificate verification.
+    ///
+    /// **Only** for local development against a gateway with a self-signed
+    /// certificate. Never use this in production: anyone on the network path
+    /// could then read and tamper with your transactions.
+    pub fn danger_accept_invalid_certs(&self, accept: bool) -> anyhow::Result<Self> {
+        let mut client = self.clone();
+        client.accept_invalid_certs = accept;
+        client.http_client = client.build_http_client()?;
+        Ok(client)
+    }
+
+    /// Lock the wallet. A panic while the lock was held cannot leave a
+    /// `Wallet` half-updated (every mutation is a single assignment), so a
+    /// poisoned lock is recovered instead of propagating the panic.
+    fn lock_wallet(&self) -> std::sync::MutexGuard<'_, Wallet> {
+        self.wallet
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn build_http_client(&self) -> anyhow::Result<Client> {
+        Ok(Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .danger_accept_invalid_certs(self.accept_invalid_certs)
+            .default_headers(self.default_headers.clone())
+            .build()?)
     }
 
     /// Create a [`WeilContractClient`] bound to a specific [`ContractId`].
@@ -423,6 +478,10 @@ impl WeilClient {
     /// Execute a contract method and wait for the normal (non-streaming) result.
     ///
     /// Convenience wrapper around [`WeilContractClient::execute`].
+    ///
+    /// `Ok` means the transaction was submitted and answered, not that it
+    /// succeeded: check [`TransactionResult::status`] and the `{"Ok"|"Err": ..}`
+    /// envelope in [`TransactionResult::txn_result`].
     pub async fn execute(
         &self,
         contract_id: ContractId,
@@ -514,9 +573,9 @@ impl WeilClient {
             org: Option<String>,
         }
 
-        let org = self.wallet.lock().unwrap().org().map(|o| o.name.clone());
+        let org = self.lock_wallet().org().map(|o| o.name.clone());
 
-        let method_args = serde_json::to_string(&AuditArgs { log, org }).unwrap();
+        let method_args = serde_json::to_string(&AuditArgs { log, org })?;
 
         let resp = self
             .execute(
@@ -527,6 +586,7 @@ impl WeilClient {
                 Some(true),
             )
             .await?;
+        let resp = ensure_succeeded("audit", resp)?;
 
         let txn_result = resp.txn_result;
 
@@ -613,6 +673,7 @@ impl WeilClient {
                 Some(false),
             )
             .await?;
+        let resp = ensure_succeeded("persist_receipt_for_commit", resp)?;
 
         let txn_result = resp.txn_result;
 
@@ -651,6 +712,7 @@ impl WeilClient {
                 Some(false),
             )
             .await?;
+        let resp = ensure_succeeded("get_receipt_for_commit", resp)?;
 
         // `txn_result` is double-wrapped: the platform puts every contract
         // call's result in a `{"Ok": ...}`/`{"Err": ...}` envelope, and "Ok"'s
@@ -703,7 +765,7 @@ impl WeilClient {
 
         let hash = hex::encode(hash_sha256(content.as_bytes()));
         let (org, subgroup) = {
-            let wallet = self.wallet.lock().unwrap();
+            let wallet = self.lock_wallet();
             (
                 wallet.org().map(|o| o.name.clone()),
                 wallet.org().and_then(|o| o.subgroup.clone()),
@@ -715,8 +777,7 @@ impl WeilClient {
             subgroup,
             hash,
             content,
-        })
-        .unwrap();
+        })?;
 
         let resp = self
             .execute(
@@ -727,19 +788,26 @@ impl WeilClient {
                 Some(false),
             )
             .await?;
+        let resp = ensure_succeeded("persist_receipt_in_s3", resp)?;
 
         let txn_result = resp.txn_result;
 
         Ok(txn_result)
     }
 
+    /// Indexes one prompt and its receipts through the audit contract's
+    /// `index_prompt` method, using the SHA-256 of `prompt_text` as the prompt id
+    /// and the wallet's org name as namespace.
+    ///
+    /// # Errors
+    /// If the audit contract cannot be resolved or the transaction fails.
     pub async fn index_prompt_in_bigquery(
         &self,
         prompt_text: String,
         receipts: Vec<String>,
     ) -> Result<(), anyhow::Error> {
         let contract_id = self.get_audit_contract_id().await?;
-        let org = self.wallet.lock().unwrap().org().map(|o| o.name.clone());
+        let org = self.lock_wallet().org().map(|o| o.name.clone());
         let prompt_id = hex::encode(hash_sha256(prompt_text.as_bytes()));
         let namespace = org.clone().unwrap_or_default();
 
@@ -760,15 +828,16 @@ impl WeilClient {
             receipts,
         };
 
-        let _ = self
+        let resp = self
             .execute(
                 contract_id,
                 "index_prompt".to_string(),
-                serde_json::to_string(&args).unwrap(),
+                serde_json::to_string(&args)?,
                 None,
                 None,
             )
             .await?;
+        ensure_succeeded("index_prompt_in_bigquery", resp)?;
 
         Ok(())
     }
@@ -784,7 +853,7 @@ impl WeilClient {
         prompts: Vec<(String, Vec<String>)>,
     ) -> Result<(), anyhow::Error> {
         let contract_id = self.get_audit_contract_id().await?;
-        let org = self.wallet.lock().unwrap().org().map(|o| o.name.clone());
+        let org = self.lock_wallet().org().map(|o| o.name.clone());
         let namespace = org.clone().unwrap_or_default();
 
         #[derive(Serialize)]
@@ -819,15 +888,16 @@ impl WeilClient {
             prompts: entries,
         };
 
-        let _ = self
+        let resp = self
             .execute(
                 contract_id,
                 "batch_index_prompts".to_string(),
-                serde_json::to_string(&args).unwrap(),
+                serde_json::to_string(&args)?,
                 None,
                 None,
             )
             .await?;
+        ensure_succeeded("batch_index_prompts", resp)?;
 
         Ok(())
     }
@@ -847,8 +917,25 @@ struct ExecuteArgs {
     should_hide_args: bool,
 }
 
+/// Turn a submitted transaction that the chain rejected, or whose applet
+/// method returned `Err`, into an error. Non-blocking submissions (still
+/// `InProgress`, empty result) pass through.
+fn ensure_succeeded(method: &str, resp: TransactionResult) -> anyhow::Result<TransactionResult> {
+    if resp.status == TransactionStatus::Failed {
+        anyhow::bail!("`{}` transaction failed: {}", method, resp.txn_result);
+    }
+
+    if let Ok(envelope) = serde_json::from_str::<Value>(&resp.txn_result) {
+        if let Some(err) = envelope.get("Err") {
+            anyhow::bail!("`{}` returned an error: {}", method, err);
+        }
+    }
+
+    Ok(resp)
+}
+
 /// Per-contract view over a [`WeilClient`], used to call methods on a single applet.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct WeilContractClient {
     contract_id: ContractId,
     client: WeilClient,
@@ -866,11 +953,7 @@ impl WeilContractClient {
         is_non_blocking: Option<bool>,
     ) -> anyhow::Result<TransactionResult> {
         let (base_txn, signature, args) = self
-            .sign_and_construct_txn(
-                method_name,
-                method_args,
-                should_hide_args.unwrap_or(true)
-            )
+            .sign_and_construct_txn(method_name, method_args, should_hide_args.unwrap_or(true))
             .await?;
 
         let resp = self
@@ -879,8 +962,11 @@ impl WeilContractClient {
                 &base_txn,
                 args,
                 is_non_blocking.unwrap_or(false),
-                |payload: SubmitTxnRequest, http_client: Client, is_non_blocking: bool| {
-                    PlatformApi::submit_transaction(self.client.sentinel_host.clone(), payload, http_client, is_non_blocking)
+                |payload: SubmitTxnRequest,
+                 http_client: Client,
+                 host: String,
+                 is_non_blocking: bool| {
+                    PlatformApi::submit_transaction(host, payload, http_client, is_non_blocking)
                 },
             )
             .await;
@@ -897,11 +983,7 @@ impl WeilContractClient {
         should_hide_args: Option<bool>,
     ) -> anyhow::Result<String> {
         let (base_txn, signature, args) = self
-            .sign_and_construct_txn(
-                method_name,
-                method_args,
-                should_hide_args.unwrap_or(true)
-            )
+            .sign_and_construct_txn(method_name, method_args, should_hide_args.unwrap_or(true))
             .await?;
 
         self.hit_api(
@@ -909,8 +991,11 @@ impl WeilContractClient {
             &base_txn,
             args,
             true,
-            |payload: SubmitTxnRequest, http_client: Client, _is_non_blocking: bool| {
-                PlatformApi::submit_transaction_non_blocking(self.client.sentinel_host.clone(), payload, http_client)
+            |payload: SubmitTxnRequest,
+             http_client: Client,
+             host: String,
+             _is_non_blocking: bool| {
+                PlatformApi::submit_transaction_non_blocking(host, payload, http_client)
             },
         )
         .await
@@ -956,8 +1041,11 @@ impl WeilContractClient {
                 &base_txn,
                 args,
                 false,
-                |payload: SubmitTxnRequest, http_client: Client, _is_non_blocking: bool| {
-                    PlatformApi::submit_transaction_with_streaming(self.client.sentinel_host.clone(), payload, http_client)
+                |payload: SubmitTxnRequest,
+                 http_client: Client,
+                 host: String,
+                 _is_non_blocking: bool| {
+                    PlatformApi::submit_transaction_with_streaming(host, payload, http_client)
                 },
             )
             .await;
@@ -987,10 +1075,11 @@ impl WeilContractClient {
 
         let nonce = current_time_millis() as usize;
         let (wallet, mut txn_header) = {
-            let wallet = self.client.wallet.lock().unwrap();
+            let wallet = self.client.lock_wallet();
             let from_addr = Arc::new(wallet.get_address().to_string());
             let to_addr = from_addr.clone();
-            let public_key_hex = hex::encode(wallet.get_public_key().serialize());
+            let public_key_hex =
+                hex::encode(wallet.get_public_key().to_sec1_point(false).as_bytes());
             let mut header =
                 TransactionHeader::new(nonce, public_key_hex, from_addr, to_addr, weilpod_counter);
             // Stamp the wallet's active org before signing — org is part of
@@ -1076,11 +1165,11 @@ impl WeilContractClient {
     ) -> Result<R, anyhow::Error>
     where
         T: Future<Output = Result<R, anyhow::Error>>,
-        F: Fn(SubmitTxnRequest, Client, bool) -> T,
+        F: Fn(SubmitTxnRequest, Client, String, bool) -> T,
     {
         // Re-encode the public key to ensure canonical on-wire format.
         let public_key = txn.header.parsed_public_key()?;
-        let public_key = hex::encode(&public_key.serialize());
+        let public_key = hex::encode(public_key.to_sec1_point(false).as_bytes());
 
         let payload = SubmitTxnRequest {
             transaction: Transaction {
@@ -1112,12 +1201,53 @@ impl WeilContractClient {
             },
         };
 
-        let _permit = self.client.semaphore.acquire().await.unwrap();
+        let _permit = self.client.semaphore.acquire().await?;
 
-        let result = api(payload, self.client.http_client.clone(), is_non_blocking).await;
+        let result = api(
+            payload,
+            self.client.http_client.clone(),
+            self.client.sentinel_host.clone(),
+            is_non_blocking,
+        )
+        .await;
 
         drop(_permit);
 
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn result(status: TransactionStatus, txn_result: &str) -> TransactionResult {
+        TransactionResult {
+            status,
+            txn_result: txn_result.to_string(),
+            ..TransactionResult::default()
+        }
+    }
+
+    #[test]
+    fn successful_and_pending_transactions_pass() {
+        assert!(
+            ensure_succeeded("m", result(TransactionStatus::Finalized, r#"{"Ok":"1"}"#)).is_ok()
+        );
+        assert!(ensure_succeeded("m", result(TransactionStatus::InProgress, "")).is_ok());
+    }
+
+    #[test]
+    fn failed_status_or_err_envelope_is_an_error() {
+        assert!(ensure_succeeded("m", result(TransactionStatus::Failed, "rejected")).is_err());
+        let err = ensure_succeeded(
+            "m",
+            result(
+                TransactionStatus::Finalized,
+                r#"{"Err":{"GenericError":"nope"}}"#,
+            ),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("nope"));
     }
 }

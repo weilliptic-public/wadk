@@ -187,7 +187,6 @@ func createRootAgent(ctx context.Context) (agent.Agent, error) {
 	}
 
 	tools := []tool.Tool{ticketTool, requestInputTool}
-	tools = append(tools, weiladk.PensieveTools()...) // setup_secure_a2a(pensieve=True)
 
 	return weiladk.NewLLMAgent(hitlserve.Identity(ctx, "request-input-tool-support-assistant-agent"), llmagent.Config{
 		Name:  "support_assistant_agent",
@@ -201,6 +200,7 @@ func createRootAgent(ctx context.Context) (agent.Agent, error) {
       4. Once all details are gathered, call ` + "`create_support_ticket`" + ` with the complete SupportTicket details.
     `,
 		Tools:                 tools,
+		Toolsets:              []tool.Toolset{weiladk.PensieveTools()}, // setup_secure_a2a(pensieve=True)
 		GenerateContentConfig: &genai.GenerateContentConfig{Temperature: genai.Ptr[float32](0.1)},
 		BeforeModelCallbacks:  []llmagent.BeforeModelCallback{validateRequestInput},
 	})

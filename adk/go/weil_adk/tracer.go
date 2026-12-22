@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/client"
-	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/transaction"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 )

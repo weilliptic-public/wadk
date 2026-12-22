@@ -46,7 +46,6 @@ func createRootAgent(ctx context.Context) (agent.Agent, error) {
 	}
 
 	tools := []tool.Tool{reimburseTool, approvalTool}
-	tools = append(tools, weiladk.PensieveTools()...) // setup_secure_a2a(pensieve=True)
 
 	return weiladk.NewLLMAgent(hitlserve.Identity(ctx, "tool-hitl-config-reimbursement-agent"), llmagent.Config{
 		Name:  "reimbursement_agent",
@@ -62,6 +61,7 @@ func createRootAgent(ctx context.Context) (agent.Agent, error) {
       rejects, you will inform the employee of the rejection.
 `,
 		Tools:                 tools,
+		Toolsets:              []tool.Toolset{weiladk.PensieveTools()}, // setup_secure_a2a(pensieve=True)
 		GenerateContentConfig: &genai.GenerateContentConfig{Temperature: genai.Ptr[float32](0.1)},
 	})
 }

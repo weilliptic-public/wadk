@@ -12,7 +12,18 @@
 //! - Allowance workflow: [`FungibleToken::approve`], [`FungibleToken::allowance`],
 //!   [`FungibleToken::transfer_from`]
 //! - Minting (updates `total_supply` and calls Ledger): [`FungibleToken::mint`]
-//! - Burning (calls Ledger): [`FungibleToken::burn`]
+//! - Burning (updates `total_supply` and calls Ledger): [`FungibleToken::burn`]
+//!
+//! ## Access control
+//! This is a building block, not a finished token: [`FungibleToken::mint`] and
+//! [`FungibleToken::credit`] perform **no authorization**. The applet that
+//! embeds `FungibleToken` must check who may call them (e.g. with
+//! `#[secured_admin]`), or anyone can create supply.
+//!
+//! ## Storage
+//! [`FungibleToken::new`] stores its allowance map under `WeilId(0)`. Use
+//! [`FungibleToken::with_allowances_id`] when that id is taken by another
+//! collection in your applet.
 
 use anyhow::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -40,13 +51,20 @@ pub struct FungibleToken {
 }
 
 impl FungibleToken {
-    /// Create a new fungible token with zero `total_supply`.
+    /// Create a new fungible token with zero `total_supply`, storing its
+    /// allowance map under `WeilId(0)`.
     pub fn new(name: String, symbol: String) -> Self {
+        Self::with_allowances_id(name, symbol, WeilId(0))
+    }
+
+    /// Like [`FungibleToken::new`], but stores the allowance map under
+    /// `allowances_id`, which must not be used by any other collection.
+    pub fn with_allowances_id(name: String, symbol: String, allowances_id: WeilId) -> Self {
         FungibleToken {
             name,
             symbol,
             total_supply: 0,
-            allowances: WeilMap::new(WeilId(0)),
+            allowances: WeilMap::new(allowances_id),
         }
     }
 
@@ -93,19 +111,31 @@ impl FungibleToken {
     /// Mint `amount` new tokens to the **caller**.
     ///
     /// Increments `total_supply` and calls [`Ledger::mint`] for accounting.
+    /// Performs no authorization; see the module docs.
+    ///
+    /// # Errors
+    /// If `total_supply` would overflow `u64`, or the Ledger mint fails.
     pub fn mint(&mut self, amount: u64) -> Result<()> {
-        self.total_supply += amount;
-
-        Ledger::mint(self.symbol(), Runtime::sender(), amount)
+        self.credit(Runtime::sender(), amount)
     }
 
     /// Credit `amount` new tokens to the **recipient**.
     ///
-    /// `credit`` will only be used in stablecoin like settings
+    /// Intended for stablecoin-like settings. Performs no authorization; see
+    /// the module docs.
+    ///
+    /// # Errors
+    /// If `total_supply` would overflow `u64`, or the Ledger mint fails.
     pub fn credit(&mut self, recipient: String, amount: u64) -> Result<()> {
-        self.total_supply += amount;
+        let total_supply = self
+            .total_supply
+            .checked_add(amount)
+            .ok_or_else(|| Error::msg("minting would overflow the total supply"))?;
 
-        Ledger::mint(self.symbol(), recipient, amount)
+        Ledger::mint(self.symbol(), recipient, amount)?;
+        self.total_supply = total_supply;
+
+        Ok(())
     }
 
     /// Burn `amount` tokens from the **caller**.
@@ -117,13 +147,10 @@ impl FungibleToken {
     /// * `amount` — number of tokens to burn from the caller
     ///
     /// # Errors
-    /// Returns an error if the caller’s balance (from [`Self::balance_for`]) is less than
+    /// Returns an error if the caller’s balance cannot be read or is less than
     /// `amount`, or if the Ledger burn call fails.
     pub fn burn(&mut self, amount: u64) -> Result<()> {
-        let current_balance = match self.balance_for(Runtime::sender()) {
-            Ok(val) => val,
-            Err(_) => 0,
-        };
+        let current_balance = self.balance_for(Runtime::sender())?;
         if current_balance < amount {
             //cannot burn
             return Err(Error::msg(format!(
@@ -134,7 +161,12 @@ impl FungibleToken {
             )));
         }
 
-        Ledger::burn(self.symbol(), Runtime::sender(), amount)
+        Ledger::burn(self.symbol(), Runtime::sender(), amount)?;
+        // Supply minted before `total_supply` was tracked can make this
+        // smaller than the amount burned; never wrap below zero.
+        self.total_supply = self.total_supply.saturating_sub(amount);
+
+        Ok(())
     }
 
     /// Transfer `amount` from `from_addr` to `to_addr` using the caller’s allowance.
@@ -147,10 +179,7 @@ impl FungibleToken {
     /// - If the Ledger transfer fails.
     pub fn transfer_from(&mut self, from_addr: String, to_addr: String, amount: u64) -> Result<()> {
         let key = format!("{}${}", from_addr, Runtime::sender());
-        let balance = match self.allowances.get(&key) {
-            Some(balance) => balance,
-            None => 0,
-        };
+        let balance = self.allowances.get(&key).unwrap_or_default();
 
         if balance < amount {
             return Err(Error::msg(format!(
@@ -175,9 +204,6 @@ impl FungibleToken {
     /// Returns `0` if no entry exists.
     pub fn allowance(&self, owner: String, spender: String) -> u64 {
         let key = format!("{}${}", owner, spender);
-        match self.allowances.get(&key) {
-            Some(allowance) => allowance,
-            None => 0,
-        }
+        self.allowances.get(&key).unwrap_or_default()
     }
 }

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// ## Notes
 /// - Treat all fields as **secrets** except `region`; avoid logging them.
 /// - `session_token` is required for temporary credentials (e.g., STS).
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct S3Credentials {
     /// Access key ID for the IAM user/role.
     pub access_key_id: String,
@@ -15,6 +15,17 @@ pub struct S3Credentials {
     pub region: String,
     /// Optional session token (for temporary credentials issued by STS).
     pub session_token: Option<String>,
+}
+
+impl std::fmt::Debug for S3Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("S3Credentials")
+            .field("access_key_id", &self.access_key_id)
+            .field("secret_access_key", &"<redacted>")
+            .field("region", &self.region)
+            .field("session_token", &"<redacted>")
+            .finish()
+    }
 }
 
 /// Parameters to upload an object to S3.
@@ -109,7 +120,7 @@ pub struct S3SetVersioningParams {
 /// Long-lived STS base credentials (without session token).
 ///
 /// Typically used to request temporary session credentials.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct STSCredentials {
     /// Access key ID.
     pub access_key_id: String,
@@ -119,10 +130,20 @@ pub struct STSCredentials {
     pub region: String,
 }
 
+impl std::fmt::Debug for STSCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("STSCredentials")
+            .field("access_key_id", &self.access_key_id)
+            .field("secret_access_key", &"<redacted>")
+            .field("region", &self.region)
+            .finish()
+    }
+}
+
 /// Response payload containing **temporary** session credentials from STS.
 ///
 /// These values are time-limited and should be refreshed before `expiration`.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct STSSessionTokenResponse {
     /// Temporary session token to be used alongside the keys.
     pub session_token: String,
@@ -132,4 +153,15 @@ pub struct STSSessionTokenResponse {
     pub secret_access_key: String,
     /// Expiration timestamp (ISO-8601 string as returned by STS).
     pub expiration: String,
+}
+
+impl std::fmt::Debug for STSSessionTokenResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("STSSessionTokenResponse")
+            .field("session_token", &"<redacted>")
+            .field("access_key_id", &self.access_key_id)
+            .field("secret_access_key", &"<redacted>")
+            .field("expiration", &self.expiration)
+            .finish()
+    }
 }

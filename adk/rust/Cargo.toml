@@ -8,7 +8,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.89"
 license = "MIT"
@@ -19,9 +19,9 @@ homepage = "https://weilliptic.ai"
 [workspace.dependencies]
 # Internal crates are released together at the same version. `weil-macros`
 # is pinned exactly because the code it generates targets `weil-rs` internals.
-weil-rs = { path = "weil_rs", version = "0.1.0" }
-weil-macros = { path = "weil_rs/weil_macros", version = "=0.1.0" }
-weil-contracts = { path = "weil_rs/weil_contracts", version = "0.1.0" }
+weil-rs = { path = "weil_rs", version = "0.1.1" }
+weil-macros = { path = "weil_rs/weil_macros", version = "=0.1.1" }
+weil-contracts = { path = "weil_rs/weil_contracts", version = "0.1.1" }
 
 anyhow = "1.0.104"
 async-executor = "1.14.1"

@@ -1,3 +1,4 @@
 target/
 macro_output.rs
 *.json
+weil_rs/Cargo.lock

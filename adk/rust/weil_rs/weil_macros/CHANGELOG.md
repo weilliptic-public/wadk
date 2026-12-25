@@ -10,6 +10,10 @@ for changes to the code these macros generate.
 
 ## [Unreleased]
 
+## [0.1.1]
+
+No changes; released to keep versions in step.
+
 ## [0.1.0]
 
 First release on crates.io.

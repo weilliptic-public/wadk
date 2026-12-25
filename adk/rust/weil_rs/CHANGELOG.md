@@ -6,6 +6,11 @@ to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1]
+
+### Added
+- `WeilVec::clear`, which removes every element from the collection.
+
 ## [0.1.0]
 
 First release on crates.io.

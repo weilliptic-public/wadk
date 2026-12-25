@@ -2069,7 +2069,7 @@ dependencies = [
 
 [[package]]
 name = "weil-contracts"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -2081,7 +2081,7 @@ dependencies = [
 
 [[package]]
 name = "weil-macros"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "weil-rs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-executor",
@@ -2107,7 +2107,7 @@ dependencies = [
 
 [[package]]
 name = "weil-wallet"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base32",

@@ -139,6 +139,19 @@ impl<T: WeilType> WeilVec<T> {
         Some(val)
     }
 
+    /// Clears the collection, removing all values.
+    pub fn clear(&mut self) {
+        for i in 0..self.len() {
+            Memory::delete_collection::<T>(self.state_tree_key(&i)).unwrap_or_else(|| {
+                panic!(
+                    "WeilVec element {} of {} is missing from storage",
+                    i, self.len
+                )
+            });
+        }
+        self.len = 0;
+    }
+
     /// Returns the iterator of the `WeilVec<T>`.
     pub fn iter(&self) -> WeilVecIter<'_, T> {
         WeilVecIter {

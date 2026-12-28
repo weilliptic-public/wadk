@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
-use weil_rs::errors::WeilError;
-use weil_wallet::{contract::ContractId, streaming::ByteStream, wallet::Wallet, WeilClient, WeilContractClient};
+use wadk::errors::WeilError;
+use wadk::wallet::{contract::ContractId, streaming::ByteStream, wallet::Wallet, WeilClient, WeilContractClient};
 
 struct BaseAgentClient {
     client: WeilContractClient,

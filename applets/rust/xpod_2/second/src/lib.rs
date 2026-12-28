@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
-use weil_macros::{constructor, mutate, query, smart_contract, WeilType};
-use weil_rs::collections::{map::WeilMap, WeilId};
+use wadk::macros::{constructor, mutate, query, smart_contract, WeilType};
+use wadk::collections::{map::WeilMap, WeilId};
 
 trait Second {
     fn new() -> Result<Self, String>

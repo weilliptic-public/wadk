@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use weil_macros::{constructor, mutate, query, smart_contract, WeilType};
+use wadk::macros::{constructor, mutate, query, smart_contract, WeilType};
 
 trait Counter {
     fn new() -> Result<Self, String>

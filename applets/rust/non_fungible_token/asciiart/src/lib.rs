@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
-use weil_contracts::non_fungible::{NonFungibleToken, Token};
-use weil_macros::{constructor, mutate, query, smart_contract, WeilType};
-use weil_rs::{
+use wadk::contracts::non_fungible::{NonFungibleToken, Token};
+use wadk::macros::{constructor, mutate, query, smart_contract, WeilType};
+use wadk::{
     collections::{map::WeilMap, WeilId},
     runtime::Runtime,
 };

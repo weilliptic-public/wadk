@@ -1946,6 +1946,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "wadk"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-executor",
+ "base32",
+ "bip32",
+ "bytes",
+ "bytesize",
+ "flate2",
+ "futures-lite",
+ "futures-util",
+ "hex",
+ "k256",
+ "mime_guess",
+ "reqwest",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror",
+ "tokio",
+ "url",
+ "uuid",
+ "wadk-macros",
+ "zeroize",
+]
+
+[[package]]
+name = "wadk-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "walkdir"
 version = "2.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2065,68 +2103,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
 dependencies = [
  "rustls-pki-types",
-]
-
-[[package]]
-name = "weil-contracts"
-version = "0.1.1"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "thiserror",
- "weil-macros",
- "weil-rs",
-]
-
-[[package]]
-name = "weil-macros"
-version = "0.1.1"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "weil-rs"
-version = "0.1.1"
-dependencies = [
- "anyhow",
- "async-executor",
- "base32",
- "bytesize",
- "futures-lite",
- "mime_guess",
- "rustc-hash",
- "serde",
- "serde_json",
- "thiserror",
- "weil-macros",
-]
-
-[[package]]
-name = "weil-wallet"
-version = "0.1.1"
-dependencies = [
- "anyhow",
- "base32",
- "bip32",
- "bytes",
- "flate2",
- "futures-util",
- "hex",
- "k256",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "thiserror",
- "tokio",
- "url",
- "uuid",
- "weil-rs",
- "zeroize",
 ]
 
 [[package]]

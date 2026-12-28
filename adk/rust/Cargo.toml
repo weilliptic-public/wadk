@@ -1,14 +1,12 @@
 [workspace]
 resolver = "2"
 members = [
-    "weil_rs/weil_macros",
-    "weil_rs/weil_contracts",
-    "weil_rs",
-    "weil_wallet"
+    "wadk_macros",
+    "wadk",
 ]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
 license = "MIT"
@@ -17,11 +15,9 @@ repository = "https://github.com/weilliptic-public/wadk"
 homepage = "https://weilliptic.ai"
 
 [workspace.dependencies]
-# Internal crates are released together at the same version. `weil-macros`
-# is pinned exactly because the code it generates targets `weil-rs` internals.
-weil-rs = { path = "weil_rs", version = "0.1.1" }
-weil-macros = { path = "weil_rs/weil_macros", version = "=0.1.1" }
-weil-contracts = { path = "weil_rs/weil_contracts", version = "0.1.1" }
+# Both crates are released together at the same version. `wadk-macros` is
+# pinned exactly because the code it generates targets `wadk` internals.
+wadk-macros = { path = "wadk_macros", version = "=0.1.0" }
 
 anyhow = "1.0.104"
 async-executor = "1.14.1"

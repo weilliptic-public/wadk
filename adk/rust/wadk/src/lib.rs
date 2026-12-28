@@ -50,11 +50,13 @@
 //! | [`traits`] | [`WeilType`](traits::WeilType), the bound for anything stored in state |
 //! | [`errors`] | [`WeilError`](errors::WeilError), the error type returned to callers |
 //! | [`contracts`] | Reference fungible / non-fungible tokens and WRC-734 key management |
+//! | [`claim`] | [`AttestInfo`](claim::AttestInfo), a Gazette claim about a wallet |
 //! | [`secured`] | Types used by the `#[secured_*]` / `#[tenancy_*]` authorization macros |
 //! | [`http`], [`idempod`] | HTTP outcalls from an applet |
 //! | [`ledger`], [`event`], [`db`], [`config`] | Platform ledgers, events, DB outcalls, secrets |
 //! | [`s3`], [`sqs`], [`mcp`], [`crm`], [`datadog`] | Clients for external services |
 //! | [`ai`] | Agent and flow-registry helpers |
+//! | [`basicutils`], [`utils`] | Key validation and padding, input cleanup, JSON-RPC and time helpers |
 //! | [`webserver`] | Serving static web assets from applet state |
 //! | `wallet` | Native client for calling applets (feature `wallet`) |
 //!
@@ -71,6 +73,7 @@ extern crate self as wadk;
 pub mod ai;
 /// Validation helpers for collection keys.
 pub mod basicutils;
+pub mod claim;
 /// Persistent `WeilMap`, `WeilVec`, `WeilSet`, tries and chunked memory.
 pub mod collections;
 pub mod config;

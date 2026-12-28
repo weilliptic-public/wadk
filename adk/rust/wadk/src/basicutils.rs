@@ -26,3 +26,11 @@ pub fn is_valid_key(key: &str) -> bool {
 pub fn pad_me(value: u64) -> String {
     format!("{:0>20}", value)
 }
+
+/// Column key for a subgroup-scoped, sequence-numbered record:
+/// `"SUBGROUP_<subgroup>\0<padded_seq>"`. The NUL separates the subgroup from
+/// the sequence number unambiguously, whatever characters the subgroup name
+/// contains.
+pub fn subgroup_key(subgroup: &str, seq: u64) -> String {
+    format!("SUBGROUP_{subgroup}\u{0}{}", pad_me(seq))
+}

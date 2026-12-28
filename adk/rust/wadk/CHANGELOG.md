@@ -20,3 +20,7 @@ is in the
 - The wallet client is behind the `wallet` feature, so applets built for
   wasm32 do not pull in `tokio`, `reqwest` or `k256`.
 - The proc macros live in `wadk-macros`, used only through `wadk::macros`.
+- The applet helpers from `wadk-utils` are part of `wadk`, so applets need no
+  other SDK dependency: `basicutils::subgroup_key` and `claim::AttestInfo` are
+  new, and `wadk_utils::mcp::common::cleanse_input_string` is
+  `wadk::utils::cleanse_input_string`.

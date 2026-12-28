@@ -113,7 +113,8 @@ async fn main() -> anyhow::Result<()> {
 
 ## Migrating from the `weil-*` crates
 
-`wadk` replaces `weil-rs`, `weil-macros`, `weil-contracts` and `weil-wallet`.
+`wadk` replaces `weil-rs`, `weil-macros`, `weil-contracts` and `weil-wallet`,
+and the applet helpers from `wadk-utils`.
 Replace those dependencies with `wadk` (add `features = ["wallet"]` where
 `weil-wallet` was used) and rename the paths:
 
@@ -123,6 +124,9 @@ Replace those dependencies with `wadk` (add `features = ["wallet"]` where
 | `weil_macros::…` | `wadk::macros::…` |
 | `weil_contracts::…` | `wadk::contracts::…` |
 | `weil_wallet::…` | `wadk::wallet::…` |
+| `wadk_utils::basicutils::…` | `wadk::basicutils::…` |
+| `wadk_utils::claim::…` | `wadk::claim::…` |
+| `wadk_utils::mcp::common::cleanse_input_string` | `wadk::utils::cleanse_input_string` |
 
 ## Target and MSRV
 

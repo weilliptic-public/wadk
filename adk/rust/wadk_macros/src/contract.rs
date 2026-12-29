@@ -73,7 +73,7 @@ fn is_eq(ty: &Type, other: &str) -> bool {
 }
 
 /// Finds a method parameter whose type satisfies `type_matches`, returning
-/// its identifier. Used by `impl_smart_contract_secured_macro` to detect a
+/// its identifier. Used by `impl_applet_secured_macro` to detect a
 /// `SecuredOrg`-typed parameter — a *type*-based which the WIDL author
 /// fully controls and this macro can't rely on that a method is multi-tenant
 /// org should be resolved from this call's own arguments, no this deployment's
@@ -212,7 +212,7 @@ fn method_call_expr(method_name: &Ident, method_args: Vec<&Ident>) -> Expr {
         receiver: Box::new(Expr::Path(ExprPath {
             attrs: vec![],
             qself: None,
-            path: Path::from(Ident::new("smart_contract", Span::call_site())),
+            path: Path::from(Ident::new("applet", Span::call_site())),
         })),
         dot_token: Dot::default(),
         method: method_name.clone(),
@@ -383,7 +383,7 @@ fn wasm_inteface_template(
             let (ok_ty, _) = ok_err_ty_from_result(method_arg_ty)?;
 
             quote! {
-                let (mut smart_contract, mut args) = ::wadk::runtime::Runtime::state_and_args::<#struct_path, CallbackArgs>();
+                let (mut applet, mut args) = ::wadk::runtime::Runtime::state_and_args::<#struct_path, CallbackArgs>();
 
                 let args = match args {
                     Ok(args) => args,
@@ -405,13 +405,13 @@ fn wasm_inteface_template(
             }
         } else {
             quote! {
-                let (mut smart_contract, mut args) = ::wadk::runtime::Runtime::state_and_args::<#struct_path, #args_struct_name>();
+                let (mut applet, mut args) = ::wadk::runtime::Runtime::state_and_args::<#struct_path, #args_struct_name>();
                 #args_snippet
             }
         }
     } else {
         quote! {
-            let mut smart_contract = ::wadk::runtime::Runtime::state::<#struct_path>();
+            let mut applet = ::wadk::runtime::Runtime::state::<#struct_path>();
         }
     };
 
@@ -433,7 +433,7 @@ fn wasm_inteface_template(
 
                     #method_call_control_flow
 
-                    Ok(::wadk::runtime::WeilValue::new_with_state_and_ok_value(smart_contract, result))
+                    Ok(::wadk::runtime::WeilValue::new_with_state_and_ok_value(applet, result))
                 }
 
                 #[doc(hidden)]
@@ -512,17 +512,17 @@ fn wasm_inteface_template(
     }
 }
 
-pub fn impl_smart_contract_macro(impl_smart_contract: ItemImpl) -> proc_macro::TokenStream {
+pub fn impl_applet_macro(impl_applet: ItemImpl) -> proc_macro::TokenStream {
     let mut method_args_struct_vec = vec![];
     let mut wasm_interface_funcs = vec![];
     let mut method_kind_mapping = vec![];
-    let self_ty = &*impl_smart_contract.self_ty;
+    let self_ty = &*impl_applet.self_ty;
 
     let Type::Path(struct_path) = self_ty else {
         return proc_macro::TokenStream::from(
             syn::Error::new_spanned(
                 self_ty,
-                "`smart_contract` macro can only be applied to `impl` associated with the WeilApplet state struct",
+                "`applet` macro can only be applied to `impl` associated with the WeilApplet state struct",
             )
             .to_compile_error(),
         );
@@ -530,7 +530,7 @@ pub fn impl_smart_contract_macro(impl_smart_contract: ItemImpl) -> proc_macro::T
 
     let mut has_constructor: Option<&ImplItemFn> = None;
 
-    for item in &impl_smart_contract.items {
+    for item in &impl_applet.items {
         let ImplItem::Fn(method) = item else {
             continue;
         };
@@ -676,8 +676,8 @@ pub fn impl_smart_contract_macro(impl_smart_contract: ItemImpl) -> proc_macro::T
             #[doc(hidden)]
                 #[no_mangle]
             pub extern "C" fn init() {
-                let smart_contract_state = #struct_path::default();
-                let result = Ok(::wadk::runtime::WeilValue::new_with_state_and_ok_value(smart_contract_state, ()));
+                let applet_state = #struct_path::default();
+                let result = Ok(::wadk::runtime::WeilValue::new_with_state_and_ok_value(applet_state, ()));
                 ::wadk::runtime::Runtime::set_state_and_result(result);
             }
         }
@@ -686,7 +686,7 @@ pub fn impl_smart_contract_macro(impl_smart_contract: ItemImpl) -> proc_macro::T
     };
 
     quote! {
-        #impl_smart_contract
+        #impl_applet
         #(#method_args_struct_vec)*
         #new_func
         #method_kind_data_func
@@ -725,7 +725,7 @@ fn check_macro_applied_method_signature(
     Ok(())
 }
 
-fn impl_smart_contract_method_macro(item: ImplItemFn) -> proc_macro::TokenStream {
+fn impl_applet_method_macro(item: ImplItemFn) -> proc_macro::TokenStream {
     let sig = &item.sig;
 
     if let Err(err) = check_macro_applied_method_signature(sig, "mutate") {
@@ -738,29 +738,29 @@ fn impl_smart_contract_method_macro(item: ImplItemFn) -> proc_macro::TokenStream
     .into()
 }
 
-pub fn impl_smart_contract_mutate_macro(
-    smart_contract_mutate_method: ImplItemFn,
+pub fn impl_applet_mutate_macro(
+    applet_mutate_method: ImplItemFn,
 ) -> proc_macro::TokenStream {
-    impl_smart_contract_method_macro(smart_contract_mutate_method)
+    impl_applet_method_macro(applet_mutate_method)
 }
 
-pub fn impl_smart_contract_query_macro(
-    smart_contract_query_method: ImplItemFn,
+pub fn impl_applet_query_macro(
+    applet_query_method: ImplItemFn,
     query_opaque_kind: QueryOpaqueKind,
 ) -> proc_macro::TokenStream {
     if !query_opaque_kind.is_ordinary()
-        && !validate_query_opaque_return_type(&smart_contract_query_method.sig.output)
+        && !validate_query_opaque_return_type(&applet_query_method.sig.output)
     {
         return proc_macro::TokenStream::from(
             syn::Error::new_spanned(
-                smart_contract_query_method.sig.output.clone(),
+                applet_query_method.sig.output.clone(),
                 "#query(stream) or #query(plottable) macro can only have return types that contain ByteStream or Plottable",
             )
             .to_compile_error(),
         );
     }
 
-    impl_smart_contract_method_macro(smart_contract_query_method)
+    impl_applet_method_macro(applet_query_method)
 }
 
 /// Which `KeyPurpose` `#[secured_user]`/`#[secured_admin]` requires.
@@ -781,7 +781,7 @@ pub enum SecuredPurpose {
 /// Precedence matches Rust's own `!`/`&&`/`||`: `!` binds tightest, then
 /// `&`, then `|`, so `!x1 | x2 & x3` parses as `(!x1) | (x2 & x3)`; `&`/`|`
 /// are left-associative and parentheses override. See
-/// [`impl_smart_contract_secured_macro`] for what each shape means.
+/// [`impl_applet_secured_macro`] for what each shape means.
 pub enum SecuredExpr {
     Atom(String),
     Not(Box<SecuredExpr>),
@@ -888,8 +888,8 @@ fn gen_secured_expr(expr: &SecuredExpr) -> TokenStream {
     }
 }
 
-/// Shared by both [`impl_smart_contract_secured_macro`] (metadata mode) and
-/// [`impl_smart_contract_tenancy_macro`] (parameter mode). Defines one
+/// Shared by both [`impl_applet_secured_macro`] (metadata mode) and
+/// [`impl_applet_tenancy_macro`] (parameter mode). Defines one
 /// `__secured_check(group, sub_group) -> SecuredOutcome` closure — resolves
 /// `identity::<group>`, checks `key_has_purpose` against the qualified key,
 /// folding in the bare-key fallback for a subgrouped candidate — then
@@ -917,9 +917,9 @@ fn build_secured_method(
     prelude: TokenStream,
     root_groups: Vec<String>,
     ok_expr: TokenStream,
-    smart_contract_method: ImplItemFn,
+    applet_method: ImplItemFn,
 ) -> proc_macro::TokenStream {
-    let mut curr_block = smart_contract_method.block.clone();
+    let mut curr_block = applet_method.block.clone();
 
     let purpose_check: TokenStream = match purpose {
         SecuredPurpose::Execution => quote! {
@@ -1095,7 +1095,7 @@ fn build_secured_method(
     };
     new_block.stmts.append(&mut curr_block.stmts);
 
-    let mut new_func = smart_contract_method.clone();
+    let mut new_func = applet_method.clone();
     new_func.block = new_block;
 
     quote! {
@@ -1109,12 +1109,12 @@ fn build_secured_method(
 /// each split the same way as before (last segment is `group`, the rest
 /// joined by `_` is `sub_group`; no `.` means org-level). See
 /// [`build_secured_method`] for how it's evaluated, and
-/// [`impl_smart_contract_tenancy_macro`] for the multi-tenant
+/// [`impl_applet_tenancy_macro`] for the multi-tenant
 /// parameter-mode equivalent — the two never apply to the same method.
-pub fn impl_smart_contract_secured_macro(
+pub fn impl_applet_secured_macro(
     purpose: SecuredPurpose,
     expr: SecuredExpr,
-    smart_contract_method: ImplItemFn,
+    applet_method: ImplItemFn,
 ) -> proc_macro::TokenStream {
     let mut root_groups = std::collections::BTreeSet::new();
     collect_secured_groups(&expr, &mut root_groups);
@@ -1125,7 +1125,7 @@ pub fn impl_smart_contract_secured_macro(
         quote! {},
         root_groups,
         ok_expr,
-        smart_contract_method,
+        applet_method,
     )
 }
 
@@ -1149,22 +1149,22 @@ pub fn impl_smart_contract_secured_macro(
 /// the field being absent) is normalized to org-level before any of the
 /// above — some wallet-org link data stores `""` rather than omitting the
 /// field, and the two must mean the same thing here.
-pub fn impl_smart_contract_tenancy_macro(
+pub fn impl_applet_tenancy_macro(
     purpose: SecuredPurpose,
-    smart_contract_method: ImplItemFn,
+    applet_method: ImplItemFn,
 ) -> proc_macro::TokenStream {
-    let Some(org_ident) = find_typed_param(&smart_contract_method.sig.inputs, |ty| {
+    let Some(org_ident) = find_typed_param(&applet_method.sig.inputs, |ty| {
         is_eq(ty, "SecuredOrg")
     }) else {
         return proc_macro::TokenStream::from(
             syn::Error::new_spanned(
-                &smart_contract_method.sig,
+                &applet_method.sig,
                 "#[tenancy_user]/#[tenancy_admin] requires a `SecuredOrg`-typed parameter on this method",
             )
             .to_compile_error(),
         );
     };
-    let subgroup_ident = find_typed_param(&smart_contract_method.sig.inputs, |ty| {
+    let subgroup_ident = find_typed_param(&applet_method.sig.inputs, |ty| {
         is_eq(ty, "SecuredSubgroup")
     });
 
@@ -1224,7 +1224,7 @@ pub fn impl_smart_contract_tenancy_macro(
     };
     let ok_expr = quote! { __secured_check(&__secured_group, &__secured_sub_group) };
 
-    build_secured_method(purpose, prelude, vec![], ok_expr, smart_contract_method)
+    build_secured_method(purpose, prelude, vec![], ok_expr, applet_method)
 }
 
 fn type_is_bytestream(ty: &Type) -> bool {
@@ -1287,26 +1287,26 @@ fn validate_query_opaque_return_type(return_type: &ReturnType) -> bool {
     }
 }
 
-pub fn impl_smart_contract_xpod_macro(
-    smart_contract_query_method: ImplItemFn,
+pub fn impl_applet_xpod_macro(
+    applet_query_method: ImplItemFn,
 ) -> proc_macro::TokenStream {
-    let sig = &smart_contract_query_method.sig;
+    let sig = &applet_query_method.sig;
 
     if let Err(err) = check_macro_applied_method_signature(sig, "mutate") {
         return err;
     };
 
     quote! {
-        #smart_contract_query_method
+        #applet_query_method
     }
     .into()
 }
 
-pub fn impl_smart_contract_callback_macro(
-    smart_contract_query_method: ImplItemFn,
+pub fn impl_applet_callback_macro(
+    applet_query_method: ImplItemFn,
     assosiated_method_name: String,
 ) -> proc_macro::TokenStream {
-    let sig = &smart_contract_query_method.sig;
+    let sig = &applet_query_method.sig;
 
     if let Err(err) = check_macro_applied_method_signature(sig, "mutate") {
         return err;
@@ -1367,15 +1367,15 @@ pub fn impl_smart_contract_callback_macro(
     }
 
     quote! {
-        #smart_contract_query_method
+        #applet_query_method
     }
     .into()
 }
 
-pub fn impl_smart_contract_constructor_macro(
-    smart_contract_constructor: ImplItemFn,
+pub fn impl_applet_constructor_macro(
+    applet_constructor: ImplItemFn,
 ) -> proc_macro::TokenStream {
-    let sig = &smart_contract_constructor.sig;
+    let sig = &applet_constructor.sig;
 
     if let Some(FnArg::Receiver(receiver)) = sig.inputs.first() {
         return proc_macro::TokenStream::from(
@@ -1399,7 +1399,7 @@ pub fn impl_smart_contract_constructor_macro(
     };
 
     quote! {
-        #smart_contract_constructor
+        #applet_constructor
     }
     .into()
 }

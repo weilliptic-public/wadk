@@ -49,9 +49,10 @@
 //! | [`collections`] | Persistent `WeilMap`, `WeilVec`, `WeilSet`, tries and chunked memory |
 //! | [`traits`] | [`WeilType`](traits::WeilType), the bound for anything stored in state |
 //! | [`errors`] | [`WeilError`](errors::WeilError), the error type returned to callers |
-//! | [`weil-applets`] | Reference fungible / non-fungible tokens and WRC-734 key management |
+//! | [`weil_applets`] | Reference fungible / non-fungible tokens and WRC-734 key management |
 //! | [`secured`] | Types used by the `#[secured_*]` / `#[tenancy_*]` authorization macros |
 //! | [`http`], [`idempod`] | HTTP outcalls from an applet |
+//! | [`ledger`] | Weilchain construct |
 //! | [`ai`] | Agent and flow-registry helpers |
 //! | [`basicutils`], [`utils`] | Key validation and padding, input cleanup, JSON-RPC and time helpers |
 //! | [`webserver`] | Serving static web assets from applet state |
@@ -70,11 +71,10 @@ extern crate self as wadk;
 pub mod ai;
 /// Validation helpers for collection keys.
 pub mod basicutils;
-pub mod claim;
 /// Persistent `WeilMap`, `WeilVec`, `WeilSet`, tries and chunked memory.
 pub mod collections;
 pub mod config;
-pub mod weil-applets;
+pub mod weil_applets;
 pub mod errors;
 /// Event support for applets: the `emit!` macro and event defaults.
 pub mod event;
@@ -84,6 +84,7 @@ pub mod http;
 pub mod idempod;
 pub mod runtime;
 pub mod secured;
+pub mod ledger;
 pub mod traits;
 pub mod utils;
 #[cfg(feature = "wallet")]

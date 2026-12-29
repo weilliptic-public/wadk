@@ -22,9 +22,9 @@ pub mod vec;
 /// # Note
 /// Through out the WeilApplet execution lifetime (which would be potentially infinte as WeilApplet once deploys is immutable),
 /// this identifier should never be same for two supposedly different Weil Collection, no matter if those collections if constructed in
-/// different methods bounded to the contract state.
+/// different methods bounded to the applet state.
 /// Failing to adhere to the above constraint is a logical flaw of the implementation and anything disastrous can happen including data
-/// inside contract state being corrupted.
+/// inside applet state being corrupted.
 #[derive(Debug, Serialize, Deserialize, Clone, Copy)]
 pub struct WeilId(pub u32);
 

@@ -1,4 +1,4 @@
-//! # Fungible Token (FT) contract (Ledger-backed)
+//! # Fungible Token (FT) applet (Ledger-backed)
 //!
 //! Minimal ERC-20–style interface backed by the platform **Ledger** applet for
 //! balances/transfers/mints, with an internal allowance map stored as
@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 /// Persistent FT state and allowance table.
 ///
 /// Balances are **not** stored here; they are maintained by the Ledger applet.
-/// This contract keeps:
+/// This applet keeps:
 //  - token metadata (`name`, `symbol`)
 //  - `total_supply` (mirrors mints)
 //  - `allowances` as `"<owner>$<spender>" -> amount`
@@ -78,7 +78,7 @@ impl FungibleToken {
         self.symbol.clone()
     }
 
-    /// Return the current total supply tracked by this contract.
+    /// Return the current total supply tracked by this applet.
     ///
     /// Note: This value is updated by [`Self::mint`]; transfers do not change it.
     pub fn total_supply(&self) -> u64 {

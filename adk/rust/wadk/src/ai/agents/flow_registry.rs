@@ -4,20 +4,20 @@ use crate::runtime::Runtime;
 use anyhow::Result;
 use serde::Serialize;
 
-/// Registry client for flow execution context (get/persist) via contract calls.
+/// Registry client for flow execution context (get/persist) via applet calls.
 #[derive(Debug)]
 pub struct FlowRegistry {
-    contract_id: String,
+    applet_id: String,
 }
 
 impl FlowRegistry {
-    /// Creates a new [`FlowRegistry`] bound to the given flow registry contract.
+    /// Creates a new [`FlowRegistry`] bound to the given flow registry applet.
     ///
     /// # Arguments
     ///
-    /// * `contract_id` - The contract ID of the flow registry to use.
-    pub fn new(contract_id: String) -> Self {
-        FlowRegistry { contract_id }
+    /// * `applet_id` - The applet ID of the flow registry to use.
+    pub fn new(applet_id: String) -> Self {
+        FlowRegistry { applet_id }
     }
 }
 
@@ -36,7 +36,7 @@ impl FlowRegistry {
     ///
     /// # Errors
     ///
-    /// Returns an error if the contract call fails.
+    /// Returns an error if the applet call fails.
     pub fn get_execution_context(
         &self,
         namespace: String,
@@ -53,8 +53,8 @@ impl FlowRegistry {
             flow_id,
         })?);
 
-        let resp = Runtime::call_contract::<Option<String>>(
-            self.contract_id.to_string(),
+        let resp = Runtime::call_applet::<Option<String>>(
+            self.applet_id.to_string(),
             "get_execution_context".to_string(),
             serialized_args,
         )?;
@@ -72,7 +72,7 @@ impl FlowRegistry {
     ///
     /// # Errors
     ///
-    /// Returns an error if the contract call fails.
+    /// Returns an error if the applet call fails.
     pub fn persist_execution_context(
         &self,
         namespace: String,
@@ -92,8 +92,8 @@ impl FlowRegistry {
             ctx,
         })?);
 
-        Runtime::call_contract::<()>(
-            self.contract_id.to_string(),
+        Runtime::call_applet::<()>(
+            self.applet_id.to_string(),
             "persist_execution_context".to_string(),
             serialized_args,
         )?;

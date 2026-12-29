@@ -190,7 +190,7 @@ fn struct_fields_from_method_args(
     Ok((struct_fields, args_name_vec, args_ty_vec))
 }
 
-// for example: for method `fn add(name: String, number: u64)` gives `contract.add(args.name, args.number)`
+// for example: for method `fn add(name: String, number: u64)` gives `applet.add(args.name, args.number)`
 fn method_call_expr(method_name: &Ident, method_args: Vec<&Ident>) -> Expr {
     let mut args_sequence: Punctuated<Expr, Comma> = Punctuated::new();
 
@@ -738,9 +738,7 @@ fn impl_applet_method_macro(item: ImplItemFn) -> proc_macro::TokenStream {
     .into()
 }
 
-pub fn impl_applet_mutate_macro(
-    applet_mutate_method: ImplItemFn,
-) -> proc_macro::TokenStream {
+pub fn impl_applet_mutate_macro(applet_mutate_method: ImplItemFn) -> proc_macro::TokenStream {
     impl_applet_method_macro(applet_mutate_method)
 }
 
@@ -903,7 +901,7 @@ fn gen_secured_expr(expr: &SecuredExpr) -> TokenStream {
 /// this never applies to it.
 ///
 /// A candidate that cannot be checked (bad org name, no key manager, a
-/// failed cross-contract call) is *unknown* (`None`), not `false`. That
+/// failed cross-applet call) is *unknown* (`None`), not `false`. That
 /// still never blocks access through an `|`-alternative that is fine, and
 /// it keeps `!` fail-closed: negating an unknown stays unknown, so a broken
 /// lookup can never be what grants access.
@@ -941,12 +939,12 @@ fn build_secured_method(
     let purpose_result_expr: TokenStream = match purpose {
         SecuredPurpose::Execution => quote! {
             ::wadk::secured::secured_or(
-                holds(::wadk::contracts::key_management::KeyPurpose::Execution),
-                || holds(::wadk::contracts::key_management::KeyPurpose::Management),
+                holds(::wadk::weil_applets::key_management::KeyPurpose::Execution),
+                || holds(::wadk::weil_applets::key_management::KeyPurpose::Management),
             )
         },
         SecuredPurpose::Management => quote! {
-            holds(::wadk::contracts::key_management::KeyPurpose::Management)
+            holds(::wadk::weil_applets::key_management::KeyPurpose::Management)
         },
     };
 
@@ -959,8 +957,8 @@ fn build_secured_method(
             let __secured_origin_addr = ::wadk::runtime::Runtime::origin();
 
             let __secured_check_key = |group: &str, key: String| -> ::wadk::secured::SecuredOutcome {
-                let identity_contract_name = format!("identity::{}", group);
-                let identity_addr = match ::wadk::runtime::Runtime::contract_id_for_name(&identity_contract_name) {
+                let identity_applet_name = format!("identity::{}", group);
+                let identity_addr = match ::wadk::runtime::Runtime::applet_id_for_name(&identity_applet_name) {
                     Ok(addr) => addr,
                     Err(err) => {
                         ::wadk::runtime::Runtime::debug_log(&format!(
@@ -982,7 +980,7 @@ fn build_secured_method(
                 })
                 .expect("identity lookup arguments always serialize");
 
-                let key_manager_addr = match ::wadk::runtime::Runtime::call_contract::<Option<String>>(
+                let key_manager_addr = match ::wadk::runtime::Runtime::call_applet::<Option<String>>(
                     identity_addr,
                     "get_data".to_string(),
                     Some(identity_args),
@@ -1008,14 +1006,14 @@ fn build_secured_method(
                 #[serde(crate = "::wadk::__private::serde")]
                 struct KeyPurposeArgs {
                     key: String,
-                    purpose: ::wadk::contracts::key_management::KeyPurpose,
+                    purpose: ::wadk::weil_applets::key_management::KeyPurpose,
                 }
 
                 // `None` when the call itself failed.
-                let check_purpose = |purpose: ::wadk::contracts::key_management::KeyPurpose| -> ::wadk::secured::SecuredOutcome {
+                let check_purpose = |purpose: ::wadk::weil_applets::key_management::KeyPurpose| -> ::wadk::secured::SecuredOutcome {
                     let args = KeyPurposeArgs { key: key.clone(), purpose };
 
-                    match ::wadk::runtime::Runtime::call_contract::<bool>(
+                    match ::wadk::runtime::Runtime::call_applet::<bool>(
                         key_manager_addr.clone(),
                         "key_has_purpose".to_string(),
                         Some(
@@ -1034,7 +1032,7 @@ fn build_secured_method(
                     }
                 };
 
-                let holds = |purpose: ::wadk::contracts::key_management::KeyPurpose| -> ::wadk::secured::SecuredOutcome {
+                let holds = |purpose: ::wadk::weil_applets::key_management::KeyPurpose| -> ::wadk::secured::SecuredOutcome {
                     check_purpose(purpose)
                 };
 
@@ -1120,13 +1118,7 @@ pub fn impl_applet_secured_macro(
     collect_secured_groups(&expr, &mut root_groups);
     let root_groups: Vec<String> = root_groups.into_iter().collect();
     let ok_expr = gen_secured_expr(&expr);
-    build_secured_method(
-        purpose,
-        quote! {},
-        root_groups,
-        ok_expr,
-        applet_method,
-    )
+    build_secured_method(purpose, quote! {}, root_groups, ok_expr, applet_method)
 }
 
 /// Parameter mode: `group` resolved from this call's own `SecuredOrg`
@@ -1153,9 +1145,8 @@ pub fn impl_applet_tenancy_macro(
     purpose: SecuredPurpose,
     applet_method: ImplItemFn,
 ) -> proc_macro::TokenStream {
-    let Some(org_ident) = find_typed_param(&applet_method.sig.inputs, |ty| {
-        is_eq(ty, "SecuredOrg")
-    }) else {
+    let Some(org_ident) = find_typed_param(&applet_method.sig.inputs, |ty| is_eq(ty, "SecuredOrg"))
+    else {
         return proc_macro::TokenStream::from(
             syn::Error::new_spanned(
                 &applet_method.sig,
@@ -1164,9 +1155,8 @@ pub fn impl_applet_tenancy_macro(
             .to_compile_error(),
         );
     };
-    let subgroup_ident = find_typed_param(&applet_method.sig.inputs, |ty| {
-        is_eq(ty, "SecuredSubgroup")
-    });
+    let subgroup_ident =
+        find_typed_param(&applet_method.sig.inputs, |ty| is_eq(ty, "SecuredSubgroup"));
 
     let resolve: TokenStream = if let Some(sg_ident) = &subgroup_ident {
         quote! {
@@ -1287,9 +1277,7 @@ fn validate_query_opaque_return_type(return_type: &ReturnType) -> bool {
     }
 }
 
-pub fn impl_applet_xpod_macro(
-    applet_query_method: ImplItemFn,
-) -> proc_macro::TokenStream {
+pub fn impl_applet_xpod_macro(applet_query_method: ImplItemFn) -> proc_macro::TokenStream {
     let sig = &applet_query_method.sig;
 
     if let Err(err) = check_macro_applied_method_signature(sig, "mutate") {
@@ -1372,9 +1360,7 @@ pub fn impl_applet_callback_macro(
     .into()
 }
 
-pub fn impl_applet_constructor_macro(
-    applet_constructor: ImplItemFn,
-) -> proc_macro::TokenStream {
+pub fn impl_applet_constructor_macro(applet_constructor: ImplItemFn) -> proc_macro::TokenStream {
     let sig = &applet_constructor.sig;
 
     if let Some(FnArg::Receiver(receiver)) = sig.inputs.first() {

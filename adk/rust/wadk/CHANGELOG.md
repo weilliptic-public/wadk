@@ -6,6 +6,17 @@ to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** the SDK says "applet" everywhere. `#[smart_contract]` is now
+  `#[applet]`, `wadk::contracts` is `wadk::weil_applets`, and the `contract`
+  names in `runtime`, `errors` and `wallet` are `applet` names. The README has
+  the full table. Host imports, signed transactions and serialized errors keep
+  their existing names, so deployed applets and nodes are unaffected.
+
+### Removed
+- **Breaking:** the `claim`, `crm`, `datadog`, `db`, `mcp`, `s3` and `sqs`
+  modules.
+
 ## [0.1.2]
 
 ### Fixed

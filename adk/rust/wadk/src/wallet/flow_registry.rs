@@ -1,30 +1,30 @@
 use crate::errors::WeilError;
-use crate::wallet::{contract::ContractId, wallet::Wallet, WeilClient, WeilContractClient};
+use crate::wallet::{applet::AppletId, wallet::Wallet, WeilAppletClient, WeilClient};
 use serde::Serialize;
 
 /// Client for reading execution contexts from a flow registry applet.
 #[derive(Debug)]
 pub struct FlowRegistryClient {
-    client: WeilContractClient,
+    client: WeilAppletClient,
 }
 
 impl FlowRegistryClient {
-    /// Creates a client for the flow registry applet at `contract_id`, signing with `wallet`.
+    /// Creates a client for the flow registry applet at `applet_id`, signing with `wallet`.
     ///
     /// # Errors
     /// If the underlying HTTP client cannot be built.
-    pub fn new(contract_id: ContractId, wallet: Wallet) -> Result<Self, anyhow::Error> {
+    pub fn new(applet_id: AppletId, wallet: Wallet) -> Result<Self, anyhow::Error> {
         Ok(FlowRegistryClient {
-            client: WeilClient::new(wallet, None)?.to_contract_client(contract_id),
+            client: WeilClient::new(wallet, None)?.to_applet_client(applet_id),
         })
     }
 
-    /// Creates a client for the flow registry applet at `contract_id` that
+    /// Creates a client for the flow registry applet at `applet_id` that
     /// reuses `client`'s wallet and settings (e.g. its Sentinel host, see
     /// [`WeilClient::with_sentinel_host`]).
-    pub fn from_client(client: &WeilClient, contract_id: ContractId) -> Self {
+    pub fn from_client(client: &WeilClient, applet_id: AppletId) -> Self {
         FlowRegistryClient {
-            client: client.to_contract_client(contract_id),
+            client: client.to_applet_client(applet_id),
         }
     }
 
@@ -39,7 +39,7 @@ impl FlowRegistryClient {
     ///
     /// * `Ok(Some(String))` - The execution context if found, serialized as a JSON string.
     /// * `Ok(None)` - If there is no execution context found for the given namespace and flow_id.
-    /// * `Err(anyhow::Error)` - If an error occurs during the process, such as contract execution or deserialization failure.
+    /// * `Err(anyhow::Error)` - If an error occurs during the process, such as applet execution or deserialization failure.
     ///
     /// # Example
     ///
@@ -68,7 +68,7 @@ impl FlowRegistryClient {
 
         let args = Args { namespace, flow_id };
 
-        // Executes the "get_execution_context" contract method with the provided arguments.
+        // Executes the "get_execution_context" applet method with the provided arguments.
         let resp = self
             .client
             .execute(
@@ -91,7 +91,7 @@ impl FlowRegistryClient {
     /// Persists the execution context for a given namespace and flow ID.
     ///
     /// This method serializes the provided `namespace`, `flow_id`, and execution context (`ctx`)
-    /// as arguments and executes the "persist_execution_context" contract method.
+    /// as arguments and executes the "persist_execution_context" applet method.
     ///
     /// # Arguments
     ///
@@ -102,7 +102,7 @@ impl FlowRegistryClient {
     /// # Returns
     ///
     /// * `Ok(())` - If persistence is successful.
-    /// * `Err(anyhow::Error)` - If an error occurs during contract execution or (de)serialization.
+    /// * `Err(anyhow::Error)` - If an error occurs during applet execution or (de)serialization.
     ///
     /// # Example
     ///
@@ -139,7 +139,7 @@ impl FlowRegistryClient {
             ctx,
         };
 
-        // Execute the "persist_execution_context" contract method
+        // Execute the "persist_execution_context" applet method
         let resp = self
             .client
             .execute(
@@ -161,7 +161,7 @@ impl FlowRegistryClient {
 
     /// Deletes a flow execution context for the specified namespace and flow ID.
     ///
-    /// This method sends a request to the backend contract to remove the execution context associated with the provided
+    /// This method sends a request to the backend applet to remove the execution context associated with the provided
     /// `namespace` and `flow_id`. On success, the context is permanently deleted.
     ///
     /// # Arguments
@@ -201,7 +201,7 @@ impl FlowRegistryClient {
 
         let args = Args { namespace, flow_id };
 
-        // Execute the "delete_context" contract method
+        // Execute the "delete_context" applet method
         let resp = self
             .client
             .execute(

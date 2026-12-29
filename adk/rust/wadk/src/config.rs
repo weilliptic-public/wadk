@@ -73,14 +73,14 @@ impl<T: DeserializeOwned + Default> Secrets<T> {
     /// # Safety
     /// - The pointer returned by `get_config` must be a valid length-prefixed buffer.
     /// - We immediately consume it via `read_bytes_from_memory`, which copies into
-    ///   guest memory and frees/handles host state according to the runtime contract.
+    ///   guest memory and frees/handles host state as the runtime requires.
     ///
     /// # Panics
     /// If the host does not provide the config, or it does not deserialize as `T`.
     pub fn config(&self) -> T {
         // SAFETY: `get_config` is an FFI call that returns a pointer to a host-managed,
         // length-prefixed UTF-8 JSON buffer. The pointer is consumed once by
-        // `read_bytes_from_memory`, per the runtime contract.
+        // `read_bytes_from_memory`, as the runtime requires.
         let ptr = unsafe { get_config() };
         // SAFETY: `ptr` was just returned by the host import called above.
         let serialized_value = unsafe { read_bytes_from_memory(ptr) }

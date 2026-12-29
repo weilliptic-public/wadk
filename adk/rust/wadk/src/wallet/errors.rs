@@ -3,14 +3,14 @@
 
 use thiserror::Error;
 
-/// A string could not be parsed as a [`ContractId`](crate::wallet::contract::ContractId).
+/// A string could not be parsed as an [`AppletId`](crate::wallet::applet::AppletId).
 #[derive(Debug, Error)]
-#[error("invalid contract id: {}", self.msg)]
-pub struct InvalidContractIdError {
+#[error("invalid applet id: {}", self.msg)]
+pub struct InvalidAppletIdError {
     msg: String,
 }
 
-impl InvalidContractIdError {
+impl InvalidAppletIdError {
     pub(crate) fn new(msg: String) -> Self {
         Self { msg }
     }

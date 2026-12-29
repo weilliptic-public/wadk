@@ -47,7 +47,7 @@ impl WeilMemory {
     /// # Note
     /// For most programs chunk size of 4 KiB or 8 KiB or 16 KiB is good enough to attain optimal tradeoff between space and time.
     /// A typical example would be to save a file on-chain inside the `WeilMemory` and so while uploading the file, one would chunk it
-    /// and send potentially concurrent client requests to the contract which might use `set_chunk` (see below) method. So using a chunk size
+    /// and send potentially concurrent client requests to the applet which might use `set_chunk` (see below) method. So using a chunk size
     /// of 16 KiB can be optimal for fast upload speed as well as keeping well within wasm memory bounds.
     pub fn with_num_chunks(
         id: WeilId,

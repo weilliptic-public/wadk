@@ -10,7 +10,7 @@
 //! and can be deployed with the Weil CLI.
 
 use serde::{Deserialize, Serialize};
-use wadk::macros::{constructor, mutate, query, smart_contract, WeilType};
+use wadk::macros::{applet, constructor, mutate, query, WeilType};
 use wadk::runtime::Runtime;
 
 /// Applet state: the current count and who may reset it.
@@ -20,7 +20,7 @@ pub struct Counter {
     owner: String,
 }
 
-#[smart_contract]
+#[applet]
 impl Counter {
     /// Deploys the counter starting at `start`, owned by the deployer.
     #[constructor]

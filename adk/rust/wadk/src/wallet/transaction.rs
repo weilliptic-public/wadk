@@ -42,7 +42,7 @@ pub struct OrgContext {
 impl From<&crate::wallet::wallet::OrgInfo> for OrgContext {
     /// Maps the wallet-file view of a membership onto the wire shape the node
     /// expects. `purpose` is intentionally dropped — it is advisory metadata
-    /// resolved from the Identity contract at runtime, not part of the claim.
+    /// resolved from the Identity applet at runtime, not part of the claim.
     fn from(info: &crate::wallet::wallet::OrgInfo) -> Self {
         OrgContext {
             org: info.name.clone(),
@@ -62,7 +62,7 @@ pub(crate) struct TransactionHeader {
     pub public_key: String,
     /// Sender address (shared, cheap to clone).
     pub from_addr: Arc<String>,
-    /// Recipient contract/address (shared, cheap to clone).
+    /// Recipient applet address (shared, cheap to clone).
     pub to_addr: Arc<String>,
     /// Optional hex-encoded ECDSA signature over the canonical payload.
     pub signature: Option<String>,

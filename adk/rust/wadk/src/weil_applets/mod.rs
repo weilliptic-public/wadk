@@ -1,4 +1,4 @@
-//! Reference WeilChain contracts: a Ledger-backed fungible
+//! Reference WeilChain applets: a Ledger-backed fungible
 //! token ([`fungible`]), a non-fungible token collection ([`non_fungible`]) and
 //! WRC-734-style key management ([`key_management`]), which the `#[secured_*]`
 //! macros in [`crate::macros`] also rely on.

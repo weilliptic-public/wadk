@@ -5,7 +5,7 @@
 //! [`thiserror::Error`] for ergonomic `Display` and `std::error::Error` support.
 //!
 //! This module exposes a single error enum, `WeilError`, with structured
-//! context types (`MethodError`, `ContractCallError`). It is compatible with
+//! context types (`MethodError`, `AppletCallError`). It is compatible with
 //! `anyhow`, `thiserror`, and `serde` for transport across process boundaries.
 
 use serde::{Deserialize, Serialize};
@@ -72,21 +72,22 @@ impl MethodError {
     }
 }
 
-/// Context for contract call errors (contract id + method + message).
+/// Context for applet call errors (applet id + method + message).
 #[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct ContractCallError {
-    /// Contract identifier (address / id string).
-    contract_id: String,
-    /// Method invoked on the contract.
+pub struct AppletCallError {
+    /// Applet identifier (address / id string).
+    #[serde(rename = "contract_id")]
+    applet_id: String,
+    /// Method invoked on the applet.
     method_name: String,
     /// Human-readable error message.
     err_msg: String,
 }
 
-impl ContractCallError {
-    /// Contract id accessor.
-    pub fn contract_id(&self) -> &str {
-        &self.contract_id
+impl AppletCallError {
+    /// Applet id accessor.
+    pub fn applet_id(&self) -> &str {
+        &self.applet_id
     }
     /// Method name accessor.
     pub fn method_name(&self) -> &str {
@@ -103,6 +104,8 @@ impl ContractCallError {
 /// Variants are designed to preserve enough context for logging and for
 /// serialization over the wire. Messages are human-readable; if you need
 /// programmatic matching, prefer matching on the enum variants.
+///
+/// The `serde` renames keep the names the WeilChain VM uses on the wire.
 ///
 /// # Example
 /// ```
@@ -121,15 +124,15 @@ impl ContractCallError {
 #[derive(Debug, Error, Serialize, Deserialize, Clone)]
 #[non_exhaustive]
 pub enum WeilError {
-    /// The JSON arguments passed to a contract method could not be deserialized.
+    /// The JSON arguments passed to an applet method could not be deserialized.
     #[error("arguments for method `{}` cannot be deserialized: {}", ._0.method_name, ._0.err_msg)]
     MethodArgumentDeserializationError(MethodError),
 
-    /// A contract method returned an `Err`; carries the method name and its error message.
+    /// An applet method returned an `Err`; carries the method name and its error message.
     #[error("method `{}` returned with an error: {}", ._0.method_name, ._0.err_msg)]
     FunctionReturnedWithError(MethodError),
 
-    /// The WASM module trapped while executing a contract method.
+    /// The WASM module trapped while executing an applet method.
     #[error("a trap occurred while executing method `{}`: {}", ._0.method_name, ._0.err_msg)]
     TrapOccurredWhileWasmModuleExecution(MethodError),
 
@@ -145,17 +148,20 @@ pub enum WeilError {
     #[error("no entry found in collections for keys with prefix `{0}`")]
     EntriesNotFoundInCollectionForKeysWithPrefix(String),
 
-    /// A cross-contract call reached the target contract, but its method failed.
-    #[error("error occurred while executing contract method `{}` with id `{}`: {}", ._0.method_name, ._0.contract_id, ._0.err_msg)]
-    ContractMethodExecutionError(ContractCallError),
+    /// A cross-applet call reached the target applet, but its method failed.
+    #[error("error occurred while executing applet method `{}` with id `{}`: {}", ._0.method_name, ._0.applet_id, ._0.err_msg)]
+    #[serde(rename = "ContractMethodExecutionError")]
+    AppletMethodExecutionError(AppletCallError),
 
-    /// A cross-contract call to the given contract and method was invalid.
-    #[error("invalid cross contract call with id `{}` to method `{}`: {}", ._0.contract_id, ._0.method_name, ._0.err_msg)]
-    InvalidCrossContractCallError(ContractCallError),
+    /// A cross-applet call to the given applet and method was invalid.
+    #[error("invalid cross-applet call with id `{}` to method `{}`: {}", ._0.applet_id, ._0.method_name, ._0.err_msg)]
+    #[serde(rename = "InvalidCrossContractCallError")]
+    InvalidCrossAppletCallError(AppletCallError),
 
-    /// The result of a cross-contract call could not be deserialized into the expected type.
-    #[error("result from cross contract call with id `{}` and method `{}` cannot be deserialized: {}", ._0.contract_id, ._0.method_name, ._0.err_msg)]
-    CrossContractCallResultDeserializationError(ContractCallError),
+    /// The result of a cross-applet call could not be deserialized into the expected type.
+    #[error("result from cross-applet call with id `{}` and method `{}` cannot be deserialized: {}", ._0.applet_id, ._0.method_name, ._0.err_msg)]
+    #[serde(rename = "CrossContractCallResultDeserializationError")]
+    CrossAppletCallResultDeserializationError(AppletCallError),
 
     /// An error reported by the LLM cluster.
     #[error("LLM cluster error occurred: {0}")]
@@ -245,40 +251,79 @@ impl WeilError {
     pub fn new_key_not_found_in_collection_error(key: String) -> Self {
         Self::KeyNotFoundInCollection(key)
     }
-    /// Creates a [`WeilError::ContractMethodExecutionError`] from a contract id, method name and error.
-    pub fn new_contract_method_execution_error<T: ToString>(
-        contract_id: String,
+    /// Creates a [`WeilError::AppletMethodExecutionError`] from an applet id, method name and error.
+    pub fn new_applet_method_execution_error<T: ToString>(
+        applet_id: String,
         method_name: String,
         err: T,
     ) -> Self {
-        Self::ContractMethodExecutionError(ContractCallError {
-            contract_id,
+        Self::AppletMethodExecutionError(AppletCallError {
+            applet_id,
             method_name,
             err_msg: err.to_string(),
         })
     }
-    /// Creates a [`WeilError::InvalidCrossContractCallError`] from a contract id, method name and message.
-    pub fn new_invalid_cross_contract_call_error(
-        contract_id: String,
+    /// Creates a [`WeilError::InvalidCrossAppletCallError`] from an applet id, method name and message.
+    pub fn new_invalid_cross_applet_call_error(
+        applet_id: String,
         method_name: String,
         err: String,
     ) -> Self {
-        Self::InvalidCrossContractCallError(ContractCallError {
-            contract_id,
+        Self::InvalidCrossAppletCallError(AppletCallError {
+            applet_id,
             method_name,
             err_msg: err,
         })
     }
-    /// Creates a [`WeilError::CrossContractCallResultDeserializationError`] from a contract id, method name and `serde_json` error.
-    pub fn new_cross_contract_call_result_deserialization_error(
-        contract_id: String,
+    /// Creates a [`WeilError::CrossAppletCallResultDeserializationError`] from an applet id, method name and `serde_json` error.
+    pub fn new_cross_applet_call_result_deserialization_error(
+        applet_id: String,
         method_name: String,
         serde_error: serde_json::Error,
     ) -> Self {
-        Self::CrossContractCallResultDeserializationError(ContractCallError {
-            contract_id,
+        Self::CrossAppletCallResultDeserializationError(AppletCallError {
+            applet_id,
             method_name,
             err_msg: serde_error.to_string(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The VM produces and reads these errors, so their JSON must not change.
+    #[test]
+    fn applet_call_errors_keep_their_wire_names() {
+        let (id, method) = (|| "id".to_string(), || "get".to_string());
+        let bad_json = serde_json::from_str::<u8>("x").unwrap_err();
+        let errors = [
+            (
+                "ContractMethodExecutionError",
+                WeilError::new_applet_method_execution_error(id(), method(), "boom"),
+            ),
+            (
+                "InvalidCrossContractCallError",
+                WeilError::new_invalid_cross_applet_call_error(id(), method(), "boom".into()),
+            ),
+            (
+                "CrossContractCallResultDeserializationError",
+                WeilError::new_cross_applet_call_result_deserialization_error(
+                    id(),
+                    method(),
+                    bad_json,
+                ),
+            ),
+        ];
+
+        for (name, err) in errors {
+            let json = serde_json::to_value(&err).unwrap();
+            assert_eq!(json[name]["contract_id"], "id");
+            assert_eq!(json[name]["method_name"], "get");
+
+            let back: WeilError = serde_json::from_value(json).unwrap();
+            assert_eq!(back.to_string(), err.to_string());
+        }
     }
 }

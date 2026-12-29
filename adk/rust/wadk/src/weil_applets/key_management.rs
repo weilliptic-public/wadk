@@ -1,7 +1,7 @@
 //! # WRC-734-style Key Management
 //!
 //! This module implements a lightweight, on-chain key management pattern inspired by
-//! ERC-734 / identity controller contracts. It defines:
+//! ERC-734 / identity controller applets. It defines:
 //!
 //! - [`KeyPurpose`]: roles a key can have (Management / Execution / Claim / Encryption / Empty)
 //! - [`WRC734`]: trait describing the expected key-management interface
@@ -73,7 +73,7 @@ impl KeyPurpose {
 /// Examples: `1 = ECDSA`, `2 = RSA`, etc. (Captured for spec parity; not enforced here.)
 pub type KeyType = u32;
 
-/// String alias for an address/identifier (wallet, contract, etc.).
+/// String alias for an address/identifier (wallet, applet, etc.).
 pub type Address = String;
 
 /// Execution intent/record for value and data dispatch.

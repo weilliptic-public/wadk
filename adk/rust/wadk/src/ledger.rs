@@ -1,7 +1,7 @@
 //! # Ledger client façade (FT/NFT-style token APIs)
 //!
 //! This module exposes a thin, type-safe wrapper over the on-chain **Ledger**
-//! contract, providing convenience methods for common token operations:
+//! applet, providing convenience methods for common token operations:
 //!
 //! - [`Ledger::balances_for`] — fetch all token balances for an address
 //! - [`Ledger::balance_for`] — fetch a single token balance by symbol
@@ -10,18 +10,18 @@
 //! - [`Ledger::burn`] — burn tokens from an account
 //!
 //! Internally, each helper serializes its call arguments as JSON and invokes the
-//! appropriate Ledger method via [`Runtime::call_contract`], resolving the
-//! Ledger's contract ID using `Runtime::ledger_contract_id`.
+//! appropriate Ledger method via [`Runtime::call_applet`], resolving the
+//! Ledger's applet ID using `Runtime::ledger_applet_id`.
 
 use crate::{collections::trie::map::WeilTriePrefixMap, runtime::Runtime};
 use anyhow::Result;
 use serde::Serialize;
 
-/// High-level helper for invoking Ledger contract methods.
+/// High-level helper for invoking Ledger applet methods.
 ///
 /// All methods here are synchronous wrappers that:
 /// 1. Serialize a small argument struct to JSON,
-/// 2. Call the Ledger contract by name,
+/// 2. Call the Ledger applet by name,
 /// 3. Deserialize and return the typed result (or `()` for side-effect calls).
 #[derive(Debug)]
 pub struct Ledger;
@@ -45,8 +45,8 @@ impl Ledger {
         }
 
         let serialized_args = serde_json::to_string(&LedgerBalancesMethodArgs { addr })?;
-        let balances = Runtime::call_contract::<WeilTriePrefixMap<u64>>(
-            Runtime::ledger_contract_id(),
+        let balances = Runtime::call_applet::<WeilTriePrefixMap<u64>>(
+            Runtime::ledger_applet_id(),
             "balances_for".to_string(),
             Some(serialized_args),
         )?;
@@ -70,8 +70,8 @@ impl Ledger {
         }
 
         let serialized_args = serde_json::to_string(&LedgerBalanceMethodArgs { addr, symbol })?;
-        let balances = Runtime::call_contract::<u64>(
-            Runtime::ledger_contract_id(),
+        let balances = Runtime::call_applet::<u64>(
+            Runtime::ledger_applet_id(),
             "balance_for".to_string(),
             Some(serialized_args),
         )?;
@@ -104,8 +104,8 @@ impl Ledger {
             amount,
         })?;
 
-        Runtime::call_contract::<()>(
-            Runtime::ledger_contract_id(),
+        Runtime::call_applet::<()>(
+            Runtime::ledger_applet_id(),
             "transfer".to_string(),
             Some(serialized_args),
         )?;
@@ -116,7 +116,7 @@ impl Ledger {
     /// Mint `amount` of token `symbol` to `to_addr`.
     ///
     /// This is a side-effecting administrative call; access control is enforced by the
-    /// Ledger contract itself.
+    /// Ledger applet itself.
     ///
     /// # Arguments
     /// * `symbol` — token symbol
@@ -136,8 +136,8 @@ impl Ledger {
             amount,
         })?;
 
-        Runtime::call_contract::<()>(
-            Runtime::ledger_contract_id(),
+        Runtime::call_applet::<()>(
+            Runtime::ledger_applet_id(),
             "mint".to_string(),
             Some(serialized_args),
         )?;
@@ -148,8 +148,8 @@ impl Ledger {
     /// Burn `amount` of token `symbol` from `account`.
     ///
     /// Decreases the balance of `account` for the given token by `amount`. This is a
-    /// side-effecting call; the Ledger contract performs the balance check and update.
-    /// Callers (e.g. the FT contract) should ensure the account has sufficient balance
+    /// side-effecting call; the Ledger applet performs the balance check and update.
+    /// Callers (e.g. the FT applet) should ensure the account has sufficient balance
     /// before invoking this method.
     ///
     /// # Arguments
@@ -174,8 +174,8 @@ impl Ledger {
             amount,
         })?;
 
-        Runtime::call_contract::<()>(
-            Runtime::ledger_contract_id(),
+        Runtime::call_applet::<()>(
+            Runtime::ledger_applet_id(),
             "burn".to_string(),
             Some(serialized_args),
         )?;

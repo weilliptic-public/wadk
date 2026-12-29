@@ -1,28 +1,28 @@
-//! Base agent helper for running single tasks via contract calls.
+//! Base agent helper for running single tasks via applet calls.
 
 use crate::{ai::agents::Model, runtime::Runtime};
 use anyhow::Result;
 use serde::Serialize;
 
-/// Helper for interacting with a base (single-task) agent contract.
+/// Helper for interacting with a base (single-task) agent applet.
 #[derive(Debug)]
 pub struct BaseAgentHelper {
-    contract_id: String,
+    applet_id: String,
 }
 
 impl BaseAgentHelper {
-    /// Creates a new [`BaseAgentHelper`] bound to the given agent contract.
+    /// Creates a new [`BaseAgentHelper`] bound to the given agent applet.
     ///
     /// # Arguments
     ///
-    /// * `contract_id` - The contract ID of the base agent to invoke.
-    pub fn new(contract_id: String) -> Self {
-        BaseAgentHelper { contract_id }
+    /// * `applet_id` - The applet ID of the base agent to invoke.
+    pub fn new(applet_id: String) -> Self {
+        BaseAgentHelper { applet_id }
     }
 }
 
 impl BaseAgentHelper {
-    /// Runs a single task by calling the agent contract's `run_task` entrypoint.
+    /// Runs a single task by calling the agent applet's `run_task` entrypoint.
     ///
     /// # Arguments
     ///
@@ -34,10 +34,10 @@ impl BaseAgentHelper {
     ///
     /// # Errors
     ///
-    /// Returns an error if the contract call fails or the response cannot be parsed.
+    /// Returns an error if the applet call fails or the response cannot be parsed.
     pub fn run_task(
         &self,
-        mcp_contract_addresses: Vec<String>,
+        mcp_applet_addresses: Vec<String>,
         server_names: Vec<String>,
         model: Model,
         model_key: Option<String>,
@@ -45,7 +45,9 @@ impl BaseAgentHelper {
     ) -> Result<String> {
         #[derive(Debug, Serialize)]
         struct RunTaskArgs {
-            mcp_contract_addresses: Vec<String>,
+            // The argument name `run_task` is deployed with.
+            #[serde(rename = "mcp_contract_addresses")]
+            mcp_applet_addresses: Vec<String>,
             server_names: Vec<String>,
             model: Model,
             model_key: Option<String>,
@@ -53,15 +55,15 @@ impl BaseAgentHelper {
         }
 
         let serialized_args = Some(serde_json::to_string(&RunTaskArgs {
-            mcp_contract_addresses,
+            mcp_applet_addresses,
             server_names,
             model,
             model_key,
             task_prompt,
         })?);
 
-        let resp = Runtime::call_contract::<String>(
-            self.contract_id.to_string(),
+        let resp = Runtime::call_applet::<String>(
+            self.applet_id.to_string(),
             "run_task".to_string(),
             serialized_args,
         )?;

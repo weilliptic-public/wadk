@@ -25,7 +25,7 @@ pub type SecuredSubgroup = Option<String>;
 /// whole expression: `Some(true)`/`Some(false)` when the caller definitely
 /// does or does not hold the required purpose, `None` when the check could
 /// not be completed (the group's Identity applet or key manager is missing,
-/// or a cross-contract call failed).
+/// or a cross-applet call failed).
 ///
 /// Combined with [`secured_and`]/[`secured_or`]/[`secured_not`] (three-valued,
 /// Kleene logic), and access is granted only when the whole expression comes
@@ -36,7 +36,7 @@ pub type SecuredSubgroup = Option<String>;
 pub type SecuredOutcome = Option<bool>;
 
 /// `lhs & rhs`. `rhs` is evaluated only when `lhs` has not already decided
-/// the result (`Some(false)`), so a decided `&` skips its cross-contract calls.
+/// the result (`Some(false)`), so a decided `&` skips its cross-applet calls.
 pub fn secured_and(lhs: SecuredOutcome, rhs: impl FnOnce() -> SecuredOutcome) -> SecuredOutcome {
     if lhs == Some(false) {
         return Some(false);

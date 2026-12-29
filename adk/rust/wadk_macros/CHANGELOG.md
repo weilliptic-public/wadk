@@ -10,6 +10,9 @@ for changes to the code these macros generate.
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** `#[smart_contract]` is now `#[applet]`.
+
 ## [0.1.2]
 
 No changes; released together with `wadk` 0.1.2.

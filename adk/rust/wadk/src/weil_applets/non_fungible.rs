@@ -1,4 +1,4 @@
-//! # Non-Fungible Token (NFT) contract (Ledger-backed)
+//! # Non-Fungible Token (NFT) applet (Ledger-backed)
 //!
 //! This module implements a simple NFT collection with ownership, per-token and
 //! global (“approve for all”) allowances, plus mint and transfer flows. It is

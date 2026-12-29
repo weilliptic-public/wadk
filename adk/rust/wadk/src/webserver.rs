@@ -85,7 +85,7 @@ impl WebServer {
     }
 
     /// The map key a file at `path` is stored under: the path's bytes in
-    /// lowercase RFC 4648 Base32 without padding, the encoding contract
+    /// lowercase RFC 4648 Base32 without padding, the encoding applet
     /// addresses use.
     ///
     /// Base32 is reversible, so two different paths can never share a key;

@@ -1,25 +1,25 @@
 //! # wadk
 //!
-//! The Rust SDK for **WeilChain**: write applets (smart contracts compiled to
-//! `wasm32-unknown-unknown` and executed by the WeilChain runtime), and call
+//! The Rust SDK for **WeilChain**: develop applets that compiled to
+//! `wasm32-unknown-unknown` and run on  the WeilChain runtime, and call
 //! them from native programs.
 //!
 //! An applet is a Rust struct holding its state plus an `impl` block annotated
-//! with `#[smart_contract]`. Every method marked `#[query]` or `#[mutate]`
+//! with `#[applet]`. Every method marked `#[query]` or `#[mutate]`
 //! becomes an exported WASM entry point; argument decoding, state
 //! loading/persisting and error propagation are generated for you by the
 //! macros in [`macros`].
 //!
 //! ```ignore
 //! use serde::{Deserialize, Serialize};
-//! use wadk::macros::{mutate, query, smart_contract, WeilType};
+//! use wadk::macros::{mutate, query, applet, WeilType};
 //!
 //! #[derive(Default, Serialize, Deserialize, WeilType)]
 //! pub struct Counter {
 //!     count: u64,
 //! }
 //!
-//! #[smart_contract]
+//! #[applet]
 //! impl Counter {
 //!     #[query]
 //!     pub fn get(&self) -> u64 {
@@ -44,17 +44,14 @@
 //!
 //! | Module | Purpose |
 //! |---|---|
-//! | [`macros`] | `#[smart_contract]`, `#[query]`, `#[mutate]`, `WeilType` and the other applet macros |
+//! | [`macros`] | `#[applet]`, `#[query]`, `#[mutate]`, `WeilType` and the other applet macros |
 //! | [`runtime`] | [`Runtime`](runtime::Runtime): caller, block info, cross-applet calls, logging |
 //! | [`collections`] | Persistent `WeilMap`, `WeilVec`, `WeilSet`, tries and chunked memory |
 //! | [`traits`] | [`WeilType`](traits::WeilType), the bound for anything stored in state |
 //! | [`errors`] | [`WeilError`](errors::WeilError), the error type returned to callers |
-//! | [`contracts`] | Reference fungible / non-fungible tokens and WRC-734 key management |
-//! | [`claim`] | [`AttestInfo`](claim::AttestInfo), a Gazette claim about a wallet |
+//! | [`weil-applets`] | Reference fungible / non-fungible tokens and WRC-734 key management |
 //! | [`secured`] | Types used by the `#[secured_*]` / `#[tenancy_*]` authorization macros |
 //! | [`http`], [`idempod`] | HTTP outcalls from an applet |
-//! | [`ledger`], [`event`], [`db`], [`config`] | Platform ledgers, events, DB outcalls, secrets |
-//! | [`s3`], [`sqs`], [`mcp`], [`crm`], [`datadog`] | Clients for external services |
 //! | [`ai`] | Agent and flow-registry helpers |
 //! | [`basicutils`], [`utils`] | Key validation and padding, input cleanup, JSON-RPC and time helpers |
 //! | [`webserver`] | Serving static web assets from applet state |
@@ -77,11 +74,7 @@ pub mod claim;
 /// Persistent `WeilMap`, `WeilVec`, `WeilSet`, tries and chunked memory.
 pub mod collections;
 pub mod config;
-pub mod contracts;
-/// Salesforce CRM client (CRUD, SOQL queries, describe) via host calls.
-pub mod crm;
-pub mod datadog;
-pub mod db;
+pub mod weil-applets;
 pub mod errors;
 /// Event support for applets: the `emit!` macro and event defaults.
 pub mod event;
@@ -89,22 +82,15 @@ pub mod event;
 pub mod http;
 /// Request and response types for HTTP outcalls.
 pub mod idempod;
-pub mod ledger;
-/// Wire types for the S3 and SQS clients.
-pub mod mcp;
 pub mod runtime;
-/// Amazon S3-compatible object storage operations via host calls.
-pub mod s3;
 pub mod secured;
-/// Amazon SQS operations via host calls.
-pub mod sqs;
 pub mod traits;
 pub mod utils;
 #[cfg(feature = "wallet")]
 pub mod wallet;
 pub mod webserver;
 
-/// The applet macros: `#[smart_contract]`, `#[query]`, `#[mutate]`,
+/// The applet macros: `#[applet]`, `#[query]`, `#[mutate]`,
 /// `#[derive(WeilType)]`, `#[secured_*]`, `#[tenancy_*]` and the rest.
 pub mod macros {
     pub use wadk_macros::*;

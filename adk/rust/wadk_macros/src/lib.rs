@@ -6,7 +6,7 @@
 //! | Macro | Applies to | Effect |
 //! |---|---|---|
 //! | `#[derive(WeilType)]` | state structs/enums | Marks a type as storable in applet state |
-//! | `#[smart_contract]` | the applet's `impl` block | Generates the WASM exports for every annotated method |
+//! | `#[applet]` | the applet's `impl` block | Generates the WASM exports for every annotated method |
 //! | `#[constructor]` | an associated fn returning `Self` | Becomes the `init` export |
 //! | `#[query]`, `#[query(stream)]`, `#[query(plottable)]` | `&self` methods | Read-only exports |
 //! | `#[mutate]` | `&mut self` methods | State-changing exports |
@@ -18,9 +18,8 @@
 
 extern crate proc_macro;
 use contract::{
-    impl_smart_contract_callback_macro, impl_smart_contract_constructor_macro,
-    impl_smart_contract_macro, impl_smart_contract_mutate_macro, impl_smart_contract_query_macro,
-    impl_smart_contract_xpod_macro,
+    impl_applet_callback_macro, impl_applet_constructor_macro, impl_applet_macro,
+    impl_applet_mutate_macro, impl_applet_query_macro, impl_applet_xpod_macro,
 };
 use event::impl_event_macro;
 use proc_macro::TokenStream;
@@ -28,8 +27,8 @@ use syn::{parse, parse_macro_input, DeriveInput, ImplItemFn, ItemImpl, ItemStruc
 use weil_type::impl_weil_type_derive;
 
 use crate::contract::{
-    impl_smart_contract_secured_macro, impl_smart_contract_tenancy_macro, QueryOpaqueKind,
-    SecuredExpr, SecuredPurpose,
+    impl_applet_secured_macro, impl_applet_tenancy_macro, QueryOpaqueKind, SecuredExpr,
+    SecuredPurpose,
 };
 
 mod contract;
@@ -49,32 +48,32 @@ pub fn weil_type_derive(input: TokenStream) -> TokenStream {
 /// `#[callback]`, plus the allocator and method-kind exports the runtime needs.
 /// Without a `#[constructor]`, `init` uses `Default::default()`.
 #[proc_macro_attribute]
-pub fn smart_contract(_attr: TokenStream, item: TokenStream) -> TokenStream {
-    let impl_smart_contract = match parse::<ItemImpl>(item) {
+pub fn applet(_attr: TokenStream, item: TokenStream) -> TokenStream {
+    let impl_applet = match parse::<ItemImpl>(item) {
         Ok(syntax_tree) => syntax_tree,
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
-    impl_smart_contract_macro(impl_smart_contract)
+    impl_applet_macro(impl_applet)
 }
 
 /// Marks a `&mut self` method as a state-changing export. Must be inside a
-/// `#[smart_contract]` impl.
+/// `#[applet]` impl.
 #[proc_macro_attribute]
 pub fn mutate(_attr: TokenStream, item: TokenStream) -> TokenStream {
-    let smart_contract_mutate_method = match parse::<ImplItemFn>(item) {
+    let applet_mutate_method = match parse::<ImplItemFn>(item) {
         Ok(syntax_tree) => syntax_tree,
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
-    impl_smart_contract_mutate_macro(smart_contract_mutate_method)
+    impl_applet_mutate_macro(applet_mutate_method)
 }
 
 /// Marks a `&self` method as a read-only export. `#[query(stream)]` and
 /// `#[query(plottable)]` are for methods returning a `ByteStream` or `Plottable`.
 #[proc_macro_attribute]
 pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let smart_contract_query_method = match parse::<ImplItemFn>(item) {
+    let applet_query_method = match parse::<ImplItemFn>(item) {
         Ok(syntax_tree) => syntax_tree,
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
@@ -97,7 +96,7 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 
     parse_macro_input!(attr with query_parser);
 
-    impl_smart_contract_query_macro(smart_contract_query_method, query_opaque_kind)
+    impl_applet_query_macro(applet_query_method, query_opaque_kind)
 }
 
 fn parse_secured_expr(attr: TokenStream) -> syn::Result<SecuredExpr> {
@@ -121,12 +120,12 @@ fn parse_secured_expr(attr: TokenStream) -> syn::Result<SecuredExpr> {
 /// `(!x1) | (x2 & x3)`. Each literal is split on `.` —
 /// last segment is `group`, the rest joined by `_` is `sub_group`; no `.`
 /// means org-level. Fixed per decorator invocation, so different methods on
-/// the same contract can each pin a different expression.
+/// the same applet can each pin a different expression.
 ///
 /// Evaluated short-circuit, left to right, exactly like the equivalent Rust
 /// `&&`/`||` expression would be — a candidate on the losing side of an
 /// already-decided `&&`/`||` is never even queried, so putting your cheapest
-/// or most-likely-to-pass check first can save a cross-contract call.
+/// or most-likely-to-pass check first can save a cross-applet call.
 ///
 /// `!"x"` means the caller does *not* hold the required purpose in `x` (for
 /// `#[secured_admin]`, an Execution-only key in `x` still counts as "not").
@@ -164,7 +163,7 @@ fn parse_secured_expr(attr: TokenStream) -> syn::Result<SecuredExpr> {
 /// two are separate mechanisms for separate situations, never combined on
 /// one method.
 ///
-/// Generated by `contract::impl_smart_contract_secured_macro`.
+/// Generated by `contract::impl_applet_secured_macro`.
 #[proc_macro_attribute]
 pub fn secured_user(attr: TokenStream, item: TokenStream) -> TokenStream {
     let expr = match parse_secured_expr(attr) {
@@ -172,17 +171,17 @@ pub fn secured_user(attr: TokenStream, item: TokenStream) -> TokenStream {
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
-    let smart_contract_method = match parse::<ImplItemFn>(item) {
+    let applet_method = match parse::<ImplItemFn>(item) {
         Ok(syntax_tree) => syntax_tree,
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
-    impl_smart_contract_secured_macro(SecuredPurpose::Execution, expr, smart_contract_method)
+    impl_applet_secured_macro(SecuredPurpose::Execution, expr, applet_method)
 }
 
 /// Requires `Management` only. Same expression syntax as [`secured_user`]
 /// (see its doc comment for the grammar and a worked example). See
-/// `contract::impl_smart_contract_secured_macro`.
+/// `contract::impl_applet_secured_macro`.
 #[proc_macro_attribute]
 pub fn secured_admin(attr: TokenStream, item: TokenStream) -> TokenStream {
     let expr = match parse_secured_expr(attr) {
@@ -190,12 +189,12 @@ pub fn secured_admin(attr: TokenStream, item: TokenStream) -> TokenStream {
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
-    let smart_contract_method = match parse::<ImplItemFn>(item) {
+    let applet_method = match parse::<ImplItemFn>(item) {
         Ok(syntax_tree) => syntax_tree,
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
-    impl_smart_contract_secured_macro(SecuredPurpose::Management, expr, smart_contract_method)
+    impl_applet_secured_macro(SecuredPurpose::Management, expr, applet_method)
 }
 
 fn check_no_tenancy_args(attr: TokenStream, name: &str) -> syn::Result<()> {
@@ -228,12 +227,12 @@ pub fn tenancy_user(attr: TokenStream, item: TokenStream) -> TokenStream {
         return proc_macro::TokenStream::from(err.to_compile_error());
     }
 
-    let smart_contract_method = match parse::<ImplItemFn>(item) {
+    let applet_method = match parse::<ImplItemFn>(item) {
         Ok(syntax_tree) => syntax_tree,
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
-    impl_smart_contract_tenancy_macro(SecuredPurpose::Execution, smart_contract_method)
+    impl_applet_tenancy_macro(SecuredPurpose::Execution, applet_method)
 }
 
 /// Requires `Management` only. Same parameter-mode resolution and
@@ -244,31 +243,31 @@ pub fn tenancy_admin(attr: TokenStream, item: TokenStream) -> TokenStream {
         return proc_macro::TokenStream::from(err.to_compile_error());
     }
 
-    let smart_contract_method = match parse::<ImplItemFn>(item) {
+    let applet_method = match parse::<ImplItemFn>(item) {
         Ok(syntax_tree) => syntax_tree,
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
-    impl_smart_contract_tenancy_macro(SecuredPurpose::Management, smart_contract_method)
+    impl_applet_tenancy_macro(SecuredPurpose::Management, applet_method)
 }
 
 /// Marks a method that initiates a cross-pod call; its result is delivered to
 /// the matching `#[callback]` method.
 #[proc_macro_attribute]
 pub fn xpod(_attr: TokenStream, item: TokenStream) -> TokenStream {
-    let smart_contract_query_method = match parse::<ImplItemFn>(item) {
+    let applet_query_method = match parse::<ImplItemFn>(item) {
         Ok(syntax_tree) => syntax_tree,
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
-    impl_smart_contract_xpod_macro(smart_contract_query_method)
+    impl_applet_xpod_macro(applet_query_method)
 }
 
 /// Marks the callback for an `#[xpod]` method `name`. It must be called
 /// `name_callback` and take `(xpod_id: String, result: Result<T, String>)`.
 #[proc_macro_attribute]
 pub fn callback(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let smart_contract_query_method = match parse::<ImplItemFn>(item) {
+    let applet_query_method = match parse::<ImplItemFn>(item) {
         Ok(syntax_tree) => syntax_tree,
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
@@ -294,19 +293,19 @@ pub fn callback(attr: TokenStream, item: TokenStream) -> TokenStream {
         );
     };
 
-    impl_smart_contract_callback_macro(smart_contract_query_method, path.to_string())
+    impl_applet_callback_macro(applet_query_method, path.to_string())
 }
 
 /// Marks the associated function (no receiver) that builds the initial
 /// applet state; it becomes the `init` export.
 #[proc_macro_attribute]
 pub fn constructor(_attr: TokenStream, item: TokenStream) -> TokenStream {
-    let smart_contract_constructor = match parse::<ImplItemFn>(item) {
+    let applet_constructor = match parse::<ImplItemFn>(item) {
         Ok(syntax_tree) => syntax_tree,
         Err(err) => return proc_macro::TokenStream::from(err.to_compile_error()),
     };
 
-    impl_smart_contract_constructor_macro(smart_contract_constructor)
+    impl_applet_constructor_macro(applet_constructor)
 }
 
 /// Declares an event type published through the given publisher applet

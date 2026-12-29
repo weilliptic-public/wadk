@@ -22,7 +22,7 @@ impl QueryOpaqueKind {
 }
 
 #[derive(Debug, Clone, Copy)]
-enum SmartContractMethodAnnotationKind {
+enum AppletMethodAnnotationKind {
     Mutation,
     Query,
     QueryStream,
@@ -30,14 +30,14 @@ enum SmartContractMethodAnnotationKind {
     Constructor(bool), // is_async
 }
 
-impl std::fmt::Display for SmartContractMethodAnnotationKind {
+impl std::fmt::Display for AppletMethodAnnotationKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            SmartContractMethodAnnotationKind::Mutation => "mutate",
-            SmartContractMethodAnnotationKind::Query => "query",
-            SmartContractMethodAnnotationKind::QueryStream => "query_stream",
-            SmartContractMethodAnnotationKind::QueryPlottable => "query_plottable",
-            SmartContractMethodAnnotationKind::Constructor(_) => "mutate",
+            AppletMethodAnnotationKind::Mutation => "mutate",
+            AppletMethodAnnotationKind::Query => "query",
+            AppletMethodAnnotationKind::QueryStream => "query_stream",
+            AppletMethodAnnotationKind::QueryPlottable => "query_plottable",
+            AppletMethodAnnotationKind::Constructor(_) => "mutate",
         })
     }
 }
@@ -355,7 +355,7 @@ fn wasm_inteface_template(
     args_struct_name: &Ident,
     method_args: Vec<&Ident>,
     method_arg_types: Vec<&Type>,
-    method_annotation_kind: SmartContractMethodAnnotationKind,
+    method_annotation_kind: AppletMethodAnnotationKind,
     macro_name: String,
     is_async: bool,
 ) -> Option<TokenStream> {
@@ -416,7 +416,7 @@ fn wasm_inteface_template(
     };
 
     match method_annotation_kind {
-        SmartContractMethodAnnotationKind::Mutation => {
+        AppletMethodAnnotationKind::Mutation => {
             let core_method_name =
                 Ident::new(&format!("{}_core", method_name_str), Span::call_site());
             let method_call_expr = method_call_expr(method_name, method_args);
@@ -444,9 +444,9 @@ fn wasm_inteface_template(
                 }
             })
         }
-        SmartContractMethodAnnotationKind::Query
-        | SmartContractMethodAnnotationKind::QueryStream
-        | SmartContractMethodAnnotationKind::QueryPlottable => {
+        AppletMethodAnnotationKind::Query
+        | AppletMethodAnnotationKind::QueryStream
+        | AppletMethodAnnotationKind::QueryPlottable => {
             let core_method_name =
                 Ident::new(&format!("{}_core", method_name_str), Span::call_site());
             let method_call_expr = method_call_expr(method_name, method_args);
@@ -474,7 +474,7 @@ fn wasm_inteface_template(
                 }
             })
         }
-        SmartContractMethodAnnotationKind::Constructor(is_async) => {
+        AppletMethodAnnotationKind::Constructor(is_async) => {
             let init_call_expr = classmethod_call_expr(struct_path, method_name, method_args);
             let (method_call_control_flow, _) = try_method_call_or_return_control_flow(
                 method_name,
@@ -562,18 +562,18 @@ pub fn impl_smart_contract_macro(impl_smart_contract: ItemImpl) -> proc_macro::T
 
         let method_annotation_kind =
             if macro_name == "mutate" || macro_name == "xpod" || macro_name == "callback" {
-                SmartContractMethodAnnotationKind::Mutation
+                AppletMethodAnnotationKind::Mutation
             } else if macro_name == "query" {
                 if let Some(macro_arg) = macro_arg {
                     if macro_arg == "stream" {
-                        SmartContractMethodAnnotationKind::QueryStream
+                        AppletMethodAnnotationKind::QueryStream
                     } else if macro_arg == "plottable" {
-                        SmartContractMethodAnnotationKind::QueryPlottable
+                        AppletMethodAnnotationKind::QueryPlottable
                     } else {
-                        SmartContractMethodAnnotationKind::Query
+                        AppletMethodAnnotationKind::Query
                     }
                 } else {
-                    SmartContractMethodAnnotationKind::Query
+                    AppletMethodAnnotationKind::Query
                 }
             } else if macro_name == "constructor" {
                 if let Some(previous_span) = has_constructor {
@@ -588,7 +588,7 @@ pub fn impl_smart_contract_macro(impl_smart_contract: ItemImpl) -> proc_macro::T
                     has_constructor = Some(method);
                 }
 
-                SmartContractMethodAnnotationKind::Constructor(is_async)
+                AppletMethodAnnotationKind::Constructor(is_async)
             } else {
                 continue;
             };

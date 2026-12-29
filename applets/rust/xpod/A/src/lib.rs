@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
-use weil_macros::{callback, constructor, query, smart_contract, xpod, WeilType};
-use weil_rs::runtime::Runtime;
+use wadk::macros::{callback, constructor, query, smart_contract, xpod, WeilType};
+use wadk::runtime::Runtime;
 
 trait A {
     fn new() -> Result<Self, String>

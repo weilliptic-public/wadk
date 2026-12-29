@@ -1,0 +1,81 @@
+[package]
+name = "wadk"
+description = "Rust SDK for WeilChain: write applets (WASM smart contracts) and call them from native clients"
+readme = "README.md"
+documentation = "https://docs.rs/wadk"
+keywords = ["weilchain", "wasm", "smart-contract", "blockchain", "sdk"]
+categories = ["wasm", "cryptography::cryptocurrencies", "api-bindings"]
+include = ["src/**/*.rs", "examples/**/*.rs", "README.md", "CHANGELOG.md", "LICENSE"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lib]
+name = "wadk"
+
+[features]
+default = []
+# The off-chain client (`wadk::wallet`) for signing and submitting
+# transactions. Native only; applets built for wasm32 leave it off.
+wallet = [
+    "dep:bip32",
+    "dep:bytes",
+    "dep:flate2",
+    "dep:futures-util",
+    "dep:hex",
+    "dep:k256",
+    "dep:reqwest",
+    "dep:sha2",
+    "dep:tokio",
+    "dep:url",
+    "dep:uuid",
+    "dep:zeroize",
+]
+
+[dependencies]
+wadk-macros.workspace = true
+anyhow.workspace = true
+async-executor.workspace = true
+base32.workspace = true
+bytesize.workspace = true
+futures-lite.workspace = true
+mime_guess.workspace = true
+rustc-hash.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+bip32 = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
+flate2 = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
+k256 = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[package.metadata.docs.rs]
+# Document the applet SDK for wasm32 and the wallet client for the host.
+all-features = true
+default-target = "wasm32-unknown-unknown"
+targets = ["wasm32-unknown-unknown", "x86_64-unknown-linux-gnu"]
+
+# A wasm32-only applet: build it with `--target wasm32-unknown-unknown`.
+[[example]]
+name = "counter"
+crate-type = ["cdylib"]
+test = false
+
+[lints]
+workspace = true

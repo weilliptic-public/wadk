@@ -1,10 +1,10 @@
 //! Step agent smart contract: runs a state-machine flow with named steps (A–E) and resumable execution.
 
 use serde::{Deserialize, Serialize};
-use weil_macros::{WeilType, constructor, mutate, query, smart_contract};
-use weil_rs::{ai::agents::{Model, base::BaseAgentHelper, flow_registry::FlowRegistry}};
+use wadk::macros::{WeilType, constructor, mutate, query, smart_contract};
+use wadk::{ai::agents::{Model, base::BaseAgentHelper, flow_registry::FlowRegistry}};
 use std::collections::BTreeMap;
-use weil_rs::runtime::Runtime;
+use wadk::runtime::Runtime;
 
 const BASE_AGENT_HELPER_NAME: &str = "base_agent_helper::weil";
 const FLOW_REGISTRY_NAME: &str = "flow_registry::weil";
@@ -93,7 +93,7 @@ pub struct StepAgentContractState {
     handlers: BTreeMap<Step, Box<dyn State>>,
 }
 
-impl weil_rs::traits::WeilType for StepAgentContractState {}
+impl wadk::traits::WeilType for StepAgentContractState {}
 
 #[smart_contract]
 impl StepAgent for StepAgentContractState {

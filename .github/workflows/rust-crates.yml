@@ -32,26 +32,26 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
 
-      # weil-rs, weil-macros and weil-contracts are for wasm32 applets.
-      - name: Clippy (applet crates, wasm32)
-        run: cargo clippy -p weil-rs -p weil-macros -p weil-contracts --all-targets --target wasm32-unknown-unknown
-      - name: Clippy (weil-wallet)
-        run: cargo clippy -p weil-wallet --all-targets
+      # wadk's applet modules are for wasm32; its `wallet` feature is native.
+      - name: Clippy (applet, wasm32)
+        run: cargo clippy -p wadk -p wadk-macros --all-targets --target wasm32-unknown-unknown
+      - name: Clippy (wallet)
+        run: cargo clippy -p wadk --features wallet --all-targets
 
       - name: Build example applet (wasm32)
-        run: cargo build -p weil-rs --example counter --target wasm32-unknown-unknown --release
+        run: cargo build -p wadk --example counter --target wasm32-unknown-unknown --release
 
       # Unit, integration and doc tests. The `counter` example is a
       # wasm32-only applet, so it is built above instead of here.
       - name: Tests
-        run: cargo test --workspace --lib --tests
+        run: cargo test --workspace --all-features --lib --tests
       - name: Doc tests
-        run: cargo test --workspace --doc
+        run: cargo test --workspace --all-features --doc
 
-      - name: Docs (applet crates, wasm32)
-        run: cargo doc -p weil-rs -p weil-macros -p weil-contracts --no-deps --target wasm32-unknown-unknown
-      - name: Docs (weil-wallet)
-        run: cargo doc -p weil-wallet --no-deps
+      - name: Docs (applet, wasm32)
+        run: cargo doc -p wadk -p wadk-macros --no-deps --target wasm32-unknown-unknown
+      - name: Docs (wallet)
+        run: cargo doc -p wadk --features wallet --no-deps
 
       - name: Package
         run: cargo package --workspace
@@ -76,5 +76,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: adk/rust
-      - run: cargo check -p weil-rs -p weil-contracts --target wasm32-unknown-unknown
-      - run: cargo check -p weil-wallet
+      - run: cargo check -p wadk --target wasm32-unknown-unknown
+      - run: cargo check -p wadk --features wallet

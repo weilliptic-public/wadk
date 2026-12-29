@@ -4,9 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-weil_rs        = { workspace = true }
-weil_contracts = { workspace = true }
-weil_wallet    = { workspace = true }
+wadk = { workspace = true, features = ["wallet"] }
 
 anyhow = "1.0.98"
 getrandom = { version = "0.3", features = ["wasm_js"] }

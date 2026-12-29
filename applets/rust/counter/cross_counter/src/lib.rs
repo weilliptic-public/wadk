@@ -1,7 +1,7 @@
 mod counter;
 
 use serde::{Deserialize, Serialize};
-use weil_macros::{constructor, mutate, query, smart_contract, WeilType};
+use wadk::macros::{constructor, mutate, query, smart_contract, WeilType};
 use crate::counter::Counter;
 
 

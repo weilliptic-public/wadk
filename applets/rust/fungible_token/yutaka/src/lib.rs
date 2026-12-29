@@ -1,7 +1,7 @@
 
 use serde::{Deserialize, Serialize};
-use weil_contracts::fungible::FungibleToken;
-use weil_macros::{constructor, mutate, query, smart_contract, WeilType};
+use wadk::contracts::fungible::FungibleToken;
+use wadk::macros::{constructor, mutate, query, smart_contract, WeilType};
 
 
 trait Yutaka {

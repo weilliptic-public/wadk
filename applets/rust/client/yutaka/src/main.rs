@@ -1,6 +1,6 @@
 use serde::Serialize;
-use weil_rs::errors::WeilError;
-use weil_wallet::{
+use wadk::errors::WeilError;
+use wadk::wallet::{
     contract::ContractId,
     wallet::Wallet,
     WeilClient, WeilContractClient,

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
-use weil_macros::{WeilType, constructor, mutate, query, smart_contract};
-use weil_rs::runtime::Runtime;
-use weil_rs::ai::agents::{base::BaseAgentHelper, Model};
+use wadk::macros::{WeilType, constructor, mutate, query, smart_contract};
+use wadk::runtime::Runtime;
+use wadk::ai::agents::{base::BaseAgentHelper, Model};
 
 
 const BASE_AGENT_HELPER_NAME: &str = "base_agent_helper::weil";

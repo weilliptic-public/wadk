@@ -6,6 +6,12 @@ to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.2]
+
+### Fixed
+- The documentation builds on docs.rs again. It is now built for the host with
+  every feature on, because `wallet` does not compile for wasm32.
+
 ## [0.1.0]
 
 First release. `wadk` combines the `weil-rs`, `weil-macros`,

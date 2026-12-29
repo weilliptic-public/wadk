@@ -66,10 +66,10 @@ zeroize = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [package.metadata.docs.rs]
-# Document the applet SDK for wasm32 and the wallet client for the host.
+# `wallet` does not build for wasm32, and features cannot be set per target.
+# The applet modules are the same on every target, so the host documents all.
 all-features = true
-default-target = "wasm32-unknown-unknown"
-targets = ["wasm32-unknown-unknown", "x86_64-unknown-linux-gnu"]
+targets = ["x86_64-unknown-linux-gnu"]
 
 # A wasm32-only applet: build it with `--target wasm32-unknown-unknown`.
 [[example]]

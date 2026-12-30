@@ -1,6 +1,6 @@
 use serde_json;
 use std::collections::HashMap;
-use weil_rs::http::{HttpClient, HttpMethod};
+use wadk::http::{HttpClient, HttpMethod};
 
 /// Job management functions for Databricks
 pub struct JobClient {

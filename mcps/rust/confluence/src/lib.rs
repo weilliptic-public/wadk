@@ -21,7 +21,7 @@ use page_body_types::{CellAttrs, Content, Document, Node, TableAttrs};
 use responses::{CreateBlogPostResponse, CreatePageResponse};
 use serde_json::{Value, json};
 use types::*;
-use weil_rs::runtime::Runtime;
+use wadk::runtime::Runtime;
 
 use std::collections::{BTreeMap, HashMap};
 use std::u64;
@@ -29,9 +29,9 @@ use std::u64;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use serde::{Deserialize, Serialize};
-use weil_macros::{WeilType, constructor, mutate, query, smart_contract};
-use weil_rs::config::Secrets;
-use weil_rs::http::{HttpClient, HttpMethod};
+use wadk::macros::{WeilType, constructor, mutate, query, applet};
+use wadk::config::Secrets;
+use wadk::http::{HttpClient, HttpMethod};
 
 /// Constants used for API requests and content formatting.
 ///
@@ -462,9 +462,9 @@ async fn get_imfs_file_content(file_descriptor: String) -> Result<String, String
 
     // this will get the address of the imfs deployed on this pod
     // SAFETY: `imfs` is a systemic applet
-    let contract_addr = Runtime::contract_id_for_name("imfs").unwrap();
+    let contract_addr = Runtime::applet_id_for_name("imfs").unwrap();
 
-    let file_content = Runtime::call_contract::<String>(
+    let file_content = Runtime::call_applet::<String>(
         contract_addr,                               //address of imfs
         "read".to_string(),                          //method to call
         Some(serde_json::to_string(&args).unwrap()), //serialized args
@@ -925,7 +925,7 @@ fn create_table_node(headers: Vec<String>, rows: Vec<Vec<Value>>) -> Result<Node
     })
 }
 
-#[smart_contract]
+#[applet]
 impl Confluence for ConfluenceContractState {
     /// Initialize `ConfluenceContractState` with an empty `Secrets<ConfluenceConfig>`.
     #[constructor]

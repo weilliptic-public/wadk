@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
-use weil_macros::{constructor, mutate, query, smart_contract, WeilType};
-use weil_rs::collections::map::WeilMap;
-use weil_rs::collections::WeilId;
-use weil_rs::config::Secrets;
-use weil_rs::http::{HttpClient, HttpMethod};
-use weil_rs::runtime::Runtime;
+use wadk::macros::{constructor, mutate, query, applet, WeilType};
+use wadk::collections::map::WeilMap;
+use wadk::collections::WeilId;
+use wadk::config::Secrets;
+use wadk::http::{HttpClient, HttpMethod};
+use wadk::runtime::Runtime;
 use std::collections::{BTreeMap, HashMap};
 
 /// Configuration struct for connecting to Google BigQuery.
@@ -207,7 +207,7 @@ impl BigQueryContractState {
     }
 }
 
-#[smart_contract]
+#[applet]
 impl BigQuery for BigQueryContractState {
     /// Initializes a new BigQuery smart contract state with empty secrets.
     #[constructor]

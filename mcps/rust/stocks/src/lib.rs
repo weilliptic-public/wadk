@@ -3,10 +3,10 @@ use serde::{Deserialize, Serialize};
 use serde_json;
 use std::collections::HashMap;
 use urlencoding::{decode, encode};
-use weil_macros::{WeilType, constructor, query, smart_contract};
-use weil_rs::collections::plottable::Plottable;
-use weil_rs::config::Secrets;
-use weil_rs::http::{HttpClient, HttpMethod};
+use wadk::macros::{WeilType, constructor, query, applet};
+use wadk::collections::plottable::Plottable;
+use wadk::config::Secrets;
+use wadk::http::{HttpClient, HttpMethod};
 
 /// Gets the current timestamp in milliseconds from the timestamp API.
 /// Returns the timestamp as a u64 value.
@@ -243,7 +243,7 @@ pub struct StocksContractState {
     secrets: Secrets<StocksConfig>,
 }
 
-#[smart_contract]
+#[applet]
 impl Stocks for StocksContractState {
     #[constructor]
     fn new() -> Result<Self, String>

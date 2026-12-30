@@ -24,7 +24,7 @@
 //! ```
 
 use serde::{Deserialize, Serialize};
-use weil_macros::{WeilType, constructor, query, smart_contract};
+use wadk::macros::{WeilType, constructor, query, applet};
 
 /// Public MCP trait surface for basic integer arithmetic.
 ///
@@ -77,7 +77,7 @@ pub struct ArithmeticContractState {
     // define your contract state here!
 }
 
-#[smart_contract]
+#[applet]
 impl Arithmetic for ArithmeticContractState {
     /// Initialize an empty arithmetic contract.
     ///

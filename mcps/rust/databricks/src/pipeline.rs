@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json;
 use std::collections::HashMap;
-use weil_rs::http::{HttpClient, HttpMethod};
+use wadk::http::{HttpClient, HttpMethod};
 
 #[derive(Debug)]
 pub struct PipelineClient {

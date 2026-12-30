@@ -1,8 +1,6 @@
 
 use serde::{Deserialize, Serialize};
-use weil_macros::{constructor, mutate, query, smart_contract, WeilType};
-use weil_rs::collections::streaming::ByteStream;
-use weil_rs::config::ConfigManager;
+use wadk::macros::{constructor, mutate, query, applet, WeilType};
 
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -56,7 +54,7 @@ pub struct TwilioContractState {
     // define your contract state here!
 }
 
-#[smart_contract]
+#[applet]
 impl Twilio for TwilioContractState {
     #[constructor]
     fn new() -> Result<Self, String>

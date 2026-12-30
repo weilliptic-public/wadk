@@ -1,6 +1,6 @@
 use serde_json;
 use std::collections::HashMap;
-use weil_rs::http::{HttpClient, HttpMethod};
+use wadk::http::{HttpClient, HttpMethod};
 
 /// Cluster management operations for Databricks
 pub struct ClusterClient {

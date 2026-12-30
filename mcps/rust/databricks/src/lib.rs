@@ -1,7 +1,7 @@
 
 use serde::{Deserialize, Serialize};
-use weil_macros::{constructor, query, smart_contract, WeilType};
-use weil_rs::config::Secrets;
+use wadk::macros::{constructor, query, applet, WeilType};
+use wadk::config::Secrets;
 
 mod auth;
 mod sql;
@@ -106,7 +106,7 @@ pub struct DatabricksContractState {
     secrets: Secrets<DatabricksConfig>,
 }
 
-#[smart_contract]
+#[applet]
 impl Databricks for DatabricksContractState {
     #[constructor]
     fn new() -> Result<Self, String>

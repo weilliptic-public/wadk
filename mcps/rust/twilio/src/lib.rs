@@ -8,7 +8,7 @@
 //! - **Auth**: HTTP Basic auth using `account_sid:auth_token` (Base64-encoded).
 //! - **Base URL**: `https://api.twilio.com/2010-04-01/Accounts/{AccountSid}`
 //! - **State & Secrets**: Credentials are stored via `Secrets<TwilioConfig>`.
-//! - **Transport**: Uses `weil_rs::http::HttpClient` for HTTP requests.
+//! - **Transport**: Uses `wadk::http::HttpClient` for HTTP requests.
 //! - **MCP Surface**: The `tools()` method exposes JSON tool specs for agentic use;
 //!   `prompts()` is a placeholder for future prompt templates.
 //!
@@ -25,9 +25,9 @@
 use base64::{Engine as _, engine::general_purpose};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use weil_macros::{WeilType, constructor, mutate, query, smart_contract};
-use weil_rs::config::Secrets;
-use weil_rs::http::{HttpClient, HttpMethod};
+use wadk::macros::{WeilType, constructor, mutate, query, applet};
+use wadk::config::Secrets;
+use wadk::http::{HttpClient, HttpMethod};
 
 /// Twilio credentials and default sender configuration.
 ///
@@ -177,7 +177,7 @@ impl TwilioContractState {
     }
 }
 
-#[smart_contract]
+#[applet]
 impl Twilio for TwilioContractState {
     /// Initialize an empty contract state with a new `Secrets<TwilioConfig>` container.
     #[constructor]

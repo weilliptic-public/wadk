@@ -15,9 +15,7 @@ dependencies = [
  "anyhow",
  "serde",
  "serde_json",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
+ "wadk",
 ]
 
 [[package]]
@@ -39,18 +37,6 @@ name = "async-task"
 version = "4.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8b75356056920673b02621b35afd0f7dda9306d03c79a30f5c56c44cf256e3de"
-
-[[package]]
-name = "aurora"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
-]
 
 [[package]]
 name = "autocfg"
@@ -77,9 +63,7 @@ dependencies = [
  "anyhow",
  "serde",
  "serde_json",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
+ "wadk",
 ]
 
 [[package]]
@@ -115,9 +99,7 @@ dependencies = [
  "base64",
  "serde",
  "serde_json",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
+ "wadk",
 ]
 
 [[package]]
@@ -135,21 +117,7 @@ dependencies = [
  "serde",
  "serde_json",
  "urlencoding",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
-]
-
-[[package]]
-name = "datadog"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
+ "wadk",
 ]
 
 [[package]]
@@ -257,54 +225,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336"
 
 [[package]]
-name = "s3"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
-]
-
-[[package]]
-name = "salesforce"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
-]
-
-[[package]]
-name = "sap_hana"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
-]
-
-[[package]]
-name = "secured_aurora"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
-]
-
-[[package]]
 name = "serde"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -355,9 +275,7 @@ dependencies = [
  "base64",
  "serde",
  "serde_json",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
+ "wadk",
 ]
 
 [[package]]
@@ -374,22 +292,7 @@ dependencies = [
  "chrono",
  "serde",
  "serde_json",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
-]
-
-[[package]]
-name = "sqs"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "serde",
- "serde_json",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
+ "wadk",
 ]
 
 [[package]]
@@ -401,9 +304,7 @@ dependencies = [
  "serde",
  "serde_json",
  "urlencoding",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
+ "wadk",
 ]
 
 [[package]]
@@ -445,9 +346,7 @@ dependencies = [
  "base64",
  "serde",
  "serde_json",
- "weil-contracts",
- "weil-macros",
- "weil-rs",
+ "wadk",
 ]
 
 [[package]]
@@ -469,29 +368,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "daf8dba3b7eb870caf1ddeed7bc9d2a049f3cfdfae7cb521b087cc33ae4c49da"
 
 [[package]]
-name = "weil-contracts"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "thiserror",
- "weil-macros",
- "weil-rs",
-]
-
-[[package]]
-name = "weil-macros"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn",
-]
-
-[[package]]
-name = "weil-rs"
-version = "0.1.0"
+name = "wadk"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "async-executor",
@@ -503,6 +381,16 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "wadk-macros",
+]
+
+[[package]]
+name = "wadk-macros"
+version = "0.2.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]

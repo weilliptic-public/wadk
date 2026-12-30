@@ -1,9 +1,9 @@
 use base64::{Engine as _, engine::general_purpose};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use weil_macros::{WeilType, constructor, query, smart_contract};
-use weil_rs::config::Secrets;
-use weil_rs::http::{HttpClient, HttpMethod};
+use wadk::macros::{WeilType, constructor, query, applet};
+use wadk::config::Secrets;
+use wadk::http::{HttpClient, HttpMethod};
 
 mod structs;
 use structs::*;
@@ -318,7 +318,7 @@ impl ServicenowContractState {
     ///
     /// Basic Authentication requires base64 encoding of the credentials in the format "username:password".
     /// This is mandated by the HTTP Basic Authentication standard (RFC 7617) and is what ServiceNow expects.
-    /// Unlike reqwest which has a built-in .basic_auth() method, weil_rs::http::HttpClient requires us to
+    /// Unlike reqwest which has a built-in .basic_auth() method, wadk::http::HttpClient requires us to
     /// manually construct the Authorization header with base64-encoded credentials.
     fn create_auth_header(&self) -> Result<String, String> {
         let config = self.secrets.config();
@@ -333,7 +333,7 @@ impl ServicenowContractState {
     }
 }
 
-#[smart_contract]
+#[applet]
 impl Servicenow for ServicenowContractState {
     #[constructor]
     fn new() -> Result<Self, String>

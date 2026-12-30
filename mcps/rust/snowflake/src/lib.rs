@@ -39,9 +39,9 @@
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use weil_macros::{WeilType, constructor, query, smart_contract};
-use weil_rs::config::Secrets;
-use weil_rs::{
+use wadk::macros::{WeilType, constructor, query, applet};
+use wadk::config::Secrets;
+use wadk::{
     http::{HttpClient, HttpMethod},
     runtime::Runtime,
 };
@@ -388,7 +388,7 @@ impl SnowflakeContractState {
     }
 }
 
-#[smart_contract]
+#[applet]
 impl Snowflake for SnowflakeContractState {
     /// Initialize the contract state with a new `Secrets<SnowflakeConfig>` handle.
     #[constructor]
@@ -552,9 +552,9 @@ impl Snowflake for SnowflakeContractState {
         };
 
         // SAFETY:  `imfs` is a systemic applet
-        let contract_addr = Runtime::contract_id_for_name("imfs").unwrap();
+        let contract_addr = Runtime::applet_id_for_name("imfs").unwrap();
 
-        let file_descriptor = Runtime::call_contract::<String>(
+        let file_descriptor = Runtime::call_applet::<String>(
             contract_addr,
             "write".to_string(),
             Some(serde_json::to_string(&args).unwrap()),

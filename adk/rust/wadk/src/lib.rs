@@ -126,4 +126,16 @@ pub mod __private {
             crate::runtime::get_length_prefixed_bytes_from_string(payload, is_error)
         }
     }
+
+    /// HTTP request internals, for `weil_internal`'s streaming outcall.
+    pub mod http {
+        use crate::http::RequestBuilder;
+        use crate::idempod::request::OutcallRequest;
+
+        /// The request `builder.send()` would make, or the error it would
+        /// report if building the request failed.
+        pub fn outcall_request(builder: RequestBuilder) -> anyhow::Result<OutcallRequest> {
+            builder.into_outcall_request()
+        }
+    }
 }

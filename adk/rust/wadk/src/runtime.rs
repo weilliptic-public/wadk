@@ -91,6 +91,9 @@ extern "C" {
     fn get_org() -> i32;
     fn get_txn_id() -> i32;
     fn get_txn_from_addr(txn_id: i32) -> i32;
+    fn prove_transaction(txn_id: i32) -> i32;
+    fn prove_transaction_result(txn_id: i32) -> i32;
+    fn prove_trace(trace_id: i32) -> i32;
     fn get_pod_id_from_address(wallet_addr: i32) -> i32;
     fn list_contract_transactions(ptr: i32) -> i32;
     fn aggregate_contract_transactions(ptr: i32) -> i32;
@@ -1235,6 +1238,68 @@ impl Runtime {
             Err(err) => Err(WeilError::InvalidWasmModuleError(format!(
                 "Failed to get txn from address for txn_id '{}': {}",
                 txn_id, err
+            ))),
+        }
+    }
+
+    /// Proves that the transaction is in a block certified by its pod, and
+    /// returns the certified transaction as a JSON string. This covers the
+    /// contents of the transaction only; use
+    /// [`Runtime::prove_transaction_result`] for its status and output.
+    ///
+    /// The transaction must belong to the pod this applet runs on.
+    pub fn prove_transaction(txn_id: String) -> Result<String, WeilError> {
+        let raw_txn_id = get_length_prefixed_bytes_from_string(&txn_id, 0);
+        // SAFETY: `raw_txn_id` is a live length-prefixed buffer
+        // that outlives this synchronous host call; `prove_transaction` only reads it.
+        let ptr = unsafe { prove_transaction(raw_txn_id.as_ptr() as _) };
+        // SAFETY: `ptr` was just returned by the host import called above.
+        match unsafe { read_bytes_from_memory(ptr) } {
+            Ok(txn) => Ok(txn),
+            Err(err) => Err(WeilError::InvalidWasmModuleError(format!(
+                "Failed to prove transaction for txn_id '{}': {}",
+                txn_id, err
+            ))),
+        }
+    }
+
+    /// Proves the status and output of the transaction against the state
+    /// certified by its pod, and returns the result as a JSON string.
+    ///
+    /// The transaction must belong to the pod this applet runs on.
+    pub fn prove_transaction_result(txn_id: String) -> Result<String, WeilError> {
+        let raw_txn_id = get_length_prefixed_bytes_from_string(&txn_id, 0);
+        // SAFETY: `raw_txn_id` is a live length-prefixed buffer
+        // that outlives this synchronous host call; `prove_transaction_result` only reads it.
+        let ptr = unsafe { prove_transaction_result(raw_txn_id.as_ptr() as _) };
+        // SAFETY: `ptr` was just returned by the host import called above.
+        match unsafe { read_bytes_from_memory(ptr) } {
+            Ok(result) => Ok(result),
+            Err(err) => Err(WeilError::InvalidWasmModuleError(format!(
+                "Failed to prove transaction result for txn_id '{}': {}",
+                txn_id, err
+            ))),
+        }
+    }
+
+    /// Proves every transaction recorded for the trace in `weilchain::weil`,
+    /// along with its result. Returns a JSON string of the form
+    /// `{ trace_id, transactions: [{ txn_id, transaction, result }] }`.
+    ///
+    /// Each listed transaction is proven, but the list itself is not certified,
+    /// so this does not show that the trace is complete. A proven transaction
+    /// may still have failed: check the status in its result.
+    pub fn prove_trace(trace_id: String) -> Result<String, WeilError> {
+        let raw_trace_id = get_length_prefixed_bytes_from_string(&trace_id, 0);
+        // SAFETY: `raw_trace_id` is a live length-prefixed buffer
+        // that outlives this synchronous host call; `prove_trace` only reads it.
+        let ptr = unsafe { prove_trace(raw_trace_id.as_ptr() as _) };
+        // SAFETY: `ptr` was just returned by the host import called above.
+        match unsafe { read_bytes_from_memory(ptr) } {
+            Ok(trace) => Ok(trace),
+            Err(err) => Err(WeilError::InvalidWasmModuleError(format!(
+                "Failed to prove trace for trace_id '{}': {}",
+                trace_id, err
             ))),
         }
     }

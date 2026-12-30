@@ -4,8 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-weil_macros = { workspace = true }
-weil_rs = { workspace = true }
+wadk = { workspace = true }
 
 serde = { workspace = true }
 hex = { workspace = true }

@@ -27,7 +27,7 @@
 
 use serde::{Deserialize, Serialize};
 use sha3::{Digest, Sha3_256};
-use weil_macros::WeilType;
+use wadk::macros::WeilType;
 
 // ---------------------------------------------------------------------------
 // Wire-level error markers

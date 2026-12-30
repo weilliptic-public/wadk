@@ -1,7 +1,7 @@
 //! Step agent smart contract: runs a state-machine flow with named steps (A–E) and resumable execution.
 
 use serde::{Deserialize, Serialize};
-use wadk::macros::{WeilType, constructor, mutate, query, smart_contract};
+use wadk::macros::{WeilType, constructor, mutate, query, applet};
 use wadk::{ai::agents::{Model, base::BaseAgentHelper, flow_registry::FlowRegistry}};
 use std::collections::BTreeMap;
 use wadk::runtime::Runtime;
@@ -95,7 +95,7 @@ pub struct StepAgentContractState {
 
 impl wadk::traits::WeilType for StepAgentContractState {}
 
-#[smart_contract]
+#[applet]
 impl StepAgent for StepAgentContractState {
     /// Creates a new step agent with the given MCP addresses and registers handlers for steps A–E.
     ///
@@ -186,7 +186,7 @@ impl StepAgent for StepAgentContractState {
     /// `(RunStatus, ExecutionContext)` from running the loaded context (panics if context is missing).
     #[query]
     async fn resume(&self, namespace: String, flow_id: String) -> (RunStatus, ExecutionContext) {
-        let flow_registry_address = Runtime::contract_id_for_name(FLOW_REGISTRY_NAME).unwrap();
+        let flow_registry_address = Runtime::applet_id_for_name(FLOW_REGISTRY_NAME).unwrap();
         let flow_registry = FlowRegistry::new(flow_registry_address);
 
         let serialized_ctx = flow_registry
@@ -210,7 +210,7 @@ impl StepAgent for StepAgentContractState {
     /// The deserialized `ExecutionContext` (panics if missing or invalid).
     #[query]
     async fn get_context(&self, namespace: String, flow_id: String) -> ExecutionContext {
-        let flow_registry_address = Runtime::contract_id_for_name(FLOW_REGISTRY_NAME).unwrap();
+        let flow_registry_address = Runtime::applet_id_for_name(FLOW_REGISTRY_NAME).unwrap();
         let flow_registry = FlowRegistry::new(flow_registry_address);
 
         let serialized_ctx = flow_registry
@@ -238,7 +238,7 @@ impl StepAgent for StepAgentContractState {
     /// Returns `Err(String)` if context is missing or context size limit is reached.
     #[mutate]
     async fn attach_context(&mut self, namespace: String, flow_id: String, key: String, value: String) -> Result<(), String> {
-        let flow_registry_address = Runtime::contract_id_for_name(FLOW_REGISTRY_NAME).unwrap();
+        let flow_registry_address = Runtime::applet_id_for_name(FLOW_REGISTRY_NAME).unwrap();
         let flow_registry = FlowRegistry::new(flow_registry_address);
 
         let serialized_ctx = flow_registry
@@ -288,7 +288,7 @@ impl State for StateA {
     ) -> (Option<Step>, RunStatus) {
 
        if let Some(prompt) = ctx.prompt_plan.prompts.get(self.name()){
-            let base_agent_helper_address = Runtime::contract_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
+            let base_agent_helper_address = Runtime::applet_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
             let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
 
             let res = match base_agent_helper.run_task(
@@ -329,7 +329,7 @@ impl State for StateB {
         ctx: &mut ExecutionContext,
     ) -> (Option<Step>, RunStatus) {
        if let Some(prompt) = ctx.prompt_plan.prompts.get(self.name()){
-            let base_agent_helper_address = Runtime::contract_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
+            let base_agent_helper_address = Runtime::applet_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
             let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
 
             let res = match base_agent_helper.run_task(
@@ -413,7 +413,7 @@ impl State for StateD {
         ctx: &mut ExecutionContext,
     ) -> (Option<Step>, RunStatus) {
        if let Some(prompt) = ctx.prompt_plan.prompts.get(self.name()){
-            let base_agent_helper_address = Runtime::contract_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
+            let base_agent_helper_address = Runtime::applet_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
             let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
 
             let res = match base_agent_helper.run_task(
@@ -454,7 +454,7 @@ impl State for StateE {
         ctx: &mut ExecutionContext,
     ) -> (Option<Step>, RunStatus) {
        if let Some(prompt) = ctx.prompt_plan.prompts.get(self.name()){
-            let base_agent_helper_address = Runtime::contract_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
+            let base_agent_helper_address = Runtime::applet_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
             let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
 
             let res = match base_agent_helper.run_task(

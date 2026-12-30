@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use wadk::macros::{callback, constructor, query, smart_contract, xpod, WeilType};
+use wadk::macros::{callback, constructor, query, applet, xpod, WeilType};
 use wadk::{
     collections::{map::WeilMap, WeilId},
     runtime::Runtime,
@@ -26,7 +26,7 @@ pub struct FirstContractState {
     total_mapping: WeilMap<String, u32>,   // id -> counter
 }
 
-#[smart_contract]
+#[applet]
 impl First for FirstContractState {
     #[constructor]
     fn new() -> Result<Self, String>
@@ -66,7 +66,7 @@ impl First for FirstContractState {
             val: u8,
         }
 
-        let xpod_id = Runtime::call_xpod_contract(
+        let xpod_id = Runtime::call_xpod_applet(
             contract_id,
             "set_val".to_string(),
             Some(serde_json::to_string(&Args { id: &id, val }).unwrap()),

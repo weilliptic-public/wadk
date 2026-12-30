@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use wadk::macros::{WeilType, constructor, query, smart_contract};
+use wadk::macros::{WeilType, constructor, query, applet};
 use wadk::runtime::Runtime;
 use wadk::ai::agents::{base::BaseAgentHelper, Model};
 
@@ -19,7 +19,7 @@ pub struct BaseAgentContractState {
     mcp_contract_address: String,
 }
 
-#[smart_contract]
+#[applet]
 impl BaseAgent for BaseAgentContractState {
     /// Creates a new BaseAgent contract instance
     /// 
@@ -50,7 +50,7 @@ impl BaseAgent for BaseAgentContractState {
     async fn run_task(&self, task_prompt: String) -> Result<String, String> {
         // safe to unwrap.
         let base_agent_helper_address =
-            Runtime::contract_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
+            Runtime::applet_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
         let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
 
         // Argument order follows `BaseAgentHelper::run_task`: the MCP

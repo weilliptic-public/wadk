@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use wadk::macros::{constructor, mutate, query, smart_contract, WeilType};
+use wadk::macros::{constructor, mutate, query, applet, WeilType};
 
 trait Counter {
     fn new() -> Result<Self, String>
@@ -16,7 +16,7 @@ pub struct CounterContractState {
     count: u32,
 }
 
-#[smart_contract]
+#[applet]
 impl Counter for CounterContractState {
     #[constructor]
     fn new() -> Result<Self, String>

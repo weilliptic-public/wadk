@@ -1,7 +1,7 @@
 mod counter;
 
 use serde::{Deserialize, Serialize};
-use wadk::macros::{constructor, mutate, query, smart_contract, WeilType};
+use wadk::macros::{constructor, mutate, query, applet, WeilType};
 use crate::counter::Counter;
 
 
@@ -18,7 +18,7 @@ pub struct CrossCounterContractState {
     // define your contract state here!
 }
 
-#[smart_contract]
+#[applet]
 impl CrossCounter for CrossCounterContractState {
     #[constructor]
     fn new() -> Result<Self, String>

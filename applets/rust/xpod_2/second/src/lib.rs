@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use wadk::macros::{constructor, mutate, query, smart_contract, WeilType};
+use wadk::macros::{constructor, mutate, query, applet, WeilType};
 use wadk::collections::{map::WeilMap, WeilId};
 
 trait Second {
@@ -15,7 +15,7 @@ pub struct SecondContractState {
     map: WeilMap<String, Vec<u8>>,
 }
 
-#[smart_contract]
+#[applet]
 impl Second for SecondContractState {
     #[constructor]
     fn new() -> Result<Self, String>

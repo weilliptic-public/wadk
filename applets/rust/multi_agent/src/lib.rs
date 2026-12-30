@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use wadk::macros::{WeilType, constructor, mutate, query, smart_contract};
+use wadk::macros::{WeilType, constructor, mutate, query, applet};
 use wadk::runtime::Runtime;
 use wadk::ai::agents::{base::BaseAgentHelper, Model};
 
@@ -33,7 +33,7 @@ pub struct MultiAgentContractState {
     optional_task_previous_result: Option<String>,
 }
 
-#[smart_contract]
+#[applet]
 impl MultiAgent for MultiAgentContractState {
     /// Creates a new MultiAgent contract instance
     /// 
@@ -66,7 +66,7 @@ impl MultiAgent for MultiAgentContractState {
     async fn run_tasks(&self, task_descriptions: Vec<String>) -> Result<String, String> {
         // safe to unwrap here.
         let base_agent_helper_address =
-            Runtime::contract_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
+            Runtime::applet_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
         let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
         let resume_task_index = self.resume_task_index as usize;
 

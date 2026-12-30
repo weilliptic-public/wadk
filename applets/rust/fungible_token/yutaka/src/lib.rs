@@ -1,7 +1,7 @@
 
 use serde::{Deserialize, Serialize};
-use wadk::contracts::fungible::FungibleToken;
-use wadk::macros::{constructor, mutate, query, smart_contract, WeilType};
+use wadk::weil_applets::fungible::FungibleToken;
+use wadk::macros::{constructor, mutate, query, applet, WeilType};
 
 
 trait Yutaka {
@@ -25,7 +25,7 @@ pub struct YutakaContractState {
     inner: FungibleToken,
 }
 
-#[smart_contract]
+#[applet]
 impl Yutaka for YutakaContractState {
     #[constructor]
     fn new() -> Result<Self, String>

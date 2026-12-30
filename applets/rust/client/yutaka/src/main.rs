@@ -1,19 +1,19 @@
 use serde::Serialize;
 use wadk::errors::WeilError;
 use wadk::wallet::{
-    contract::ContractId,
+    applet::AppletId,
     wallet::Wallet,
-    WeilClient, WeilContractClient,
+    WeilClient, WeilAppletClient,
 };
 
 struct YutakaClient {
-    client: WeilContractClient,
+    client: WeilAppletClient,
 }
 
 impl YutakaClient {
-    pub fn new(contract_id: ContractId, wallet: Wallet) -> Result<Self, anyhow::Error> {
+    pub fn new(applet_id: AppletId, wallet: Wallet) -> Result<Self, anyhow::Error> {
         Ok(YutakaClient {
-            client: WeilClient::new(wallet, None)?.to_contract_client(contract_id),
+            client: WeilClient::new(wallet, None)?.to_applet_client(applet_id),
         })
     }
 
@@ -257,12 +257,12 @@ async fn main() {
 
     let wallet = Wallet::from_wallet_file("wallet.wc").unwrap();
 
-    // put your contract id here!
-    let contract_id = "00000002ef5e2433d9ffd69f0413622bae0fb3a3db12720a837e88874717d24a478d16ee"
-        .parse::<ContractId>()
+    // put your applet id here!
+    let applet_id = "00000002ef5e2433d9ffd69f0413622bae0fb3a3db12720a837e88874717d24a478d16ee"
+        .parse::<AppletId>()
         .unwrap();
 
-    let client = YutakaClient::new(contract_id, wallet).unwrap();
+    let client = YutakaClient::new(applet_id, wallet).unwrap();
 
     let details = client.details().await;
 

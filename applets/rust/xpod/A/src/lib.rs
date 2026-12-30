@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use wadk::macros::{callback, constructor, query, smart_contract, xpod, WeilType};
+use wadk::macros::{callback, constructor, query, applet, xpod, WeilType};
 use wadk::runtime::Runtime;
 
 trait A {
@@ -17,7 +17,7 @@ pub struct AContractState {
     prefix: String,
 }
 
-#[smart_contract]
+#[applet]
 impl A for AContractState {
     #[constructor]
     fn new() -> Result<Self, String>
@@ -38,7 +38,7 @@ impl A for AContractState {
 
         let args = Args { name };
 
-        Runtime::call_contract::<String>(
+        Runtime::call_applet::<String>(
             contract_addr,
             "generate_greetings_1".to_string(),
             Some(serde_json::to_string(&args).unwrap()),
@@ -55,7 +55,7 @@ impl A for AContractState {
 
         let args = Args { name };
 
-        let _ = Runtime::call_xpod_contract(
+        let _ = Runtime::call_xpod_applet(
             contract_addr,
             "generate_greetings_1".to_string(),
             Some(serde_json::to_string(&args).unwrap()),

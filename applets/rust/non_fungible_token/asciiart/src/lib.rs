@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
-use wadk::contracts::non_fungible::{NonFungibleToken, Token};
-use wadk::macros::{constructor, mutate, query, smart_contract, WeilType};
+use wadk::weil_applets::non_fungible::{NonFungibleToken, Token};
+use wadk::macros::{constructor, mutate, query, applet, WeilType};
 use wadk::{
     collections::{map::WeilMap, WeilId},
     runtime::Runtime,
@@ -60,7 +60,7 @@ impl AsciiArtContractState {
     }
 }
 
-#[smart_contract]
+#[applet]
 impl AsciiArt for AsciiArtContractState {
     #[constructor]
     fn new() -> Result<Self, String>

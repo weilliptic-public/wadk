@@ -22,7 +22,7 @@ func set_state_and_result(stateResult int32)
 //go:wasmimport env debug_log
 func debug_log(log int32)
 
-//go:wasmimport env get_contract_id
+//go:wasmimport env get_applet_id
 func get_contract_id() int32
 
 //go:wasmimport env get_ledger_contract_id
@@ -40,10 +40,10 @@ func get_block_height() int32
 //go:wasmimport env get_block_timestamp
 func get_block_timestamp() int32
 
-//go:wasmimport env call_contract
+//go:wasmimport env call_applet
 func call_contract(contract int32) int32
 
-//go:wasmimport env call_xpod_contract
+//go:wasmimport env call_xpod_applet
 func call_xpod_contract(contract int32) int32
 
 //go:wasmimport env write_collection

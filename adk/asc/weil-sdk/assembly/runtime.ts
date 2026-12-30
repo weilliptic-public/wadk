@@ -107,7 +107,7 @@ declare function getBlockTimestamp(): i32;
  * @returns A pointer to the contract ID in memory
  */
 // @ts-ignore
-@external("env", "get_contract_id")
+@external("env", "get_applet_id")
 declare function getContractId(): i32;
 
 /**
@@ -153,7 +153,7 @@ declare function setResult(result: ArrayBuffer): void;
  * @returns A pointer to the result in memory, or an error code
  */
 // @ts-ignore
-@external("env", "call_contract")
+@external("env", "call_applet")
 declare function callContract(args: ArrayBuffer): i32;
 
 /**

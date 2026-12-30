@@ -6,7 +6,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.89"
 license = "MIT"
@@ -17,7 +17,7 @@ homepage = "https://weilliptic.ai"
 [workspace.dependencies]
 # Both crates are released together at the same version. `wadk-macros` is
 # pinned exactly because the code it generates targets `wadk` internals.
-wadk-macros = { path = "wadk_macros", version = "=0.1.2" }
+wadk-macros = { path = "wadk_macros", version = "=0.2.0" }
 
 anyhow = "1.0.104"
 async-executor = "1.14.1"

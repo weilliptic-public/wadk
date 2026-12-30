@@ -19,7 +19,7 @@ The Rust SDK for **WeilChain**. One crate for both sides:
 crate-type = ["cdylib"]
 
 [dependencies]
-wadk = "0.1"
+wadk = "0.2"
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -66,7 +66,7 @@ A complete version lives in [`examples/counter.rs`](https://github.com/weillipti
 
 ```toml
 [dependencies]
-wadk = { version = "0.1", features = ["wallet"] }
+wadk = { version = "0.2", features = ["wallet"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -109,44 +109,6 @@ async fn main() -> anyhow::Result<()> {
 | `ledger`, `event`, `config`, `secured` | Platform ledger, events, secrets, authorization types |
 | `ai`, `webserver` | Agent helpers; serving static assets from applet state |
 | `wallet` | Native client for calling applets (feature `wallet`) |
-
-## Migrating from 0.1
-
-Contract names became "applet" names. Deployed applets, signed
-transactions and error payloads are unaffected.
-
-| 0.1 | Now |
-|---|---|
-| `#[smart_contract]` | `#[applet]` |
-| `wadk::contracts` | `wadk::weil_applets` |
-| `Runtime::contract_id`, `contract_id_for_name` | `Runtime::applet_id`, `applet_id_for_name` |
-| `Runtime::call_contract`, `call_xpod_contract` | `Runtime::call_applet`, `call_xpod_applet` |
-| `Runtime::list_contract_transactions`, `aggregate_contract_transactions` | `Runtime::list_applet_transactions`, `aggregate_applet_transactions` |
-| `errors::ContractCallError`, `contract_id()` | `errors::AppletCallError`, `applet_id()` |
-| `WeilError::ContractMethodExecutionError` | `WeilError::AppletMethodExecutionError` |
-| `WeilError::InvalidCrossContractCallError` | `WeilError::InvalidCrossAppletCallError` |
-| `WeilError::CrossContractCallResultDeserializationError` | `WeilError::CrossAppletCallResultDeserializationError` |
-| `wallet::contract::ContractId` | `wallet::applet::AppletId` |
-| `wallet::errors::InvalidContractIdError` | `wallet::errors::InvalidAppletIdError` |
-| `WeilContractClient`, `WeilClient::to_contract_client` | `WeilAppletClient`, `WeilClient::to_applet_client` |
-
-The `claim`, `crm`, `datadog`, `db`, `mcp`, `s3` and `sqs` modules were removed.
-
-## Migrating from the `weil-*` crates
-
-`wadk` replaces `weil-rs`, `weil-macros`, `weil-contracts` and `weil-wallet`,
-and the applet helpers from `wadk-utils`.
-Replace those dependencies with `wadk` (add `features = ["wallet"]` where
-`weil-wallet` was used) and rename the paths:
-
-| Before | After |
-|---|---|
-| `weil_rs::…` | `wadk::…` |
-| `weil_macros::…` | `wadk::macros::…` |
-| `weil_contracts::…` | `wadk::weil_applets::…` |
-| `weil_wallet::…` | `wadk::wallet::…` |
-| `wadk_utils::basicutils::…` | `wadk::basicutils::…` |
-| `wadk_utils::mcp::common::cleanse_input_string` | `wadk::utils::cleanse_input_string` |
 
 ## Target and MSRV
 

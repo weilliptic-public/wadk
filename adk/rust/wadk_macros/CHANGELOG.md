@@ -10,8 +10,11 @@ for changes to the code these macros generate.
 
 ## [Unreleased]
 
+## [0.2.0]
+
 ### Changed
-- **Breaking:** `#[smart_contract]` is now `#[applet]`.
+- Applets use `#[applet]` on the `impl` block that defines their exported
+  methods.
 
 ## [0.1.2]
 

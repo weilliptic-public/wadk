@@ -103,4 +103,27 @@ pub mod macros {
 pub mod __private {
     pub use serde;
     pub use serde_json;
+
+    /// Host ABI buffer helpers, for the internal `weil_internal` crate.
+    pub mod host {
+        use crate::errors::WeilError;
+
+        /// # Safety
+        /// Same contract as `runtime::read_bytes_from_memory`: `ptr` must be
+        /// the return value of a host import made during the current call.
+        pub unsafe fn read_bytes_from_memory(ptr: i32) -> Result<String, WeilError> {
+            // SAFETY: the caller upholds the same contract, documented above.
+            unsafe { crate::runtime::read_bytes_from_memory(ptr) }
+        }
+
+        pub fn get_length_prefixed_bytes_from_result<T: serde::Serialize>(
+            payload: Result<T, WeilError>,
+        ) -> Vec<u8> {
+            crate::runtime::get_length_prefixed_bytes_from_result(payload)
+        }
+
+        pub fn get_length_prefixed_bytes_from_string(payload: &str, is_error: u8) -> Vec<u8> {
+            crate::runtime::get_length_prefixed_bytes_from_string(payload, is_error)
+        }
+    }
 }

@@ -76,7 +76,6 @@ impl MethodError {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct AppletCallError {
     /// Applet identifier (address / id string).
-    #[serde(rename = "contract_id")]
     applet_id: String,
     /// Method invoked on the applet.
     method_name: String,
@@ -150,17 +149,14 @@ pub enum WeilError {
 
     /// A cross-applet call reached the target applet, but its method failed.
     #[error("error occurred while executing applet method `{}` with id `{}`: {}", ._0.method_name, ._0.applet_id, ._0.err_msg)]
-    #[serde(rename = "ContractMethodExecutionError")]
     AppletMethodExecutionError(AppletCallError),
 
     /// A cross-applet call to the given applet and method was invalid.
     #[error("invalid cross-applet call with id `{}` to method `{}`: {}", ._0.applet_id, ._0.method_name, ._0.err_msg)]
-    #[serde(rename = "InvalidCrossContractCallError")]
     InvalidCrossAppletCallError(AppletCallError),
 
     /// The result of a cross-applet call could not be deserialized into the expected type.
     #[error("result from cross-applet call with id `{}` and method `{}` cannot be deserialized: {}", ._0.applet_id, ._0.method_name, ._0.err_msg)]
-    #[serde(rename = "CrossContractCallResultDeserializationError")]
     CrossAppletCallResultDeserializationError(AppletCallError),
 
     /// An error reported by the LLM cluster.
@@ -300,15 +296,15 @@ mod tests {
         let bad_json = serde_json::from_str::<u8>("x").unwrap_err();
         let errors = [
             (
-                "ContractMethodExecutionError",
+                "AppletMethodExecutionError",
                 WeilError::new_applet_method_execution_error(id(), method(), "boom"),
             ),
             (
-                "InvalidCrossContractCallError",
+                "InvalidCrossAppletCallError",
                 WeilError::new_invalid_cross_applet_call_error(id(), method(), "boom".into()),
             ),
             (
-                "CrossContractCallResultDeserializationError",
+                "CrossAppletCallResultDeserializationError",
                 WeilError::new_cross_applet_call_result_deserialization_error(
                     id(),
                     method(),
@@ -319,7 +315,7 @@ mod tests {
 
         for (name, err) in errors {
             let json = serde_json::to_value(&err).unwrap();
-            assert_eq!(json[name]["contract_id"], "id");
+            assert_eq!(json[name]["applet_id"], "id");
             assert_eq!(json[name]["method_name"], "get");
 
             let back: WeilError = serde_json::from_value(json).unwrap();

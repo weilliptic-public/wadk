@@ -1,4 +1,4 @@
-// Package types provides generic type utilities for Weil contracts, including
+// Package types provides generic type utilities for Weil applets, including
 // Option, Result, and Tuple types that are commonly used in functional programming.
 package types
 

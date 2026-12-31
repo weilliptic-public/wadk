@@ -11,7 +11,7 @@
 //	"weil"       → org-level: key "<wallet>"
 //
 // A rule is one scope or a boolean Rule over several, e.g.
-// "(engg.weil | legal.weil) & !contractors.weil" — the same language and
+// "(engg.weil | legal.weil) & !vendors.weil" — the same language and
 // evaluation as Python's weil_ai.secured_expr and the Rust macros.
 //
 // User level accepts the Execution or Management purpose, Admin level only

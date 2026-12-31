@@ -27,14 +27,14 @@ extern "C" int get_block_height();
 __attribute__((import_name("get_block_height")));
 extern "C" int get_block_timestamp();
 __attribute__((import_name("get_block_timestamp")));
-extern "C" __attribute__((import_name("get_applet_id"))) int get_contract_id();
-extern "C" int get_ledger_contract_id();
-__attribute__((import_name("get_ledger_contract_id")));
+extern "C" __attribute__((import_name("get_applet_id"))) int get_applet_id();
+extern "C" int get_ledger_applet_id();
+__attribute__((import_name("get_ledger_applet_id")));
 extern "C" void set_state(int ptr);
 __attribute__((import_name("set_state")));
 extern "C" void set_result(int ptr);
 __attribute__((import_name("set_result")));
-extern "C" __attribute__((import_name("call_applet"))) int call_contract(int ptr);
+extern "C" __attribute__((import_name("call_applet"))) int call_applet(int ptr);
 extern "C" void debug_log(int log);
 __attribute__((import_name("debug_log")));
 

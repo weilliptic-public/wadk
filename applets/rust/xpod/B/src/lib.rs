@@ -11,16 +11,16 @@ pub trait B {
 }
 
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct BContractState {}
+pub struct BAppletState {}
 
 #[applet]
-impl B for BContractState {
+impl B for BAppletState {
     #[constructor]
     fn new() -> Result<Self, String>
     where
         Self: Sized,
     {
-        Ok(BContractState {})
+        Ok(BAppletState {})
     }
 
     #[query]

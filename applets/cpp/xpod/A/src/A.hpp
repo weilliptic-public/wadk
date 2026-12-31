@@ -3,16 +3,16 @@
 #include "weilsdk/error.h"
 
 
-class AContractState{
+class AAppletState{
     public:
         std::string prefix;
 
     public:
-        AContractState(){
+        AAppletState(){
             this->prefix = "A";
         }
 
-        std::pair<bool, std::string> greetings(std::string name, std::string contract_addr){
+        std::pair<bool, std::string> greetings(std::string name, std::string applet_addr){
 
             struct Args{
                 std::string name;
@@ -23,13 +23,13 @@ class AContractState{
             j["name"] = args.name;
             std::string serialized_args = j.dump();
 
-            return weilsdk::Runtime::callContract(contract_addr,
+            return weilsdk::Runtime::callApplet(applet_addr,
                                    "generate_greetings_3",
                                    serialized_args
             );
         }
 
-        std::pair<bool, std::string> x_greetings(std::string name, std::string contract_addr){
+        std::pair<bool, std::string> x_greetings(std::string name, std::string applet_addr){
             struct Args{
                 std::string name;
             };
@@ -39,8 +39,8 @@ class AContractState{
             j["name"] = args.name;
             std::string serialized_args = j.dump();
 
-            std::pair<bool, std::string> result =  weilsdk::Runtime::callXpodContract(
-                contract_addr,
+            std::pair<bool, std::string> result =  weilsdk::Runtime::callXpodApplet(
+                applet_addr,
                 "generate_greetings_3",
                 serialized_args
             );
@@ -52,35 +52,35 @@ class AContractState{
         }
 };
 
-inline void to_json(nlohmann::json &j, const AContractState &acs){
+inline void to_json(nlohmann::json &j, const AAppletState &acs){
     j = nlohmann::json {
         {"prefix", acs.prefix}
     };
 }
 
-inline void from_json(const nlohmann::json &j, AContractState &acs) {
+inline void from_json(const nlohmann::json &j, AAppletState &acs) {
     std::string prefix = j.at("prefix").get<std::string>();
     acs.prefix = prefix;
 }
 
 struct GreetingsArgs{
     std::string name;
-    std::string contract_addr;
+    std::string applet_addr;
 };
 
 
 inline void to_json(nlohmann::json &j, const GreetingsArgs &ga){
     j = nlohmann::json {
         {"name", ga.name},
-        {"contract_addr", ga.contract_addr}
+        {"applet_addr", ga.applet_addr}
     };
 }
 
 inline void from_json(const nlohmann::json &j, GreetingsArgs &ga) {
     std::string name = j.at("name").get<std::string>();
-    std::string contract_addr = j.at("contract_addr").get<std::string>();
+    std::string applet_addr = j.at("applet_addr").get<std::string>();
 
     ga.name = name;
-    ga.contract_addr = contract_addr;
+    ga.applet_addr = applet_addr;
 }
 

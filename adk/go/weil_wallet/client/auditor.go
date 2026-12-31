@@ -54,11 +54,11 @@ func (w *WeilClient) AuditContext(ctx context.Context, log string, opts ExecuteO
 	if err != nil {
 		return nil, err
 	}
-	contractID, err := w.resolveAppletRetrying(ctx, AuditorApplet, opts.Retry)
+	appletID, err := w.resolveAppletRetrying(ctx, AuditorApplet, opts.Retry)
 	if err != nil {
 		return nil, err
 	}
-	return w.ExecuteContext(ctx, contractID, "audit", string(argsBytes), opts)
+	return w.ExecuteContext(ctx, appletID, "audit", string(argsBytes), opts)
 }
 
 // resolveAppletRetrying is ResolveApplet, retried under policy while

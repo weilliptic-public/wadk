@@ -51,7 +51,7 @@
 //		PluginConfig: runner.PluginConfig{Plugins: []*plugin.Plugin{p}},
 //	})
 //
-// Applets are named by contract address (AppletID), service name
+// Applets are named by applet address (AppletID), service name
 // (AppletName, e.g. "counter::acme"), or systemic name (Systemic("auditor")
 // is "auditor::weil"). Actions offer a declarative alternative to callbacks,
 // with Blocking or NonBlocking modes and failure policies; the auditor is

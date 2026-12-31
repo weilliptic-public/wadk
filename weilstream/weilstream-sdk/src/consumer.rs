@@ -262,7 +262,7 @@ impl WeilStreamConsumer {
     ///
     /// This is why a restart can replay more than the commit interval suggests: a client
     /// that commits and immediately restarts may resume from a stale checkpoint. That is
-    /// within the at-least-once contract, not a defect, but size a replay budget for it.
+    /// within the at-least-once applet, not a defect, but size a replay budget for it.
     pub async fn committed(&self, topic: &str) -> Result<Option<u64>, anyhow::Error> {
         Ok(Self::read_current_checkpoint(topic, &self.weil_client)
             .await?

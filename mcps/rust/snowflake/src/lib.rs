@@ -1,6 +1,6 @@
 //! # Snowflake MCP Server (WeilChain Applet)
 //!
-//! This module implements a **Model Context Server (MCP)** contract that lets on-chain
+//! This module implements a **Model Context Server (MCP)** applet that lets on-chain
 //! agents run SQL against **Snowflake** via the Snowflake SQL API, optionally export
 //! results to the on-chain IMFS, and enumerate stored procedures.
 //!
@@ -13,7 +13,7 @@
 //! - [`Snowflake::tools`] / [`Snowflake::prompts`]: advertise tool schemas to function-calling agents.
 //!
 //! ## Flow & behavior
-//! * The contract reads credentials (account identifier, PAT, role) from
+//! * The applet reads credentials (account identifier, PAT, role) from
 //!   [`Secrets<SnowflakeConfig>`].
 //! * Requests are sent to `https://{account_identifier}.snowflakecomputing.com/api/v2/statements`
 //!   with a unique `requestId`.
@@ -56,10 +56,10 @@ const INVALID_DATA_RECEIVED: &str = "invalid data received; ";
 
 /// Configuration for connecting to a Snowflake account.
 ///
-/// Fields are sourced from the contract's secret store. `account_identifier` is the
+/// Fields are sourced from the applet's secret store. `account_identifier` is the
 /// canonical Snowflake account identifier (e.g., `xy12345.us-east-1`), `pat_token` is
 /// a **Programmatic Access Token**, and `role` is the Snowflake role used for all
-/// API calls made by this contract.
+/// API calls made by this applet.
 #[derive(Debug, Serialize, Deserialize, WeilType, Clone, Default)]
 pub struct SnowflakeConfig {
     /// Full account identifier, e.g., `"youraccount.yourregion"` or `"youraccount"`.
@@ -258,9 +258,9 @@ pub struct TablePrivilege {
     with_herirachy: String,
 }
 
-/// Public MCP interface implemented by [`SnowflakeContractState`].
+/// Public MCP interface implemented by [`SnowflakeAppletState`].
 trait Snowflake {
-    /// Construct a new contract state with an attached `Secrets<SnowflakeConfig>`.
+    /// Construct a new applet state with an attached `Secrets<SnowflakeConfig>`.
     fn new() -> Result<Self, String>
     where
         Self: Sized;
@@ -326,14 +326,14 @@ pub struct ProcedureDetail {
     description: String,
 }
 
-/// On-chain Snowflake MCP contract state holding secret config.
+/// On-chain Snowflake MCP applet state holding secret config.
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct SnowflakeContractState {
-    /// Contract-scoped secret storage containing [`SnowflakeConfig`].
+pub struct SnowflakeAppletState {
+    /// Applet-scoped secret storage containing [`SnowflakeConfig`].
     secrets: Secrets<SnowflakeConfig>,
 }
 
-impl SnowflakeContractState {
+impl SnowflakeAppletState {
     /// Send a SQL statement to the Snowflake SQL API and return the raw JSON response text.
     ///
     /// * Builds the base URL using the configured account identifier.
@@ -389,8 +389,8 @@ impl SnowflakeContractState {
 }
 
 #[applet]
-impl Snowflake for SnowflakeContractState {
-    /// Initialize the contract state with a new `Secrets<SnowflakeConfig>` handle.
+impl Snowflake for SnowflakeAppletState {
+    /// Initialize the applet state with a new `Secrets<SnowflakeConfig>` handle.
     #[constructor]
     fn new() -> Result<Self, String>
     where
@@ -552,10 +552,10 @@ impl Snowflake for SnowflakeContractState {
         };
 
         // SAFETY:  `imfs` is a systemic applet
-        let contract_addr = Runtime::applet_id_for_name("imfs").unwrap();
+        let applet_addr = Runtime::applet_id_for_name("imfs").unwrap();
 
         let file_descriptor = Runtime::call_applet::<String>(
-            contract_addr,
+            applet_addr,
             "write".to_string(),
             Some(serde_json::to_string(&args).unwrap()),
         )

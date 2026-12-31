@@ -138,7 +138,7 @@ def install_graph_trace_logger() -> None:
                     "parent_id": node["parent_id"],
                     "type": node["type"],
                     "content": node["content"],
-                    "contract_event": weil_tracer.contract_trace_event(event),
+                    "applet_event": weil_tracer.applet_trace_event(event),
                 },
                 indent=2,
             ),

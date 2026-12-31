@@ -8,8 +8,8 @@ to [Semantic Versioning](https://semver.org/).
 
 ## [0.2.0]
 
-`wadk` brings the `weil-rs`, `weil-macros`, `weil-contracts` and
-`weil-wallet` crates together into one SDK for writing applets and calling
+`wadk` brings the runtime, the macros, the token and key-management helpers
+and the wallet client together into one SDK for writing applets and calling
 them from native clients.
 
 ### Added

@@ -21,19 +21,19 @@ trait Yutaka {
 }
 
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct YutakaContractState {
+pub struct YutakaAppletState {
     inner: FungibleToken,
 }
 
 #[applet]
-impl Yutaka for YutakaContractState {
+impl Yutaka for YutakaAppletState {
     #[constructor]
     fn new() -> Result<Self, String>
     where
         Self: Sized,
     {
         let total_supply = 100_000_000_000;
-        let mut yutaka_token = YutakaContractState {
+        let mut yutaka_token = YutakaAppletState {
             inner: FungibleToken::new("Yutaka".to_string(), "YTK".to_string()),
         };
 

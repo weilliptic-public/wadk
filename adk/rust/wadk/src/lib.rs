@@ -109,10 +109,10 @@ pub mod __private {
         use crate::errors::WeilError;
 
         /// # Safety
-        /// Same contract as `runtime::read_bytes_from_memory`: `ptr` must be
+        /// Same applet as `runtime::read_bytes_from_memory`: `ptr` must be
         /// the return value of a host import made during the current call.
         pub unsafe fn read_bytes_from_memory(ptr: i32) -> Result<String, WeilError> {
-            // SAFETY: the caller upholds the same contract, documented above.
+            // SAFETY: the caller upholds the same applet, documented above.
             unsafe { crate::runtime::read_bytes_from_memory(ptr) }
         }
 

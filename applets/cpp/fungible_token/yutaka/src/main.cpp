@@ -2,7 +2,7 @@
 #include "weilsdk/runtime.h"
 #include "weilsdk/collections/map.hpp"
 #include "weilsdk/ledger.h"
-#include "weilsdk/weil_contracts/fungible.h"
+#include "weilsdk/weil_applets/fungible.h"
 #include "yutaka.hpp"
 #include <iostream>
 #include <string>
@@ -29,7 +29,7 @@ extern "C" void allowance() __attribute__((export_name("allowance")));
 
   // --------------------------------------- ****** ------------------------------------------ //
 
-weilcontracts::Yutaka yutaka_instance;
+weilapplets::Yutaka yutaka_instance;
 
 struct balanceForArgs{
   std::string addr;
@@ -144,8 +144,8 @@ extern "C" {
   }
 
   void init() {
-    weilcontracts::FungibleToken ft("Yutaka", "YTK");
-    weilcontracts::Yutaka yutaka_instance(ft);
+    weilapplets::FungibleToken ft("Yutaka", "YTK");
+    weilapplets::Yutaka yutaka_instance(ft);
 
     uint64_t total_supply = 100000000000;
     std::pair<bool, std::string> result = yutaka_instance.inner.mint(total_supply);

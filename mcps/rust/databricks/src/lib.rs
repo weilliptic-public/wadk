@@ -101,13 +101,13 @@ trait Databricks {
 }
 
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct DatabricksContractState {
-    // define your contract state here!
+pub struct DatabricksAppletState {
+    // define your applet state here!
     secrets: Secrets<DatabricksConfig>,
 }
 
 #[applet]
-impl Databricks for DatabricksContractState {
+impl Databricks for DatabricksAppletState {
     #[constructor]
     fn new() -> Result<Self, String>
     where

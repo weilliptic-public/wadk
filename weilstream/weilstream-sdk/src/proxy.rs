@@ -84,15 +84,15 @@ pub(crate) struct WeilStreamConsumerClient {
 }
 
 impl WeilStreamConsumerClient {
-    pub fn new(contract_id: AppletId, wallet: Wallet) -> Result<Self, anyhow::Error> {
+    pub fn new(applet_id: AppletId, wallet: Wallet) -> Result<Self, anyhow::Error> {
         Ok(WeilStreamConsumerClient {
-            client: WeilClient::new(wallet, None)?.to_applet_client(contract_id),
+            client: WeilClient::new(wallet, None)?.to_applet_client(applet_id),
             is_remote: false,
         })
     }
 
     pub async fn from_identity(
-        contract_id: AppletId,
+        applet_id: AppletId,
         identity: String,
         auth_signer: impl AuthSigner,
         sentinel_host: Option<String>,
@@ -100,7 +100,7 @@ impl WeilStreamConsumerClient {
         Ok(WeilStreamConsumerClient {
             client: WeilClient::from_identity(&identity, auth_signer, None, sentinel_host)
                 .await?
-                .to_applet_client(contract_id),
+                .to_applet_client(applet_id),
             is_remote: true,
         })
     }
@@ -346,15 +346,15 @@ pub(crate) struct WeilStreamPublisherClient {
 }
 
 impl WeilStreamPublisherClient {
-    pub fn new(contract_id: AppletId, wallet: Wallet) -> Result<Self, anyhow::Error> {
+    pub fn new(applet_id: AppletId, wallet: Wallet) -> Result<Self, anyhow::Error> {
         Ok(WeilStreamPublisherClient {
-            client: WeilClient::new(wallet, None)?.to_applet_client(contract_id),
+            client: WeilClient::new(wallet, None)?.to_applet_client(applet_id),
             is_remote: false,
         })
     }
 
     pub async fn from_identity(
-        contract_id: AppletId,
+        applet_id: AppletId,
         identity: String,
         auth_signer: impl AuthSigner,
         sentinel_host: Option<String>,
@@ -362,7 +362,7 @@ impl WeilStreamPublisherClient {
         Ok(WeilStreamPublisherClient {
             client: WeilClient::from_identity(&identity, auth_signer, None, sentinel_host)
                 .await?
-                .to_applet_client(contract_id),
+                .to_applet_client(applet_id),
             is_remote: true,
         })
     }

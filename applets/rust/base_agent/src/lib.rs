@@ -6,34 +6,34 @@ use wadk::ai::agents::{base::BaseAgentHelper, Model};
 const BASE_AGENT_HELPER_NAME: &str = "base_agent_helper::weil";
 
 trait BaseAgent {
-    fn new(description: String, mcp_contract_address: String) -> Result<Self, String>
+    fn new(description: String, mcp_applet_address: String) -> Result<Self, String>
     where
         Self: Sized;
     async fn run_task(&self, task_prompt: String) -> Result<String, String>;
 }
 
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct BaseAgentContractState {
-    // define your contract state here!
+pub struct BaseAgentAppletState {
+    // define your applet state here!
     description: String,
-    mcp_contract_address: String,
+    mcp_applet_address: String,
 }
 
 #[applet]
-impl BaseAgent for BaseAgentContractState {
-    /// Creates a new BaseAgent contract instance
+impl BaseAgent for BaseAgentAppletState {
+    /// Creates a new BaseAgent applet instance
     /// 
     /// # Arguments
     /// * `description` - Description of the base agent's purpose
-    /// * `mcp_contract_address` - Contract address for the MCP (Model Context Protocol) service
+    /// * `mcp_applet_address` - Applet address for the MCP (Model Context Protocol) service
     #[constructor]
-    fn new(description: String, mcp_contract_address: String) -> Result<Self, String>
+    fn new(description: String, mcp_applet_address: String) -> Result<Self, String>
     where
         Self: Sized,
     {
-        let base_agent = BaseAgentContractState {
+        let base_agent = BaseAgentAppletState {
             description,
-            mcp_contract_address,
+            mcp_applet_address,
         };
 
         Ok(base_agent)
@@ -55,11 +55,11 @@ impl BaseAgent for BaseAgentContractState {
 
         // Argument order follows `BaseAgentHelper::run_task`: the MCP
         // addresses and their server names come first, the prompt last.
-        // `mcp_contract_addresses` is a Vec, so the single address held in
+        // `mcp_applet_addresses` is a Vec, so the single address held in
         // state is wrapped rather than passed bare.
         let res = base_agent_helper
             .run_task(
-                vec![self.mcp_contract_address.clone()],
+                vec![self.mcp_applet_address.clone()],
                 // No server names: this applet's state carries only an MCP
                 // address. If the helper requires a name per address, add a
                 // `server_names` field to the state and pass it here.

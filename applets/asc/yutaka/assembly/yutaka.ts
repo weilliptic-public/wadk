@@ -1,4 +1,4 @@
-import { FungibleToken } from '@weilliptic/weil-sdk-asc/assembly/contracts/fungible'
+import { FungibleToken } from '@weilliptic/weil-sdk-asc/assembly/applets/fungible'
 import { Result } from '@weilliptic/weil-sdk-asc/assembly/result'
 import { Box } from '@weilliptic/weil-sdk-asc/assembly/primitives'
 import { WeilError } from '@weilliptic/weil-sdk-asc/assembly/error'
@@ -24,7 +24,7 @@ class JsonInt extends JsonSerializable {
 }
 
 @json
-export class YutakaContractState {
+export class YutakaAppletState {
   inner: FungibleToken
 
   constructor() {

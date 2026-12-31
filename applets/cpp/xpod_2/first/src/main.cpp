@@ -21,7 +21,7 @@ extern "C" void counter() __attribute__((export_name("counter")));
 extern "C" void set_list_in_second_callback() __attribute__((export_name("set_val_in_second_callback")));
 
 
-weilcontracts::First firstContractState;
+weilapplets::First firstAppletState;
 
 struct counterArgs{
     std::string id;
@@ -39,21 +39,21 @@ void from_json(const nlohmann::json &j, counterArgs &ca){
 
 struct setListInSecondArgs{
     std::string id;
-    std::string contract_id;
+    std::string applet_id;
     uint8_t val;
 };
 
 void to_json(nlohmann::json &j, const setListInSecondArgs &slisa){
     j = nlohmann::json{
         {"id", slisa.id},
-        {"contract_id", slisa.contract_id},
+        {"applet_id", slisa.applet_id},
         {"val", slisa.val},
     };
 }
 
 void from_json(const nlohmann::json &j, setListInSecondArgs &slisa){
     j.at("id").get_to(slisa.id);
-    j.at("contract_id").get_to(slisa.contract_id);
+    j.at("applet_id").get_to(slisa.applet_id);
     j.at("val").get_to(slisa.val);
 }
 
@@ -100,7 +100,7 @@ extern "C" {
 
     void init() {    
         nlohmann::json j;
-        to_json(j,firstContractState);
+        to_json(j,firstAppletState);
         std::string stateString = j.dump();
   
         weilsdk::WeilValue wv;
@@ -115,10 +115,10 @@ extern "C" {
         std::string stateString = p.first;
         nlohmann::json j1 = nlohmann::json::parse(stateString);
 
-        from_json(j1,firstContractState);
+        from_json(j1,firstAppletState);
 
-        std::string res = firstContractState.health_check();
-        nlohmann::json j2 = firstContractState;
+        std::string res = firstAppletState.health_check();
+        nlohmann::json j2 = firstAppletState;
 
         weilsdk::WeilValue wv;
     
@@ -133,7 +133,7 @@ extern "C" {
         std::string stateString = p.first;
         nlohmann::json j1 = nlohmann::json::parse(stateString);
 
-        from_json(j1,firstContractState);
+        from_json(j1,firstAppletState);
 
         std::string raw_args = p.second;
         nlohmann::json j = nlohmann::json::parse(raw_args);
@@ -148,8 +148,8 @@ extern "C" {
         counterArgs args;
         args = j.get<counterArgs>();
 
-        std::pair<bool, uint32_t> res = firstContractState.counter(args.id);
-        nlohmann::json j2 = firstContractState;
+        std::pair<bool, uint32_t> res = firstAppletState.counter(args.id);
+        nlohmann::json j2 = firstAppletState;
 
         if(res.first){
             //error
@@ -170,7 +170,7 @@ extern "C" {
         std::string raw_args = p.second;
         nlohmann::json j = nlohmann::json::parse(raw_args);
         weilsdk::Runtime::debugLog("got state and args");
-        if (j.is_discarded() || !j.contains("contract_id") || !j.contains("id") || !j.contains("val") )
+        if (j.is_discarded() || !j.contains("applet_id") || !j.contains("id") || !j.contains("val") )
         {
             weilsdk::MethodError me = weilsdk::MethodError("set_list_in_second", "invalid_args");
             weilsdk::Runtime::setResult(weilsdk::WeilError::MethodArgumentDeserializationError(me), 1);
@@ -181,10 +181,10 @@ extern "C" {
         std::string stateString = p.first;
         nlohmann::json j1 = nlohmann::json::parse(stateString);
 
-        from_json(j1,firstContractState);
-        firstContractState.set_list_in_second(args.contract_id, args.id, args.val);
+        from_json(j1,firstAppletState);
+        firstAppletState.set_list_in_second(args.applet_id, args.id, args.val);
         
-        nlohmann::json j2 = firstContractState;
+        nlohmann::json j2 = firstAppletState;
 
         weilsdk::WeilValue wv;
 
@@ -227,10 +227,10 @@ extern "C" {
         std::vector<uint8_t> data = std::get<std::vector<uint8_t>>(parsed_args.result);
         std::string res(data.begin(), data.end());
         
-        firstContractState.set_list_in_second_callback(args.xpod_id, res);
+        firstAppletState.set_list_in_second_callback(args.xpod_id, res);
 
         nlohmann::json j2;
-        to_json(j2,firstContractState);
+        to_json(j2,firstAppletState);
         std::string stateString = j2.dump();
 
         weilsdk::WeilValue wv;

@@ -55,7 +55,7 @@ pub struct Table {
 
 /// Trait defining the available operations for interacting with BigQuery.
 trait BigQuery {
-    /// Creates a new contract state instance.
+    /// Creates a new applet state instance.
     fn new() -> Result<Self, String>
     where
         Self: Sized;
@@ -107,14 +107,14 @@ trait BigQuery {
     fn prompts(&self) -> String;
 }
 
-/// Contract state holding secrets for BigQuery API access.
+/// Applet state holding secrets for BigQuery API access.
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct BigQueryContractState {
+pub struct BigQueryAppletState {
     /// Secure storage of BigQuery credentials and configuration.
     secrets: Secrets<BigQueryConfig>,
 }
 
-impl BigQueryContractState {
+impl BigQueryAppletState {
     /// Refreshes the current access token using the stored refresh token.
     ///
     /// Makes a POST request to Google’s OAuth2 endpoint and returns a new token.
@@ -208,8 +208,8 @@ impl BigQueryContractState {
 }
 
 #[applet]
-impl BigQuery for BigQueryContractState {
-    /// Initializes a new BigQuery smart contract state with empty secrets.
+impl BigQuery for BigQueryAppletState {
+    /// Initializes a new BigQuery applet state with empty secrets.
     #[constructor]
     fn new() -> Result<Self, String> {
         Ok(Self {

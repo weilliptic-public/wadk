@@ -1,8 +1,8 @@
 /**
  * @file runtime.cpp
- * @brief Implementation of runtime operations for WASM contract execution
- * @details This file provides implementations for runtime operations including contract state management,
- *          cross-contract calls, memory allocation/deallocation, and access to blockchain context
+ * @brief Implementation of runtime operations for WASM applet execution
+ * @details This file provides implementations for runtime operations including applet state management,
+ *          cross-applet calls, memory allocation/deallocation, and access to blockchain context
  *          information such as sender, block height, and timestamps.
  */
 
@@ -33,17 +33,17 @@ extern "C" int get_block_height();
 __attribute__((import_name("get_block_height")));
 extern "C" int get_block_timestamp();
 __attribute__((import_name("get_block_timestamp")));
-extern "C" __attribute__((import_name("get_applet_id"))) int get_contract_id();
-extern "C" int get_ledger_contract_id();
-__attribute__((import_name("get_ledger_contract_id")));
+extern "C" __attribute__((import_name("get_applet_id"))) int get_applet_id();
+extern "C" int get_ledger_applet_id();
+__attribute__((import_name("get_ledger_applet_id")));
 extern "C" void set_state(int ptr);
 __attribute__((import_name("set_state")));
 extern "C" void set_result(int ptr);
 __attribute__((import_name("set_result")));
 extern "C" void set_state_and_result(int ptr);
 __attribute__((import_name("set_state_and_result")));
-extern "C" __attribute__((import_name("call_applet"))) int call_contract(int ptr);
-extern "C" __attribute__((import_name("call_xpod_applet"))) int call_xpod_contract(int ptr);
+extern "C" __attribute__((import_name("call_applet"))) int call_applet(int ptr);
+extern "C" __attribute__((import_name("call_xpod_applet"))) int call_xpod_applet(int ptr);
 extern "C" void debug_log(int log);
 __attribute__((import_name("debug_log")));
 
@@ -117,31 +117,31 @@ namespace weilsdk {
     void from_json(const nlohmann::json &j, std::string &s) { j.get_to(s); }
 
     /**
-     * @brief Arguments structure for cross-contract calls
+     * @brief Arguments structure for cross-applet calls
      */
-    struct CrossContractCallArgs {
-      std::string id;          ///< The contract ID to call
+    struct CrossAppletCallArgs {
+      std::string id;          ///< The applet ID to call
       std::string method_name; ///< The method name to invoke
       std::string method_args; ///< Serialized method arguments
     };
 
     /**
-     * @brief Serializes CrossContractCallArgs to JSON
+     * @brief Serializes CrossAppletCallArgs to JSON
      * @param j The JSON object to populate
-     * @param c The cross-contract call arguments to serialize
+     * @param c The cross-applet call arguments to serialize
      */
-    void to_json(nlohmann::json &j, const CrossContractCallArgs &c) {
+    void to_json(nlohmann::json &j, const CrossAppletCallArgs &c) {
       j = nlohmann::json{{"id", c.id},
                         {"method_name", c.method_name},
                         {"method_args", c.method_args}};
     }
     
     /**
-     * @brief Deserializes JSON to CrossContractCallArgs
+     * @brief Deserializes JSON to CrossAppletCallArgs
      * @param j The JSON object to deserialize from
-     * @param c The cross-contract call arguments to populate
+     * @param c The cross-applet call arguments to populate
      */
-    void from_json(const nlohmann::json &j, CrossContractCallArgs &c) {
+    void from_json(const nlohmann::json &j, CrossAppletCallArgs &c) {
       j.at("id").get_to(c.id);
       j.at("method_name").get_to(c.method_name);
       j.at("method_args").get_to(c.method_args);
@@ -231,18 +231,18 @@ namespace weilsdk {
     static void free_memory(uint8_t *ptr) { std::free(ptr); }
 
     /**
-     * @brief Gets the current contract's ID
-     * @return The contract ID as a string
+     * @brief Gets the current applet's ID
+     * @return The applet ID as a string
      */
-    std::string Runtime::contractId() {
-      int32_t ptr = ::get_contract_id();
+    std::string Runtime::appletId() {
+      int32_t ptr = ::get_applet_id();
       std::pair<int, std::string> res = readBytesFromMemory2(ptr);
       return res.second;
     }
 
     /**
-     * @brief Gets the current contract's state
-     * @return The contract state as a serialized string
+     * @brief Gets the current applet's state
+     * @return The applet state as a serialized string
      */
     std::string Runtime::state() {
 
@@ -256,7 +256,7 @@ namespace weilsdk {
     }
 
     /**
-     * @brief Gets the arguments passed to the current contract method
+     * @brief Gets the arguments passed to the current applet method
      * @return The method arguments as a serialized string
      */
     std::string Runtime::args() {
@@ -271,7 +271,7 @@ namespace weilsdk {
     }
 
     /**
-     * @brief Gets both the contract state and method arguments
+     * @brief Gets both the applet state and method arguments
      * @return A pair containing the state (first) and args (second) as serialized strings
      */
     std::pair<std::string,std::string> Runtime::stateAndArgs(){
@@ -295,11 +295,11 @@ namespace weilsdk {
     }
 
     /**
-     * @brief Gets the ledger contract ID
-     * @return The ledger contract ID as a string
+     * @brief Gets the ledger applet ID
+     * @return The ledger applet ID as a string
      */
-    std::string Runtime::ledgerContractId() {
-      int32_t ptr = ::get_ledger_contract_id();
+    std::string Runtime::ledgerAppletId() {
+      int32_t ptr = ::get_ledger_applet_id();
       std::pair<int, std::string> res = readBytesFromMemory2(ptr);
       return res.second;
     }
@@ -325,7 +325,7 @@ namespace weilsdk {
     }
 
     /**
-     * @brief Sets the contract state
+     * @brief Sets the applet state
      * @param state The new state to set, as a serialized string
      */
     void Runtime::setState(std::string state) {
@@ -335,7 +335,7 @@ namespace weilsdk {
     }
 
     /**
-     * @brief Sets the result of the contract method execution
+     * @brief Sets the result of the applet method execution
      * @param result The result string to set
      * @param error Error flag: 1 if result is an error, 0 if result is success
      */
@@ -353,7 +353,7 @@ namespace weilsdk {
     }
 
     /**
-     * @brief Sets both the contract state and the result of method execution
+     * @brief Sets both the applet state and the result of method execution
      * @param result The result variant containing either a WeilValue (success) or string (error)
      */
     void Runtime::setStateAndResult(std::variant<weilsdk::WeilValue,std::string> result){
@@ -376,18 +376,18 @@ namespace weilsdk {
     }
 
     /**
-     * @brief Makes a cross-contract call to another contract
-     * @param contract_id The ID of the contract to call
+     * @brief Makes a cross-applet call to another applet
+     * @param applet_id The ID of the applet to call
      * @param method_name The name of the method to invoke
      * @param method_args The serialized arguments for the method
      * @return A pair where the first element indicates if an error occurred (1) or not (0),
      *         and the second element contains the result or error message
      */
     std::pair<int, std::string>
-    Runtime::callContract(const std::string contract_id,
+    Runtime::callApplet(const std::string applet_id,
                           const std::string method_name,
                           const std::string method_args) {
-      CrossContractCallArgs args{contract_id, method_name, method_args};
+      CrossAppletCallArgs args{applet_id, method_name, method_args};
 
       nlohmann::json jsonPayload;
       to_json(jsonPayload, args);
@@ -395,14 +395,14 @@ namespace weilsdk {
       auto args_buf = getLengthPrefixedBytesFromString2(serializedPayload, 0);
       uintptr_t ptr1 = reinterpret_cast<uintptr_t>(args_buf.data());
 
-      auto result_ptr = ::call_contract(ptr1);
+      auto result_ptr = ::call_applet(ptr1);
       std::pair<int, std::string> res = readBytesFromMemory2(result_ptr);
       int is_error = res.first;
       std::string serialized_result = res.second;
 
       if (is_error) {
-        ContractCallError cce(contract_id, method_name, serialized_result);
-        return {1, weilsdk::WeilError::CrossContractCallResultDeserializationError(
+        AppletCallError cce(applet_id, method_name, serialized_result);
+        return {1, weilsdk::WeilError::CrossAppletCallResultDeserializationError(
                       cce)};
       } else {
         return {0, serialized_result};
@@ -410,18 +410,18 @@ namespace weilsdk {
     }
 
     /**
-     * @brief Makes a cross-contract call to an XPOD contract
-     * @param contract_id The ID of the XPOD contract to call
+     * @brief Makes a cross-applet call to an XPOD applet
+     * @param applet_id The ID of the XPOD applet to call
      * @param method_name The name of the method to invoke
      * @param method_args The serialized arguments for the method
      * @return A pair where the first element indicates if an error occurred (1) or not (0),
      *         and the second element contains the result or error message
      */
     std::pair<int, std::string>
-    Runtime::callXpodContract(const std::string contract_id,
+    Runtime::callXpodApplet(const std::string applet_id,
                           const std::string method_name,
                           const std::string method_args) {
-      CrossContractCallArgs args{contract_id, method_name, method_args};
+      CrossAppletCallArgs args{applet_id, method_name, method_args};
 
       nlohmann::json jsonPayload;
       to_json(jsonPayload, args);
@@ -429,14 +429,14 @@ namespace weilsdk {
       auto args_buf = getLengthPrefixedBytesFromString2(serializedPayload, 0);
       uintptr_t ptr1 = reinterpret_cast<uintptr_t>(args_buf.data());
 
-      auto result_ptr = ::call_xpod_contract(ptr1);
+      auto result_ptr = ::call_xpod_applet(ptr1);
       std::pair<int, std::string> res = readBytesFromMemory2(result_ptr);
       int is_error = res.first;
       std::string serialized_result = res.second;
 
       if (is_error) {
-        ContractCallError cce(contract_id, method_name, serialized_result);
-        return {1, weilsdk::WeilError::CrossContractCallResultDeserializationError(
+        AppletCallError cce(applet_id, method_name, serialized_result);
+        return {1, weilsdk::WeilError::CrossAppletCallResultDeserializationError(
                       cce)};
       } else {
         return {0, serialized_result};

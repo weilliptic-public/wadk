@@ -2,7 +2,7 @@
 #include "external/nlohmann.hpp"
 #include "weilsdk/error.h"
 
-class BContractState{
+class BAppletState{
     public:
         
         std::string generate_greetings_1(std::string name){

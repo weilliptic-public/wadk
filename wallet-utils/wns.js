@@ -52,6 +52,6 @@ export const resolveKind = async (provider, address, tld, kind) => {
     Schema.args({ name_hash: Schema.string, kind: Schema.string }),
     { name_hash: namehash(tld), kind },
   )
-  const result = await wallet.contracts.execute(resolver, 'get_kind', args)
+  const result = await wallet.applets.execute(resolver, 'get_kind', args)
   return parseExecutionResult(result, Schema.string.nullable())
 }

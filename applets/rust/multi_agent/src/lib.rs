@@ -25,8 +25,8 @@ trait MultiAgent {
 }
 
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct MultiAgentContractState {
-    // define your contract state here!
+pub struct MultiAgentAppletState {
+    // define your applet state here!
     description: String,
     agent_addresses: Vec<String>,
     resume_task_index: u32,
@@ -34,18 +34,18 @@ pub struct MultiAgentContractState {
 }
 
 #[applet]
-impl MultiAgent for MultiAgentContractState {
-    /// Creates a new MultiAgent contract instance
+impl MultiAgent for MultiAgentAppletState {
+    /// Creates a new MultiAgent applet instance
     /// 
     /// # Arguments
     /// * `description` - Description of the multi-agent system's purpose
-    /// * `agent_addresses` - List of contract addresses for individual agents
+    /// * `agent_addresses` - List of applet addresses for individual agents
     #[constructor]
     fn new(description: String, agent_addresses: Vec<String>) -> Result<Self, String>
     where
         Self: Sized,
     {
-        let multi_agent = MultiAgentContractState {
+        let multi_agent = MultiAgentAppletState {
             description,
             agent_addresses,
             resume_task_index: 0,

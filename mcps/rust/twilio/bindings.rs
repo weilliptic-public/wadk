@@ -50,12 +50,12 @@ trait Twilio {
 }
 
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct TwilioContractState {
-    // define your contract state here!
+pub struct TwilioAppletState {
+    // define your applet state here!
 }
 
 #[applet]
-impl Twilio for TwilioContractState {
+impl Twilio for TwilioAppletState {
     #[constructor]
     fn new() -> Result<Self, String>
     where

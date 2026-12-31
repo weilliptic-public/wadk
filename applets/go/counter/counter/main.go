@@ -1,7 +1,7 @@
 package main
 
 import (
-	"main/contract"
+	"main/applet"
 
 	"github.com/weilliptic-public/jsonmap"
 	"github.com/weilliptic-public/wadk/adk/go/weil_go/errors"
@@ -21,14 +21,14 @@ func Free(ptr uintptr, len uint) {
 
 //export init
 func Init() {
-	var resp *types.Result[runtime.WeilValue[contract.CounterContractState, interface{}], errors.WeilError]
-	state, err := contract.NewCounterContractState()
+	var resp *types.Result[runtime.WeilValue[applet.CounterAppletState, interface{}], errors.WeilError]
+	state, err := applet.NewCounterAppletState()
 
 	if err != nil {
-		var newErr errors.WeilError = errors.NewFunctionReturnedWithError("CounterContractState", err)
-		resp = types.NewErrResult[runtime.WeilValue[contract.CounterContractState, interface{}], errors.WeilError](&newErr)
+		var newErr errors.WeilError = errors.NewFunctionReturnedWithError("CounterAppletState", err)
+		resp = types.NewErrResult[runtime.WeilValue[applet.CounterAppletState, interface{}], errors.WeilError](&newErr)
 	} else {
-		resp = types.NewOkResult[runtime.WeilValue[contract.CounterContractState, interface{}], errors.WeilError](runtime.NewWeilValueWithStateAndOkValue[contract.CounterContractState, interface{}](state, nil))
+		resp = types.NewOkResult[runtime.WeilValue[applet.CounterAppletState, interface{}], errors.WeilError](runtime.NewWeilValueWithStateAndOkValue[applet.CounterAppletState, interface{}](state, nil))
 	}
 
 	runtime.SetStateAndResult(resp)
@@ -36,17 +36,17 @@ func Init() {
 
 //export get_count
 func GetCount() {
-	contract.GetCount()
+	applet.GetCount()
 }
 
 //export increment
 func Increment() {
-	contract.Increment()
+	applet.Increment()
 }
 
 //export set_value
 func SetValue() {
-	contract.SetValue()
+	applet.SetValue()
 }
 
 //export method_kind_data

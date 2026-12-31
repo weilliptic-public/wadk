@@ -12,18 +12,18 @@ trait Counter {
 }
 
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct CounterContractState {
+pub struct CounterAppletState {
     count: u32,
 }
 
 #[applet]
-impl Counter for CounterContractState {
+impl Counter for CounterAppletState {
     #[constructor]
     fn new() -> Result<Self, String>
     where
         Self: Sized,
     {
-        Ok(CounterContractState { count: 0 })
+        Ok(CounterAppletState { count: 0 })
     }
 
     #[query]

@@ -77,7 +77,7 @@ const maxResigns = 3
 var errNotSent = errors.New("weil_wallet: the transaction expired before it could be sent")
 
 // executeWithRetry signs and submits a call under opts.Retry.
-func (w *WeilContractClient) executeWithRetry(ctx context.Context, methodName, methodArgs string, opts ExecuteOptions) (*transaction.TransactionResult, error) {
+func (w *WeilAppletClient) executeWithRetry(ctx context.Context, methodName, methodArgs string, opts ExecuteOptions) (*transaction.TransactionResult, error) {
 	for resigns := 0; ; resigns++ {
 		signature, txn, args, signedAt, err := w.signWithRetry(ctx, methodName, methodArgs, opts)
 		if err != nil {
@@ -94,7 +94,7 @@ func (w *WeilContractClient) executeWithRetry(ctx context.Context, methodName, m
 // signWithRetry signs a call, retrying under opts.Retry when a remote
 // signer could not be reached: nothing has been submitted yet, so signing
 // again is always safe. Retries stop after SignedTxnTTL.
-func (w *WeilContractClient) signWithRetry(ctx context.Context, methodName, methodArgs string, opts ExecuteOptions) (string, *transaction.BaseTransaction, *ExecuteArgs, time.Time, error) {
+func (w *WeilAppletClient) signWithRetry(ctx context.Context, methodName, methodArgs string, opts ExecuteOptions) (string, *transaction.BaseTransaction, *ExecuteArgs, time.Time, error) {
 	if !opts.Retry.enabled() {
 		signedAt := time.Now()
 		sig, txn, args, err := w.sign(ctx, methodName, methodArgs, opts)
@@ -147,7 +147,7 @@ func retryableStatus(s int) bool {
 
 // submitWithRetry submits a signed call under policy, every attempt within
 // the transaction's validity. signedAt is when the call was signed.
-func (w *WeilContractClient) submitWithRetry(ctx context.Context, signature string, txn *transaction.BaseTransaction, args *ExecuteArgs, opts ExecuteOptions, signedAt time.Time) (*transaction.TransactionResult, error) {
+func (w *WeilAppletClient) submitWithRetry(ctx context.Context, signature string, txn *transaction.BaseTransaction, args *ExecuteArgs, opts ExecuteOptions, signedAt time.Time) (*transaction.TransactionResult, error) {
 	p := opts.Retry
 	// Built once: every attempt carries the same bytes, creation_time
 	// included, which the platform's TTL counts from.
@@ -203,7 +203,7 @@ func (w *WeilContractClient) submitWithRetry(ctx context.Context, signature stri
 // submitAttempt submits once, reporting whether the request was sent.
 // Waiting for a submission slot is bounded by ctx; timeout, if set, bounds
 // the request itself.
-func (w *WeilContractClient) submitAttempt(ctx context.Context, httpClient *http.Client, payload api.SubmitTxnRequest, nonBlocking bool, timeout time.Duration) (*transaction.TransactionResult, bool, error) {
+func (w *WeilAppletClient) submitAttempt(ctx context.Context, httpClient *http.Client, payload api.SubmitTxnRequest, nonBlocking bool, timeout time.Duration) (*transaction.TransactionResult, bool, error) {
 	if err := w.client.acquire(ctx); err != nil {
 		return nil, false, err
 	}

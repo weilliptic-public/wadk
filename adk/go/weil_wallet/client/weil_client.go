@@ -299,14 +299,14 @@ func pyStr(v any) string {
 	return fmt.Sprint(v)
 }
 
-// getAppletAddressResponse matches the Sentinel response: {"Ok": "contract_id"} or {"Err": "..."}
+// getAppletAddressResponse matches the Sentinel response: {"Ok": "applet_id"} or {"Err": "..."}
 type getAppletAddressResponse struct {
 	Ok  string `json:"Ok"`
 	Err string `json:"Err"`
 }
 
 // ResolveApplet resolves an applet's service name (e.g. "auditor::weil", or
-// "<applet>::<domain>" registered in WNS) to its contract address, caching the
+// "<applet>::<domain>" registered in WNS) to its applet address, caching the
 // answer for the active account.
 //
 // Sends the caller's own wallet_address alongside svc_name so Sentinel pins
@@ -344,35 +344,35 @@ func (w *WeilClient) ResolveApplet(ctx context.Context, svcName string) (string,
 	return result.Ok, nil
 }
 
-func (w *WeilClient) ToContractClient(contractId string) *WeilContractClient {
-	return &WeilContractClient{
+func (w *WeilClient) ToAppletClient(appletId string) *WeilAppletClient {
+	return &WeilAppletClient{
 		httpClient: w.httpClient,
-		contractId: contractId,
+		appletId:   appletId,
 		client:     w,
 	}
 }
 
-// Execute calls methodName on the applet at contractId.
+// Execute calls methodName on the applet at appletId.
 //
 // Deprecated: use ExecuteContext, which honours cancellation.
-func (w *WeilClient) Execute(contractId string, methodName string, methodArgs string, shouldHideArgs bool, isNonBlocking bool) (*transaction.TransactionResult, error) {
-	return w.ExecuteContext(context.Background(), contractId, methodName, methodArgs,
+func (w *WeilClient) Execute(appletId string, methodName string, methodArgs string, shouldHideArgs bool, isNonBlocking bool) (*transaction.TransactionResult, error) {
+	return w.ExecuteContext(context.Background(), appletId, methodName, methodArgs,
 		ExecuteOptions{HideArgs: shouldHideArgs, NonBlocking: isNonBlocking})
 }
 
 // ExecuteContext calls methodName with JSON-encoded methodArgs on the applet
-// at contractId, signed by the active account.
-func (w *WeilClient) ExecuteContext(ctx context.Context, contractId string, methodName string, methodArgs string, opts ExecuteOptions) (*transaction.TransactionResult, error) {
-	return w.ToContractClient(contractId).ExecuteContext(ctx, methodName, methodArgs, opts)
+// at appletId, signed by the active account.
+func (w *WeilClient) ExecuteContext(ctx context.Context, appletId string, methodName string, methodArgs string, opts ExecuteOptions) (*transaction.TransactionResult, error) {
+	return w.ToAppletClient(appletId).ExecuteContext(ctx, methodName, methodArgs, opts)
 }
 
 // ExecuteByName resolves svcName with ResolveApplet and calls methodName on it.
 func (w *WeilClient) ExecuteByName(ctx context.Context, svcName string, methodName string, methodArgs string, opts ExecuteOptions) (*transaction.TransactionResult, error) {
-	contractId, err := w.ResolveApplet(ctx, svcName)
+	appletId, err := w.ResolveApplet(ctx, svcName)
 	if err != nil {
 		return nil, err
 	}
-	return w.ExecuteContext(ctx, contractId, methodName, methodArgs, opts)
+	return w.ExecuteContext(ctx, appletId, methodName, methodArgs, opts)
 }
 
 // signerFor uses the configured signer or the account's local key.

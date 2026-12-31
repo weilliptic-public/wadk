@@ -33,7 +33,7 @@ class PlatformApi:
             headers["x-non-blocking"] = "true"
 
         response = await client.post(
-            "/contracts/execute_smartcontract", files=files, headers=headers
+            "/applets/execute_applet", files=files, headers=headers
         )
 
         if not response.is_success:

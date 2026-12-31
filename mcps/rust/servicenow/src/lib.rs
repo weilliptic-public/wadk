@@ -308,12 +308,12 @@ trait Servicenow {
 }
 
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct ServicenowContractState {
-    // define your contract state here!
+pub struct ServicenowAppletState {
+    // define your applet state here!
     secrets: Secrets<ServicenowConfig>,
 }
 
-impl ServicenowContractState {
+impl ServicenowAppletState {
     /// Creates a Basic Authentication header for ServiceNow API requests.
     ///
     /// Basic Authentication requires base64 encoding of the credentials in the format "username:password".
@@ -334,7 +334,7 @@ impl ServicenowContractState {
 }
 
 #[applet]
-impl Servicenow for ServicenowContractState {
+impl Servicenow for ServicenowAppletState {
     #[constructor]
     fn new() -> Result<Self, String>
     where

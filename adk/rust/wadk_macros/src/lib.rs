@@ -134,9 +134,9 @@ fn parse_secured_expr(attr: TokenStream) -> syn::Result<SecuredExpr> {
 /// unknown; access needs the whole expression to be definitely true. So a
 /// broken lookup can never grant access through `!` (see
 /// `wadk::secured::SecuredOutcome`). Note that a purely negative
-/// expression such as `!"contractors.weil"` admits every caller outside that
+/// expression such as `!"vendors.weil"` admits every caller outside that
 /// group, including callers with no relation to the org at all — pair `!`
-/// with a positive condition, e.g. `"engg.weil" & !"contractors.weil"`.
+/// with a positive condition, e.g. `"engg.weil" & !"vendors.weil"`.
 ///
 /// # Example
 ///

@@ -1,7 +1,7 @@
 /**
  * @file ledger.cpp
  * @brief Implementation of ledger operations for token balance queries, transfers, and minting
- * @details This file provides implementations for interacting with the ledger contract,
+ * @details This file provides implementations for interacting with the ledger applet,
  *          including checking balances, transferring tokens, and minting new tokens.
  */
 
@@ -107,9 +107,9 @@ namespace weilsdk {
 
   /**
    * @brief Checks whether a balance exists for a given address and token symbol
-   * @details This function determines if the contract call to fetch the balance
-   *          was successful. The first return value of Runtime::callContract indicates
-   *          whether there was an error in making the cross-contract call.
+   * @details This function determines if the applet call to fetch the balance
+   *          was successful. The first return value of Runtime::callApplet indicates
+   *          whether there was an error in making the cross-applet call.
    * @param addr The address to check the balance for
    * @param symbol The token symbol to check
    * @return true if the balance query was successful, false otherwise
@@ -121,8 +121,8 @@ namespace weilsdk {
 
     std::string serialized_args = j.dump();
 
-    std::pair<uint64_t, std::string> res = weilsdk::Runtime::callContract(
-        weilsdk::Runtime::ledgerContractId(), "balance_for", serialized_args);
+    std::pair<uint64_t, std::string> res = weilsdk::Runtime::callApplet(
+        weilsdk::Runtime::ledgerAppletId(), "balance_for", serialized_args);
     return !res.first;
   }
 
@@ -140,8 +140,8 @@ namespace weilsdk {
     to_json(j, l);
 
     std::string serialized_args = j.dump();
-    std::pair<uint64_t, std::string> res = weilsdk::Runtime::callContract(
-        weilsdk::Runtime::ledgerContractId(), "balance_for", serialized_args);
+    std::pair<uint64_t, std::string> res = weilsdk::Runtime::callApplet(
+        weilsdk::Runtime::ledgerAppletId(), "balance_for", serialized_args);
 
     if (res.first) {
       // error = true, so default return
@@ -167,13 +167,13 @@ namespace weilsdk {
     to_json(j, l);
 
     std::string serialized_args = j.dump();
-    std::string s = weilsdk::Runtime::ledgerContractId();
+    std::string s = weilsdk::Runtime::ledgerAppletId();
     
-    std::pair<uint64_t, std::string> res = weilsdk::Runtime::callContract(
-        weilsdk::Runtime::ledgerContractId(), "transfer", serialized_args);
+    std::pair<uint64_t, std::string> res = weilsdk::Runtime::callApplet(
+        weilsdk::Runtime::ledgerAppletId(), "transfer", serialized_args);
 
     // we return whether the transfer was successful
-    // which is same as saying whether callContract did not return an error
+    // which is same as saying whether callApplet did not return an error
     return {!res.first, res.second};
   }
   
@@ -191,14 +191,14 @@ namespace weilsdk {
       to_json(j,l);
       
       std::string serialized_args = j.dump();
-      std::string s = weilsdk::Runtime::ledgerContractId();
+      std::string s = weilsdk::Runtime::ledgerAppletId();
       
-      std::pair<uint64_t, std::string> res = weilsdk::Runtime::callContract(
-          weilsdk::Runtime::ledgerContractId(), "mint", serialized_args
+      std::pair<uint64_t, std::string> res = weilsdk::Runtime::callApplet(
+          weilsdk::Runtime::ledgerAppletId(), "mint", serialized_args
       );
       
       // we return whether the mint was successful
-      // which is same as saying whether callContract did not return an error
+      // which is same as saying whether callApplet did not return an error
       return {!res.first, res.second};
   }
 } // namespace weilsdk

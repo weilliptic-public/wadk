@@ -1,4 +1,4 @@
-//! Step agent smart contract: runs a state-machine flow with named steps (A–E) and resumable execution.
+//! Step agent applet: runs a state-machine flow with named steps (A–E) and resumable execution.
 
 use serde::{Deserialize, Serialize};
 use wadk::macros::{WeilType, constructor, mutate, query, applet};
@@ -75,9 +75,9 @@ impl Default for ExecutionContext {
     }
 }
 
-/// Contract interface for the step agent: run a flow, resume, get/attach context.
+/// Applet interface for the step agent: run a flow, resume, get/attach context.
 trait StepAgent {
-    fn new(mcp_contract_addresses: Vec<String>) -> Result<Self, String>
+    fn new(mcp_applet_addresses: Vec<String>) -> Result<Self, String>
     where
         Self: Sized;
     async fn run(&self, namespace: String, flow_id: String, execution_context: ExecutionContext) -> (RunStatus, ExecutionContext);
@@ -86,26 +86,26 @@ trait StepAgent {
     async fn attach_context(&mut self, namespace: String, flow_id: String, key: String, value: String) -> Result<(), String>;
 }
 
-/// Persistent state for the step-agent contract: MCP addresses and step handlers.
+/// Persistent state for the step-agent applet: MCP addresses and step handlers.
 #[derive(Serialize, Deserialize)]
-pub struct StepAgentContractState {
-    mcp_contract_addresses: Vec<String>,
+pub struct StepAgentAppletState {
+    mcp_applet_addresses: Vec<String>,
     handlers: BTreeMap<Step, Box<dyn State>>,
 }
 
-impl wadk::traits::WeilType for StepAgentContractState {}
+impl wadk::traits::WeilType for StepAgentAppletState {}
 
 #[applet]
-impl StepAgent for StepAgentContractState {
+impl StepAgent for StepAgentAppletState {
     /// Creates a new step agent with the given MCP addresses and registers handlers for steps A–E.
     ///
     /// # Arguments
-    /// * `mcp_contract_addresses` - Contract IDs of MCPs used by step handlers.
+    /// * `mcp_applet_addresses` - Applet IDs of MCPs used by step handlers.
     ///
     /// # Returns
     /// `Ok(Self)` on success, or `Err(String)` if construction fails.
     #[constructor]
-    fn new(mcp_contract_addresses: Vec<String>) -> Result<Self, String>
+    fn new(mcp_applet_addresses: Vec<String>) -> Result<Self, String>
     where
         Self: Sized,
     {
@@ -118,7 +118,7 @@ impl StepAgent for StepAgentContractState {
         handlers.insert(Step::E, Box::new(StateE));
         
         Ok(Self {
-            mcp_contract_addresses,
+            mcp_applet_addresses,
             handlers,
         })
     }
@@ -156,7 +156,7 @@ impl StepAgent for StepAgentContractState {
             };
 
             // Apply the step handler (THIS is the authoritative state transition)
-            let (step, status) = handler.do_work(self.mcp_contract_addresses.clone(), &mut context);
+            let (step, status) = handler.do_work(self.mcp_applet_addresses.clone(), &mut context);
             context.step = step;
 
             match status {

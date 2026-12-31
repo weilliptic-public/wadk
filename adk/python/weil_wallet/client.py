@@ -1,4 +1,4 @@
-"""WeilClient and WeilContractClient for executing applet methods on WeilChain."""
+"""WeilClient and WeilAppletClient for executing applet methods on WeilChain."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from .constants import (
     PUBLISHER_APPLET_SVC_NAME,
     SENTINEL_HOST,
 )
-from .contract import ContractId
+from .applet import AppletId
 from .streaming import ByteStream
 from .transaction import (
     BaseTransaction,
@@ -47,7 +47,7 @@ def _org_context(org_info: Any) -> Optional[OrgContext]:
     """Map the wallet-file ``OrgInfo`` onto the wire shape the node expects.
 
     ``purpose`` is intentionally dropped -- it is advisory metadata resolved
-    from the Identity contract at runtime, not part of the signed claim. An
+    from the Identity applet at runtime, not part of the signed claim. An
     empty subgroup is normalized to ``None`` so that org-level membership
     always produces one digest, never two.
     """
@@ -297,16 +297,16 @@ class WeilClient:
         self._bridge_http: _BridgeLocal[httpx.AsyncClient] = _BridgeLocal(
             lambda: type(self)._new_http_client(self._sentinel_host, self._verify)
         )
-        self._bridge_audit_contract_id_lock: _BridgeLocal[asyncio.Lock] = _BridgeLocal(
+        self._bridge_audit_applet_id_lock: _BridgeLocal[asyncio.Lock] = _BridgeLocal(
             asyncio.Lock
         )
-        self._bridge_publisher_contract_id_lock: _BridgeLocal[asyncio.Lock] = _BridgeLocal(
+        self._bridge_publisher_applet_id_lock: _BridgeLocal[asyncio.Lock] = _BridgeLocal(
             asyncio.Lock
         )
         self._bridged_http_client = _BridgeHttpClient(self._bridge_http)
-        self._audit_contract_id: Optional[ContractId] = None
-        self._publisher_contract_ids: dict[str, ContractId] = {}
-        self._agent_registry_contract_id: Optional[ContractId] = None
+        self._audit_applet_id: Optional[AppletId] = None
+        self._publisher_applet_ids: dict[str, AppletId] = {}
+        self._agent_registry_applet_id: Optional[AppletId] = None
 
     @property
     def _remote_signing(self) -> bool:
@@ -323,12 +323,12 @@ class WeilClient:
         return self._bridge_semaphore.get()
 
     @property
-    def _audit_contract_id_lock(self) -> asyncio.Lock:
-        return self._bridge_audit_contract_id_lock.get()
+    def _audit_applet_id_lock(self) -> asyncio.Lock:
+        return self._bridge_audit_applet_id_lock.get()
 
     @property
-    def _publisher_contract_id_lock(self) -> asyncio.Lock:
-        return self._bridge_publisher_contract_id_lock.get()
+    def _publisher_applet_id_lock(self) -> asyncio.Lock:
+        return self._bridge_publisher_applet_id_lock.get()
 
     async def _submit(
         self, payload: SubmitTxnRequest, *, is_non_blocking: bool
@@ -455,9 +455,9 @@ class WeilClient:
     async def set_account(self, selected: SelectedAccount) -> None:
         """Switch the active account used for signing.
 
-        Also drops the cached audit, publisher and agent_registry contract ids —
+        Also drops the cached audit, publisher and agent_registry applet ids —
         each is pinned to whichever account's home pod resolved it (see
-        _get_audit_contract_id), so a stale entry from the previous account must
+        _get_audit_applet_id), so a stale entry from the previous account must
         not leak into calls made under the new one.
 
         Raises:
@@ -466,11 +466,11 @@ class WeilClient:
         self._wallet.set_index(selected)
 
         async def on_bridge() -> None:
-            async with self._audit_contract_id_lock:
-                self._audit_contract_id = None
-            async with self._publisher_contract_id_lock:
-                self._publisher_contract_ids.clear()
-            self._agent_registry_contract_id = None
+            async with self._audit_applet_id_lock:
+                self._audit_applet_id = None
+            async with self._publisher_applet_id_lock:
+                self._publisher_applet_ids.clear()
+            self._agent_registry_applet_id = None
 
         await _on_bridge(on_bridge())
 
@@ -482,21 +482,21 @@ class WeilClient:
         """Return the number of externally added accounts in the wallet."""
         return self._wallet.external_account_count()
 
-    def to_contract_client(self, contract_id: ContractId) -> "WeilContractClient":
-        """Create a WeilContractClient bound to a specific ContractId."""
-        return WeilContractClient(contract_id=contract_id, client=self)
+    def to_applet_client(self, applet_id: AppletId) -> "WeilAppletClient":
+        """Create a WeilAppletClient bound to a specific AppletId."""
+        return WeilAppletClient(applet_id=applet_id, client=self)
 
     @staticmethod
-    async def query_contract(
+    async def query_applet(
         http_client: httpx.AsyncClient,
-        contract_id: ContractId,
+        applet_id: AppletId,
         method: str,
         method_args: str = "{}",
         *,
         wallet_addr: str = "",
         is_non_blocking: bool = False,
     ) -> TransactionResult:
-        """Call a contract method without signing, and return the raw result.
+        """Call an applet method without signing, and return the raw result.
 
         The transaction carries no public key and no signature, so use it only
         for methods that change no state.
@@ -506,12 +506,12 @@ class WeilClient:
             public_key="",
             from_addr=wallet_addr,
             to_addr=wallet_addr,
-            weilpod_counter=contract_id.pod_counter(),
+            weilpod_counter=applet_id.pod_counter(),
         )
         args = {
-            "contract_address": contract_id,
-            "contract_method": method,
-            "contract_input_bytes": method_args,
+            "applet_address": applet_id,
+            "applet_method": method,
+            "applet_input_bytes": method_args,
             "should_hide_args": True,
         }
         payload = WeilClient._build_submit_payload("", BaseTransaction(header=header), args)
@@ -525,8 +525,8 @@ class WeilClient:
         name: str,
         *,
         wallet_address: Optional[str] = None,
-    ) -> ContractId:
-        """Resolve a service name to its ContractId via the Sentinel API.
+    ) -> AppletId:
+        """Resolve a service name to its AppletId via the Sentinel API.
 
         Args:
             name: The registered applet service name (e.g. ``"auditor"``).
@@ -535,7 +535,7 @@ class WeilClient:
 
 
         Returns:
-            The ContractId for the named applet.
+            The AppletId for the named applet.
 
         Raises:
             RuntimeError: If the Sentinel API returns an error response.
@@ -550,7 +550,7 @@ class WeilClient:
         resp.raise_for_status()
         data = resp.json()
         if "Ok" in data:
-            return ContractId(data["Ok"])
+            return AppletId(data["Ok"])
         raise RuntimeError(f"get_applet_address failed: {data.get('Err', data)}")
 
     @classmethod
@@ -707,30 +707,30 @@ class WeilClient:
 
     async def execute(
         self,
-        contract_id: ContractId,
+        applet_id: AppletId,
         method_name: str,
         method_args: str,
         should_hide_args: bool = True,
         is_non_blocking: bool = False,
     ) -> TransactionResult:
-        """Execute a contract method and return the transaction result."""
-        return await self.to_contract_client(contract_id).execute(
+        """Execute an applet method and return the transaction result."""
+        return await self.to_applet_client(applet_id).execute(
             method_name, method_args, should_hide_args, is_non_blocking
         )
 
     async def execute_with_streaming(
         self,
-        contract_id: ContractId,
+        applet_id: AppletId,
         method_name: str,
         method_args: str,
     ) -> ByteStream:
-        """Execute a contract method and return a streaming response."""
-        return await self.to_contract_client(contract_id).execute_with_streaming(
+        """Execute an applet method and return a streaming response."""
+        return await self.to_applet_client(applet_id).execute_with_streaming(
             method_name, method_args
         )
 
-    async def _get_audit_contract_id(self) -> ContractId:
-        """Resolve and cache the audit applet contract address from the Sentinel API.
+    async def _get_audit_applet_id(self) -> AppletId:
+        """Resolve and cache the audit applet address from the Sentinel API.
 
         Sends the caller's own ``wallet_address`` alongside ``svc_name`` so
         Sentinel pins resolution to that wallet's home weilpod (derived
@@ -739,13 +739,13 @@ class WeilClient:
         ``validate_and_persist_receipt`` can land on a pod whose local
         ``identity::<org>`` copy never saw this wallet's membership.
         """
-        if self._audit_contract_id is not None:
-            return self._audit_contract_id
+        if self._audit_applet_id is not None:
+            return self._audit_applet_id
 
-        async def on_bridge() -> ContractId:
-            async with self._audit_contract_id_lock:
-                if self._audit_contract_id is not None:
-                    return self._audit_contract_id
+        async def on_bridge() -> AppletId:
+            async with self._audit_applet_id_lock:
+                if self._audit_applet_id is not None:
+                    return self._audit_applet_id
                 resp = await self._bridge_http.get().post(
                     "/get_applet_address",
                     json={
@@ -756,8 +756,8 @@ class WeilClient:
                 resp.raise_for_status()
                 data = resp.json()
                 if "Ok" in data:
-                    self._audit_contract_id = ContractId(data["Ok"])
-                    return self._audit_contract_id
+                    self._audit_applet_id = AppletId(data["Ok"])
+                    return self._audit_applet_id
                 raise RuntimeError(f"get_applet_address failed: {data.get('Err', data)}")
 
         return await _on_bridge(on_bridge())
@@ -770,41 +770,41 @@ class WeilClient:
             )
         return f"publisher::{org.name}"
 
-    async def _get_publisher_contract_id(
+    async def _get_publisher_applet_id(
         self,
         svc_name: str = PUBLISHER_APPLET_SVC_NAME,
-    ) -> ContractId:
-        """Resolve and cache a publisher applet contract address."""
-        cached = self._publisher_contract_ids.get(svc_name)
+    ) -> AppletId:
+        """Resolve and cache a publisher applet address."""
+        cached = self._publisher_applet_ids.get(svc_name)
         if cached is not None:
             return cached
 
-        async def on_bridge() -> ContractId:
-            async with self._publisher_contract_id_lock:
-                if svc_name in self._publisher_contract_ids:
-                    return self._publisher_contract_ids[svc_name]
-                contract_id = await self.get_applet_id_for_name(
+        async def on_bridge() -> AppletId:
+            async with self._publisher_applet_id_lock:
+                if svc_name in self._publisher_applet_ids:
+                    return self._publisher_applet_ids[svc_name]
+                applet_id = await self.get_applet_id_for_name(
                     self._bridge_http.get(),
                     svc_name,
                     wallet_address=self.wallet_addr(),
                 )
-                self._publisher_contract_ids[svc_name] = contract_id
-                return contract_id
+                self._publisher_applet_ids[svc_name] = applet_id
+                return applet_id
 
         return await _on_bridge(on_bridge())
 
-    async def _get_agent_registry_contract_id(self) -> ContractId:
+    async def _get_agent_registry_applet_id(self) -> AppletId:
         """Resolve and cache ``agent_registry::weil`` on this wallet's home pod."""
-        if self._agent_registry_contract_id is not None:
-            return self._agent_registry_contract_id
+        if self._agent_registry_applet_id is not None:
+            return self._agent_registry_applet_id
 
-        async def on_bridge() -> ContractId:
-            self._agent_registry_contract_id = await self.get_applet_id_for_name(
+        async def on_bridge() -> AppletId:
+            self._agent_registry_applet_id = await self.get_applet_id_for_name(
                 self._bridge_http.get(),
                 AGENT_REGISTRY_APPLET_SVC_NAME,
                 wallet_address=self.wallet_addr(),
             )
-            return self._agent_registry_contract_id
+            return self._agent_registry_applet_id
 
         return await _on_bridge(on_bridge())
 
@@ -822,10 +822,10 @@ class WeilClient:
             RuntimeError: If the applet returned an error, or the response
                 could not be decoded.
         """
-        contract_id = await self._get_audit_contract_id()
+        applet_id = await self._get_audit_applet_id()
         method_args = json.dumps({"commit_hash": commit_hash})
         resp = await self.execute(
-            contract_id, "get_receipt_for_commit", method_args, False, False
+            applet_id, "get_receipt_for_commit", method_args, False, False
         )
         return self._parse_get_receipt_for_commit_result(resp.txn_result)
 
@@ -836,7 +836,7 @@ class WeilClient:
         Returns the receipt content, or None when nothing is persisted for the
         commit.
 
-        The value is double-wrapped: the platform puts every contract call's
+        The value is double-wrapped: the platform puts every applet call's
         result in an ``{"Ok": ...}``/``{"Err": ...}`` envelope, and "Ok"'s value
         is itself the callee's return value *re-serialized to a JSON string*
         rather than embedded directly. So this needs two decode passes: unwrap
@@ -878,13 +878,13 @@ class WeilClient:
 
     async def _submit_audit(self, log: str) -> TransactionResult:
         """Submit an audit log entry to the blockchain."""
-        contract_id = await self._get_audit_contract_id()
+        applet_id = await self._get_audit_applet_id()
         org = self._wallet.org
         org_name = org.name if org else None
         subgroup = org.subgroup if org else None
         method_args = json.dumps({"log": log, "org": org_name, "subgroup": subgroup})
 
-        return await self.to_contract_client(contract_id).execute(
+        return await self.to_applet_client(applet_id).execute(
             "audit", method_args, False, True
         )
 
@@ -903,7 +903,7 @@ class WeilClient:
         org = self._wallet.org
         if org is None or not org.name:
             return None
-        contract_id = await self._get_agent_registry_contract_id()
+        applet_id = await self._get_agent_registry_applet_id()
         method_args = json.dumps(
             {
                 "org": org.name,
@@ -916,7 +916,7 @@ class WeilClient:
                 "timestamp": timestamp,
             }
         )
-        return await self.to_contract_client(contract_id).execute(
+        return await self.to_applet_client(applet_id).execute(
             "record_agent_token_usage", method_args, False, True
         )
 
@@ -1036,7 +1036,7 @@ class WeilClient:
         that publish through an organization-scoped applet should use
         :meth:`publish` with an explicit ``svc_name``.
         """
-        contract_id = await self._get_publisher_contract_id()
+        applet_id = await self._get_publisher_applet_id()
         method_args = json.dumps(
             {
                 "topic": topic,
@@ -1044,7 +1044,7 @@ class WeilClient:
                 "retention_in_bytes": retention_in_bytes,
             }
         )
-        return await self.to_contract_client(contract_id).execute(
+        return await self.to_applet_client(applet_id).execute(
             "create_topic", method_args, False, False
         )
 
@@ -1062,9 +1062,9 @@ class WeilClient:
             payload: String payload to publish.
             svc_name: Publisher service name to resolve before submitting.
         """
-        contract_id = await self._get_publisher_contract_id(svc_name)
+        applet_id = await self._get_publisher_applet_id(svc_name)
         method_args = json.dumps({"topic": topic, "payload": payload})
-        return await self.to_contract_client(contract_id).execute(
+        return await self.to_applet_client(applet_id).execute(
             "publish", method_args, False, False
         )
 
@@ -1080,7 +1080,7 @@ class WeilClient:
 
     async def __aenter__(self) -> "WeilClient":
         """Enter async context: pre-resolve the audit applet address."""
-        await self._get_audit_contract_id()
+        await self._get_audit_applet_id()
         return self
 
     async def __aexit__(self, *args: Any) -> None:
@@ -1110,10 +1110,10 @@ class WeilClient:
             org=h.org,
         )
         user_txn = UserTransaction(
-            ty="SmartContractExecutor",
-            contract_address=args["contract_address"],
-            contract_method=args["contract_method"],
-            contract_input_bytes=args["contract_input_bytes"],
+            ty="AppletExecutor",
+            applet_address=args["applet_address"],
+            applet_method=args["applet_method"],
+            applet_input_bytes=args["applet_input_bytes"],
             should_hide_args=args["should_hide_args"],
         )
         txn = Transaction(
@@ -1125,17 +1125,17 @@ class WeilClient:
         return SubmitTxnRequest(transaction=txn)
 
 
-class WeilContractClient:
-    """Per-contract client for calling methods on a single applet."""
+class WeilAppletClient:
+    """Per-applet client for calling methods on a single applet."""
 
-    def __init__(self, contract_id: ContractId, client: WeilClient) -> None:
-        """Bind a WeilClient to a specific contract.
+    def __init__(self, applet_id: AppletId, client: WeilClient) -> None:
+        """Bind a WeilClient to a specific applet.
 
         Args:
-            contract_id: The target applet's ContractId.
+            applet_id: The target applet's AppletId.
             client: The parent WeilClient supplying the wallet and HTTP connection.
         """
-        self._contract_id = contract_id
+        self._applet_id = applet_id
         self._client = client
 
     def wallet_addr(self) -> str:
@@ -1149,13 +1149,13 @@ class WeilContractClient:
         public_key = self._client._wallet.get_public_key()
         from_addr = self._client._wallet.get_address()
         to_addr = from_addr
-        weilpod_counter = self._contract_id.pod_counter()
+        weilpod_counter = self._applet_id.pod_counter()
         public_key_hex = public_key.format(compressed=False).hex()
 
         args = {
-            "contract_address": self._contract_id,
-            "contract_method": method_name,
-            "contract_input_bytes": method_args,
+            "applet_address": self._applet_id,
+            "applet_method": method_name,
+            "applet_input_bytes": method_args,
             "should_hide_args": should_hide_args,
         }
 
@@ -1182,10 +1182,10 @@ class WeilContractClient:
     ) -> str:
         """Canonicalize and sign the execute payload."""
         user_txn = {
-            "type": "SmartContractExecutor",
-            "contract_address": str(args["contract_address"]),
-            "contract_method": args["contract_method"],
-            "contract_input_bytes": args["contract_input_bytes"],
+            "type": "AppletExecutor",
+            "applet_address": str(args["applet_address"]),
+            "applet_method": args["applet_method"],
+            "applet_input_bytes": args["applet_input_bytes"],
             "should_hide_args": args["should_hide_args"],
         }
         payload = {

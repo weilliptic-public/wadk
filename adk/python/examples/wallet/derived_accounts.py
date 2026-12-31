@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Example: mnemonic wallet with derived accounts; confirm both can execute contract methods.
+"""Example: mnemonic wallet with derived accounts; confirm both can execute applet methods.
 
 Install weil-wallet and run from the python/ directory:
   cd python && python examples/wallet/derived_accounts.py
@@ -15,14 +15,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from weil_wallet import (
-    ContractId,
+    AppletId,
     MnemonicWallet,
     WeilClient,
     create_wallet,
 )
 
 # Optional: set SENTINEL_HOST env to override default
-CONTRACT_ID_STR = "aaaaaawgpvetzeizoblifgn67vx5jqembzhu7woqtogtcrv6ceqwohfxpq"
+APPLET_ID_STR = "aaaaaawgpvetzeizoblifgn67vx5jqembzhu7woqtogtcrv6ceqwohfxpq"
 METHOD_NAME = "balance_for"
 METHOD_ARGS = '{"addr":"bdffb99d7949d570411e136c5f5623abe1733a9dd4da4dfbb0d67e1e1ac90fdd"}'
 
@@ -48,14 +48,14 @@ async def main() -> None:
     print("Account 0 address:", acc0.address)
     print("Account 1 address:", acc1.address)
 
-    contract_id = ContractId(CONTRACT_ID_STR)
+    applet_id = AppletId(APPLET_ID_STR)
     sentinel = os.environ.get("SENTINEL_HOST")
 
     # Execute balance_for with account 0
     print(f"\n--- Executing {METHOD_NAME} with account 0 ---")
     weil_wallet_0 = acc0.to_weil_wallet()
     async with WeilClient(weil_wallet_0, sentinel_host=sentinel) as client:
-        result0 = await client.execute(contract_id, METHOD_NAME, METHOD_ARGS)
+        result0 = await client.execute(applet_id, METHOD_NAME, METHOD_ARGS)
         print("Account 0 result:", result0.status)
         print("  txn_result:", result0.txn_result)
 
@@ -63,11 +63,11 @@ async def main() -> None:
     print(f"\n--- Executing {METHOD_NAME} with account 1 ---")
     weil_wallet_1 = acc1.to_weil_wallet()
     async with WeilClient(weil_wallet_1, sentinel_host=sentinel) as client:
-        result1 = await client.execute(contract_id, METHOD_NAME, METHOD_ARGS)
+        result1 = await client.execute(applet_id, METHOD_NAME, METHOD_ARGS)
         print("Account 1 result:", result1.status)
         print("  txn_result:", result1.txn_result)
 
-    print("\nDone. Both derived accounts can execute contract methods.")
+    print("\nDone. Both derived accounts can execute applet methods.")
 
 
 if __name__ == "__main__":

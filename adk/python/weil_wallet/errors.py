@@ -1,12 +1,12 @@
 """Errors for the WeilChain wallet SDK."""
 
 
-class InvalidContractIdError(Exception):
-    """Raised when a contract ID string is invalid."""
+class InvalidAppletIdError(Exception):
+    """Raised when an applet ID string is invalid."""
 
     def __init__(self, msg: str) -> None:
         self.msg = msg
-        super().__init__(f"invalid contract id: {msg}")
+        super().__init__(f"invalid applet id: {msg}")
 
 
 class WalletNotPermittedError(Exception):

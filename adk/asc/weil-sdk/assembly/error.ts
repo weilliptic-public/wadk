@@ -14,12 +14,12 @@ export class MethodError {
 }
 
 /**
- * Error information for contract call failures.
+ * Error information for applet call failures.
  */
 @json
-export class ContractCallError {
-  /** The contract ID where the error occurred */
-  contract_id: string = ''
+export class AppletCallError {
+  /** The applet ID where the error occurred */
+  applet_id: string = ''
   /** The name of the method that failed */
   method_name: string = ''
   /** The error message */
@@ -64,8 +64,8 @@ export class WeilError extends JsonSerializable {
   stringError: string | null
   /** Method error details, if applicable */
   methodError: MethodError | null
-  /** Contract call error details, if applicable */
-  contractCallError: ContractCallError | null
+  /** Applet call error details, if applicable */
+  appletCallError: AppletCallError | null
 
   /**
    * Creates a new WeilError instance.
@@ -77,7 +77,7 @@ export class WeilError extends JsonSerializable {
     this.type = type
     this.stringError = null
     this.methodError = null
-    this.contractCallError = null
+    this.appletCallError = null
   }
 
   /**
@@ -155,40 +155,40 @@ export class WeilError extends JsonSerializable {
   }
 
   /**
-   * Creates an error for contract method execution failures.
+   * Creates an error for applet method execution failures.
    * 
-   * @param error - The contract call error details
+   * @param error - The applet call error details
    * @returns A WeilError instance
    */
-  static ContractMethodExecutionError(error: ContractCallError): WeilError {
-    const result = new WeilError('ContractMethodExecutionError')
-    result.contractCallError = error
+  static AppletMethodExecutionError(error: AppletCallError): WeilError {
+    const result = new WeilError('AppletMethodExecutionError')
+    result.appletCallError = error
     return result
   }
 
   /**
-   * Creates an error for invalid cross-contract calls.
+   * Creates an error for invalid cross-applet calls.
    * 
-   * @param error - The contract call error details
+   * @param error - The applet call error details
    * @returns A WeilError instance
    */
-  static InvalidCrossContractCallError(error: ContractCallError): WeilError {
-    const result = new WeilError('InvalidCrossContractCallError')
-    result.contractCallError = error
+  static InvalidCrossAppletCallError(error: AppletCallError): WeilError {
+    const result = new WeilError('InvalidCrossAppletCallError')
+    result.appletCallError = error
     return result
   }
 
   /**
-   * Creates an error for cross-contract call result deserialization failures.
+   * Creates an error for cross-applet call result deserialization failures.
    * 
-   * @param error - The contract call error details
+   * @param error - The applet call error details
    * @returns A WeilError instance
    */
-  static CrossContractCallResultDeserializationError(
-    error: ContractCallError,
+  static CrossAppletCallResultDeserializationError(
+    error: AppletCallError,
   ): WeilError {
-    const result = new WeilError('CrossContractCallResultDeserializationError')
-    result.contractCallError = error
+    const result = new WeilError('CrossAppletCallResultDeserializationError')
+    result.appletCallError = error
     return result
   }
 
@@ -271,12 +271,12 @@ export class WeilError extends JsonSerializable {
       ) {
         weilError.stringError = detailsAsString
       } else if (
-        type === 'ContractMethodExecutionError' ||
-        type === 'InvalidCrossContractCallError' ||
-        type === 'CrossContractCallResultDeserializationError'
+        type === 'AppletMethodExecutionError' ||
+        type === 'InvalidCrossAppletCallError' ||
+        type === 'CrossAppletCallResultDeserializationError'
       ) {
-        weilError.contractCallError =
-          JSONas.parse<ContractCallError>(detailsAsString)
+        weilError.appletCallError =
+          JSONas.parse<AppletCallError>(detailsAsString)
       }
     }
 
@@ -299,13 +299,13 @@ export class WeilError extends JsonSerializable {
       map.set(this.type, <MethodError>this.methodError)
       return JSONas.stringify<Map<string, MethodError>>(map)
     }
-    if (this.contractCallError) {
-      const map: Map<string, ContractCallError> = new Map<
+    if (this.appletCallError) {
+      const map: Map<string, AppletCallError> = new Map<
         string,
-        ContractCallError
+        AppletCallError
       >()
-      map.set(this.type, <ContractCallError>this.contractCallError)
-      return JSONas.stringify<Map<string, ContractCallError>>(map)
+      map.set(this.type, <AppletCallError>this.appletCallError)
+      return JSONas.stringify<Map<string, AppletCallError>>(map)
     }
 
     return ''

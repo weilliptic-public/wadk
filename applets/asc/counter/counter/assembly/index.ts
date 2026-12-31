@@ -1,6 +1,6 @@
 import { Runtime } from '@weilliptic/weil-sdk-asc/assembly/runtime'
 import { WeilValue } from '@weilliptic/weil-sdk-asc/assembly/primitives'
-import { CounterContractState, SetValueArgs } from './counter'
+import { CounterAppletState, SetValueArgs } from './counter'
 import { JSONWrapper } from '@weilliptic/weil-sdk-asc/assembly/json/primitives'
 
 export function __free(ptr: usize, len: usize): void {
@@ -13,19 +13,19 @@ export function __new(size: usize, id: u32): usize {
 }
 
 export function init(): void {
-  const state = new CounterContractState()
+  const state = new CounterAppletState()
   Runtime.setStateAndOkResult(new WeilValue(state, true))
 }
 
 export function get_count(): void {
-  const state = Runtime.state<CounterContractState>()
+  const state = Runtime.state<CounterAppletState>()
   const count = state.getCount()
 
   Runtime.setOkResult(count)
 }
 
 export function increment(): void {
-  const state = Runtime.state<CounterContractState>()
+  const state = Runtime.state<CounterAppletState>()
   state.increment()
 
   Runtime.setStateAndOkResult(new WeilValue(state, true))
@@ -33,11 +33,11 @@ export function increment(): void {
 
 export function set_value(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    CounterContractState,
+    CounterAppletState,
     SetValueArgs
   >()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<CounterContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<CounterAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<SetValueArgs>).inner
   state.setValue(args.val)

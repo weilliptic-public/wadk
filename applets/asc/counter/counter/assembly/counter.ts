@@ -1,5 +1,5 @@
 @json
-export class CounterContractState {
+export class CounterAppletState {
   counter: u64
 
   constructor() {

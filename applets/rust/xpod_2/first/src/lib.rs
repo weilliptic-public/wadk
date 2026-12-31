@@ -13,7 +13,7 @@ trait First {
     async fn counter(&self, id: String) -> Result<u32, String>;
     fn set_list_in_second(
         &mut self,
-        contract_id: String,
+        applet_id: String,
         id: String,
         val: u8,
     ) -> Result<(), String>;
@@ -21,19 +21,19 @@ trait First {
 }
 
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct FirstContractState {
+pub struct FirstAppletState {
     xpod_mapping: WeilMap<String, String>, // xpod_id -> id
     total_mapping: WeilMap<String, u32>,   // id -> counter
 }
 
 #[applet]
-impl First for FirstContractState {
+impl First for FirstAppletState {
     #[constructor]
     fn new() -> Result<Self, String>
     where
         Self: Sized,
     {
-        Ok(FirstContractState {
+        Ok(FirstAppletState {
             xpod_mapping: WeilMap::new(WeilId(0)),
             total_mapping: WeilMap::new(WeilId(1)),
         })
@@ -56,7 +56,7 @@ impl First for FirstContractState {
     #[xpod]
     fn set_list_in_second(
         &mut self,
-        contract_id: String,
+        applet_id: String,
         id: String,
         val: u8,
     ) -> Result<(), String> {
@@ -67,7 +67,7 @@ impl First for FirstContractState {
         }
 
         let xpod_id = Runtime::call_xpod_applet(
-            contract_id,
+            applet_id,
             "set_val".to_string(),
             Some(serde_json::to_string(&Args { id: &id, val }).unwrap()),
         )

@@ -45,7 +45,7 @@ def sign_challenge(identity: str, key_vars, message: bytes) -> str:
 def _sentinel_host_from_env() -> Optional[str]:
     """Sentinel base URL from ``SENTINEL_HOST``, or None to use the SDK default.
 
-    The host also backs wallet lookup, audit-contract resolution, and signing,
+    The host also backs wallet lookup, audit-applet resolution, and signing,
     since all three go through the client's base URL.
     """
     return (os.environ.get("SENTINEL_HOST") or "").strip() or None

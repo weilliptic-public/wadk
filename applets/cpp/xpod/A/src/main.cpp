@@ -43,12 +43,12 @@ extern "C" {
       weilsdk::Runtime::setResult(serialized_string,0);
   }
 
-  AContractState aContractState;
+  AAppletState aAppletState;
 
   void init() {
         
     nlohmann::json j;
-    to_json(j,aContractState);
+    to_json(j,aAppletState);
     std::string stateString = j.dump();
 
     weilsdk::WeilValue wv;
@@ -64,7 +64,7 @@ extern "C" {
     nlohmann::json j = nlohmann::json::parse(raw_args);
 
 
-    if (j.is_discarded() || !j.contains("name") || !j.contains("contract_addr"))
+    if (j.is_discarded() || !j.contains("name") || !j.contains("applet_addr"))
     {
         weilsdk::MethodError me = weilsdk::MethodError("greetings", "invalid_args");
         weilsdk::Runtime::setResult(weilsdk::WeilError::MethodArgumentDeserializationError(me), 1);
@@ -76,14 +76,14 @@ extern "C" {
     std::string stateString = p.first;
     nlohmann::json j1 = nlohmann::json::parse(stateString);
 
-    from_json(j1,aContractState);
+    from_json(j1,aAppletState);
 
-    std::pair<bool, std::string> result = aContractState.greetings(args.name, args.contract_addr);
+    std::pair<bool, std::string> result = aAppletState.greetings(args.name, args.applet_addr);
 
     if(result.first==0){
       //no error
       nlohmann::json j2;
-      to_json(j2,aContractState);
+      to_json(j2,aAppletState);
       std::string stateString = j2.dump();
 
       weilsdk::WeilValue wv;
@@ -104,7 +104,7 @@ extern "C" {
     nlohmann::json j = nlohmann::json::parse(raw_args);
 
 
-    if (j.is_discarded() || !j.contains("name") || !j.contains("contract_addr"))
+    if (j.is_discarded() || !j.contains("name") || !j.contains("applet_addr"))
     {
         weilsdk::MethodError me = weilsdk::MethodError("x_greetings", "invalid_args");
         weilsdk::Runtime::setResult(weilsdk::WeilError::MethodArgumentDeserializationError(me), 1);
@@ -116,14 +116,14 @@ extern "C" {
     std::string stateString = p.first;
     nlohmann::json j1 = nlohmann::json::parse(stateString);
 
-    from_json(j1,aContractState);
+    from_json(j1,aAppletState);
 
-    std::pair<bool, std::string> result = aContractState.x_greetings(args.name, args.contract_addr);
+    std::pair<bool, std::string> result = aAppletState.x_greetings(args.name, args.applet_addr);
 
     if(result.first==0){
       //no error
       nlohmann::json j2;
-      to_json(j2,aContractState);
+      to_json(j2,aAppletState);
       std::string stateString = j2.dump();
 
       weilsdk::WeilValue wv;
@@ -171,11 +171,11 @@ extern "C" {
     weilsdk::Runtime::debugLog("result is not a weilerror");
 
     std::string res = std::get<std::string>(parsed_args.result);
-    aContractState.x_greetings_callback(res);
+    aAppletState.x_greetings_callback(res);
     weilsdk::Runtime::debugLog("called x callback");
 
     nlohmann::json j2;
-    to_json(j2,aContractState);
+    to_json(j2,aAppletState);
     std::string stateString = j2.dump();
 
     weilsdk::WeilValue wv;

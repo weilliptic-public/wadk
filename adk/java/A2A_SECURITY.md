@@ -120,7 +120,7 @@ public static Map<String, Object> cancelBooking(...) { ... }
   `"<agent wallet> passed @secured Execution check for tool <tool> in <service>"`
   or `failed ...`.
 - **Rules:** the same rules as the gate, for example
-  `@WeilSecured("hr.weil & !contractors.weil")`.
+  `@WeilSecured("hr.weil & !vendors.weil")`.
 
 **Where `@WeilSecured` has no effect.** It is read only from the method behind
 an ADK `FunctionTool` when the model calls it. It does nothing:

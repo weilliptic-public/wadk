@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from ..contract import ContractId
+from ..applet import AppletId
 from ..transaction import TransactionHeader
 
 
@@ -16,12 +16,12 @@ class Verifier:
 
 @dataclass
 class UserTransaction:
-    """The user-visible part of a transaction: which contract method to call and with what args."""
+    """The user-visible part of a transaction: which applet method to call and with what args."""
 
-    ty: str = "SmartContractExecutor"
-    contract_address: Optional[ContractId] = None
-    contract_method: str = ""
-    contract_input_bytes: Optional[str] = None
+    ty: str = "AppletExecutor"
+    applet_address: Optional[AppletId] = None
+    applet_method: str = ""
+    applet_input_bytes: Optional[str] = None
     should_hide_args: bool = True
 
 
@@ -67,9 +67,9 @@ class SubmitTxnRequest:
                 "verifier": {"type": txn.verifier.ty},
                 "user_txn": {
                     "type": txn.user_txn.ty,
-                    "contract_address": str(txn.user_txn.contract_address),
-                    "contract_method": txn.user_txn.contract_method,
-                    "contract_input_bytes": txn.user_txn.contract_input_bytes,
+                    "applet_address": str(txn.user_txn.applet_address),
+                    "applet_method": txn.user_txn.applet_method,
+                    "applet_input_bytes": txn.user_txn.applet_input_bytes,
                     "should_hide_args": txn.user_txn.should_hide_args,
                 },
             }

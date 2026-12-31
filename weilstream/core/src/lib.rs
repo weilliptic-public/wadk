@@ -6,7 +6,7 @@
 //! Nothing here calls into the WeilChain runtime, so this crate links equally into the
 //! Publisher applet and into an off-chain consumer driver. It carries two things:
 //!
-//! * **The record shape** — [`StreamRecord`] and friends. Records cross a contract
+//! * **The record shape** — [`StreamRecord`] and friends. Records cross an applet
 //!   boundary, so the JSON field names are an interface. A driver deserializing what
 //!   `Publisher.read` returns should use these types rather than mirror them, which is what
 //!   turns a field rename into a compile error instead of a runtime surprise.
@@ -33,7 +33,7 @@ use wadk::macros::WeilType;
 // Wire-level error markers
 // ---------------------------------------------------------------------------
 
-// An applet returns `Result<_, String>`, so the only thing that crosses the contract
+// An applet returns `Result<_, String>`, so the only thing that crosses the applet
 // boundary is prose. A driver still has to tell the two *retriable* conditions apart from
 // a genuine failure, and matching on a sentence is how that silently breaks the first time
 // someone rewords an error. These markers prefix those messages and are declared here
@@ -41,7 +41,7 @@ use wadk::macros::WeilType;
 // rename is a compile error on both sides rather than a consumer that stops resuming.
 //
 // The names are Kafka's, because the conditions are Kafka's and a driver written against
-// Kafka's client contract should recognize them.
+// Kafka's client applet should recognize them.
 
 /// The topic has no state yet — nothing has ever been published to it.
 ///
@@ -116,12 +116,12 @@ pub fn sha3_hex(bytes: &[u8]) -> String {
 
 /// Genesis hash for a topic's chain.
 ///
-/// Derived from the contract id as well as the topic name, so the same topic name on two
+/// Derived from the applet id as well as the topic name, so the same topic name on two
 /// different deployments cannot produce a chain that replays into the other.
-pub fn genesis_hash(contract_id: &str, topic: &str) -> String {
+pub fn genesis_hash(applet_id: &str, topic: &str) -> String {
     let mut hasher = Sha3_256::new();
     absorb(&mut hasher, GENESIS_DOMAIN);
-    absorb(&mut hasher, contract_id.as_bytes());
+    absorb(&mut hasher, applet_id.as_bytes());
     absorb(&mut hasher, topic.as_bytes());
 
     hex::encode(hasher.finalize())
@@ -570,9 +570,9 @@ mod tests {
 
     #[test]
     fn topics_do_not_share_a_chain_origin() {
-        let orders = genesis_hash("contract_a", "orders");
-        let shipments = genesis_hash("contract_a", "shipments");
-        let other_deployment = genesis_hash("contract_b", "orders");
+        let orders = genesis_hash("applet_a", "orders");
+        let shipments = genesis_hash("applet_a", "shipments");
+        let other_deployment = genesis_hash("applet_b", "orders");
 
         assert_ne!(orders, shipments);
         assert_ne!(orders, other_deployment);
@@ -580,7 +580,7 @@ mod tests {
 
     #[test]
     fn an_intact_chain_walks_to_its_head() {
-        let genesis = genesis_hash("contract_a", "orders");
+        let genesis = genesis_hash("applet_a", "orders");
         let first = record(0, &genesis, "hash_a");
         let second = record(1, &first.entry_hash, "hash_b");
         let third = record(2, &second.entry_hash, "hash_c");
@@ -593,7 +593,7 @@ mod tests {
 
     #[test]
     fn the_chain_detects_an_edited_record() {
-        let genesis = genesis_hash("contract_a", "orders");
+        let genesis = genesis_hash("applet_a", "orders");
         let first = record(0, &genesis, "hash_a");
         let second = record(1, &first.entry_hash, "hash_b");
         let third = record(2, &second.entry_hash, "hash_c");

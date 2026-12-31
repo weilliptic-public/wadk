@@ -122,7 +122,7 @@ pub struct QuoteData {
 
 /// Trait defining Alpha Vantage stock data operations.
 trait Stocks {
-    /// Creates a new Alpha Vantage stocks contract instance.
+    /// Creates a new Alpha Vantage stocks applet instance.
     fn new() -> Result<Self, String>
     where
         Self: Sized;
@@ -236,21 +236,21 @@ trait Stocks {
     fn prompts(&self) -> String;
 }
 
-/// Contract state for Alpha Vantage stock operations.
+/// Applet state for Alpha Vantage stock operations.
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct StocksContractState {
+pub struct StocksAppletState {
     /// Alpha Vantage API configuration secrets
     secrets: Secrets<StocksConfig>,
 }
 
 #[applet]
-impl Stocks for StocksContractState {
+impl Stocks for StocksAppletState {
     #[constructor]
     fn new() -> Result<Self, String>
     where
         Self: Sized,
     {
-        Ok(StocksContractState {
+        Ok(StocksAppletState {
             secrets: Secrets::new(),
         })
     }
@@ -711,7 +711,7 @@ impl Stocks for StocksContractState {
         self.parse_indicator_to_plottable(&response, &symbol, &format!("RSI({})", time_period))
     }
 
-    /// Returns the JSON schema defining available tools for the stocks contract.
+    /// Returns the JSON schema defining available tools for the stocks applet.
     ///
     /// # Returns
     ///
@@ -1046,7 +1046,7 @@ impl Stocks for StocksContractState {
 ]"#.to_string()
     }
 
-    /// Returns the JSON schema defining available prompts for the stocks contract.
+    /// Returns the JSON schema defining available prompts for the stocks applet.
     ///
     /// # Returns
     ///
@@ -1060,7 +1060,7 @@ impl Stocks for StocksContractState {
     }
 }
 
-impl StocksContractState {
+impl StocksAppletState {
     /// Helper method to parse Alpha Vantage time series JSON and extract close price points with timestamp filters.
     ///
     /// # Arguments

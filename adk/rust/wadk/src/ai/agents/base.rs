@@ -46,7 +46,6 @@ impl BaseAgentHelper {
         #[derive(Debug, Serialize)]
         struct RunTaskArgs {
             // The argument name `run_task` is deployed with.
-            #[serde(rename = "mcp_contract_addresses")]
             mcp_applet_addresses: Vec<String>,
             server_names: Vec<String>,
             model: Model,

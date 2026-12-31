@@ -115,12 +115,12 @@ namespace weilsdk {
       static uint8_t *allocate(size_t len);
       static void deallocate(size_t ptr, size_t len);
 
-      static std::string contractId();
+      static std::string appletId();
       static std::string state();
       static std::string args();
       static std::pair<std::string,std::string> stateAndArgs();
       static std::string sender();
-      static std::string ledgerContractId();
+      static std::string ledgerAppletId();
       static uint64_t blockHeight();
       static std::string blockTimestamp();
 
@@ -129,11 +129,11 @@ namespace weilsdk {
 
       static void setStateAndResult(std::variant<weilsdk::WeilValue, std::string> result);
 
-      static std::pair<int, std::string> callContract(const std::string contractId,
+      static std::pair<int, std::string> callApplet(const std::string appletId,
                                                       const std::string methodName,
                                                       const std::string methodArgs);
 
-      static std::pair<int, std::string> callXpodContract(const std::string contractId,
+      static std::pair<int, std::string> callXpodApplet(const std::string appletId,
                                                           const std::string methodName,
                                                           const std::string methodArgs);
 

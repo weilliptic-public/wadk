@@ -1,5 +1,5 @@
 import { Runtime } from '@weilliptic/weil-sdk-asc/assembly/runtime'
-import { AsciiArtContractState } from './asciiart'
+import { AsciiArtAppletState } from './asciiart'
 import { StringError, WeilError } from '@weilliptic/weil-sdk-asc/assembly/error'
 import { WeilId } from '@weilliptic/weil-sdk-asc/assembly/collections/weil-id'
 import {
@@ -13,7 +13,7 @@ import {
   MintArgs,
   IsApprovedForAllArgs,
   SetApproveForAllArgs,
-} from '@weilliptic/weil-sdk-asc/assembly/contracts/non-fungible'
+} from '@weilliptic/weil-sdk-asc/assembly/applets/non-fungible'
 import { WeilSet } from '@weilliptic/weil-sdk-asc/assembly/collections/set'
 import { WeilValue } from '@weilliptic/weil-sdk-asc/assembly/primitives'
 import { Result } from '@weilliptic/weil-sdk-asc/assembly/result'
@@ -31,33 +31,33 @@ export function __new(size: usize, id: u32): usize {
 export function init(): void {
   const controllers = new WeilSet<string>(new WeilId(0))
   controllers.add(Runtime.sender())
-  const contract = new AsciiArtContractState(
+  const applet = new AsciiArtAppletState(
     controllers,
     new NonFungibleToken('AsciiArt'),
   )
-  const resultValue = contract
-  const weilValue = WeilValue.newWithStateAndOkValue(contract, resultValue)
+  const resultValue = applet
+  const weilValue = WeilValue.newWithStateAndOkValue(applet, resultValue)
   const result = Result.Ok<
-    WeilValue<AsciiArtContractState, AsciiArtContractState>,
+    WeilValue<AsciiArtAppletState, AsciiArtAppletState>,
     WeilError
   >(weilValue)
-  Runtime.setStateAndResult<AsciiArtContractState, AsciiArtContractState>(
+  Runtime.setStateAndResult<AsciiArtAppletState, AsciiArtAppletState>(
     result,
   )
 }
 
 export function name(): void {
-  const contract = Runtime.state<AsciiArtContractState>()
-  Runtime.setOkResult(contract.inner.name)
+  const applet = Runtime.state<AsciiArtAppletState>()
+  Runtime.setOkResult(applet.inner.name)
 }
 
 export function balance_of(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    AsciiArtContractState,
+    AsciiArtAppletState,
     BalanceOfArgs
   >()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<BalanceOfArgs>).inner
 
@@ -77,11 +77,11 @@ export function balance_of(): void {
 
 export function owner_of(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    AsciiArtContractState,
+    AsciiArtAppletState,
     TokenIdArgs
   >()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<TokenIdArgs>).inner
 
@@ -106,13 +106,13 @@ export function owner_of(): void {
 
 export function details(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    AsciiArtContractState,
+    AsciiArtAppletState,
     TokenIdArgs
   >()
 
   Runtime.debugLog('-ASCII- details')
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtAppletState>)
     .inner
 
   const args = (stateAndArgs.elements[1] as JSONWrapper<TokenIdArgs>).inner
@@ -139,11 +139,11 @@ export function details(): void {
 
 export function approve(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    AsciiArtContractState,
+    AsciiArtAppletState,
     ApproveArgs
   >()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<ApproveArgs>).inner
 
@@ -174,14 +174,14 @@ export function approve(): void {
   if (res.isOk()) {
     const weilValue = WeilValue.newWithStateAndOkValue(state, res.tryValue())
     const result = Result.Ok<
-      WeilValue<AsciiArtContractState, string>,
+      WeilValue<AsciiArtAppletState, string>,
       WeilError
     >(weilValue)
-    Runtime.setStateAndResult<AsciiArtContractState, string>(result)
+    Runtime.setStateAndResult<AsciiArtAppletState, string>(result)
   } else {
     const error = res.tryError()
     const result = Result.Err<
-      WeilValue<AsciiArtContractState, string>,
+      WeilValue<AsciiArtAppletState, string>,
       WeilError
     >(
       WeilError.FunctionReturnedWithError({
@@ -189,17 +189,17 @@ export function approve(): void {
         err_msg: error.message,
       }),
     )
-    Runtime.setStateAndResult<AsciiArtContractState, string>(result)
+    Runtime.setStateAndResult<AsciiArtAppletState, string>(result)
   }
 }
 
 export function set_approve_for_all(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    AsciiArtContractState,
+    AsciiArtAppletState,
     SetApproveForAllArgs
   >()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<SetApproveForAllArgs>)
     .inner
@@ -217,19 +217,19 @@ export function set_approve_for_all(): void {
   state.inner.setApproveForAll(args.spender as string, args.approval as boolean)
 
   const weilValue = WeilValue.newWithStateAndOkValue(state, 'null')
-  const result = Result.Ok<WeilValue<AsciiArtContractState, string>, WeilError>(
+  const result = Result.Ok<WeilValue<AsciiArtAppletState, string>, WeilError>(
     weilValue,
   )
-  Runtime.setStateAndResult<AsciiArtContractState, string>(result)
+  Runtime.setStateAndResult<AsciiArtAppletState, string>(result)
 }
 
 export function transfer(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    AsciiArtContractState,
+    AsciiArtAppletState,
     TransferArgs
   >()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<TransferArgs>).inner
   if (args.token_id === null) {
@@ -258,14 +258,14 @@ export function transfer(): void {
   if (res.isOk()) {
     const weilValue = WeilValue.newWithStateAndOkValue(state, res.tryValue())
     const result = Result.Ok<
-      WeilValue<AsciiArtContractState, string>,
+      WeilValue<AsciiArtAppletState, string>,
       WeilError
     >(weilValue)
-    Runtime.setStateAndResult<AsciiArtContractState, string>(result)
+    Runtime.setStateAndResult<AsciiArtAppletState, string>(result)
   } else {
     const error = res.tryError()
     const result = Result.Err<
-      WeilValue<AsciiArtContractState, string>,
+      WeilValue<AsciiArtAppletState, string>,
       WeilError
     >(
       WeilError.FunctionReturnedWithError({
@@ -273,17 +273,17 @@ export function transfer(): void {
         err_msg: error.message,
       }),
     )
-    Runtime.setStateAndResult<AsciiArtContractState, string>(result)
+    Runtime.setStateAndResult<AsciiArtAppletState, string>(result)
   }
 }
 
 export function transfer_from(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    AsciiArtContractState,
+    AsciiArtAppletState,
     TransferFromArgs
   >()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<TransferFromArgs>).inner
 
@@ -324,14 +324,14 @@ export function transfer_from(): void {
   if (res.isOk()) {
     const weilValue = WeilValue.newWithStateAndOkValue(state, res.tryValue())
     const result = Result.Ok<
-      WeilValue<AsciiArtContractState, string>,
+      WeilValue<AsciiArtAppletState, string>,
       WeilError
     >(weilValue)
-    Runtime.setStateAndResult<AsciiArtContractState, string>(result)
+    Runtime.setStateAndResult<AsciiArtAppletState, string>(result)
   } else {
     const error = res.tryError()
     const result = Result.Err<
-      WeilValue<AsciiArtContractState, string>,
+      WeilValue<AsciiArtAppletState, string>,
       WeilError
     >(
       WeilError.FunctionReturnedWithError({
@@ -339,17 +339,17 @@ export function transfer_from(): void {
         err_msg: error.message,
       }),
     )
-    Runtime.setStateAndResult<AsciiArtContractState, string>(result)
+    Runtime.setStateAndResult<AsciiArtAppletState, string>(result)
   }
 }
 
 export function get_approved(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    AsciiArtContractState,
+    AsciiArtAppletState,
     TokenIdArgs
   >()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<TokenIdArgs>).inner
 
@@ -371,11 +371,11 @@ export function is_approved_for_all(): void {
   // why did we need non-nullable args also??
 
   const stateAndArgs = Runtime.stateAndArgs<
-    AsciiArtContractState,
+    AsciiArtAppletState,
     IsApprovedForAllArgs
   >()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<IsApprovedForAllArgs>)
     .inner
@@ -405,9 +405,9 @@ export function is_approved_for_all(): void {
 }
 
 export function mint(): void {
-  const stateAndArgs = Runtime.stateAndArgs<AsciiArtContractState, MintArgs>()
+  const stateAndArgs = Runtime.stateAndArgs<AsciiArtAppletState, MintArgs>()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<AsciiArtAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<MintArgs>).inner
 
@@ -476,7 +476,7 @@ export function mint(): void {
   if (res.isErr()) {
     const error = res.tryError()
     const result = Result.Err<
-      WeilValue<AsciiArtContractState, string>,
+      WeilValue<AsciiArtAppletState, string>,
       WeilError
     >(
       WeilError.FunctionReturnedWithError({
@@ -484,14 +484,14 @@ export function mint(): void {
         err_msg: error.message,
       }),
     )
-    Runtime.setStateAndResult<AsciiArtContractState, string>(result)
+    Runtime.setStateAndResult<AsciiArtAppletState, string>(result)
   } else {
     const weilValue = WeilValue.newWithStateAndOkValue(state, res.tryValue())
     const result = Result.Ok<
-      WeilValue<AsciiArtContractState, string>,
+      WeilValue<AsciiArtAppletState, string>,
       WeilError
     >(weilValue)
-    Runtime.setStateAndResult<AsciiArtContractState, string>(result)
+    Runtime.setStateAndResult<AsciiArtAppletState, string>(result)
   }
 }
 

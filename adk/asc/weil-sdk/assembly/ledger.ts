@@ -54,7 +54,7 @@ class LedgerMintMethodArgs {
 }
 
 /**
- * Ledger class for interacting with the ledger contract.
+ * Ledger class for interacting with the ledger applet.
  * Provides methods for querying balances, transferring tokens, and minting.
  */
 export class Ledger {
@@ -70,12 +70,12 @@ export class Ledger {
       addr,
     })
 
-    // Call contract method and return balances
+    // Call applet method and return balances
     const result: Result<
       Box<WeilMap<string, u64>>,
       WeilError
-    > = Runtime.callContract<WeilMap<string, u64>>(
-      Runtime.ledgerContractId(),
+    > = Runtime.callApplet<WeilMap<string, u64>>(
+      Runtime.ledgerAppletId(),
       'balances_for',
       serializedArgs,
     )
@@ -100,9 +100,9 @@ export class Ledger {
       symbol,
     })
 
-    // Call contract method and return the balance
-    return Runtime.callContract<u64>(
-      Runtime.ledgerContractId(),
+    // Call applet method and return the balance
+    return Runtime.callApplet<u64>(
+      Runtime.ledgerAppletId(),
       'balance_for',
       serializedArgs,
     )
@@ -131,9 +131,9 @@ export class Ledger {
       amount,
     })
 
-    // Call contract method to transfer tokens
-    return Runtime.callContract<i32>(
-      Runtime.ledgerContractId(),
+    // Call applet method to transfer tokens
+    return Runtime.callApplet<i32>(
+      Runtime.ledgerAppletId(),
       'transfer',
       serializedArgs,
     )
@@ -159,9 +159,9 @@ export class Ledger {
       amount,
     })
 
-    // Call contract method to transfer tokens
-    return Runtime.callContract<i32>(
-      Runtime.ledgerContractId(),
+    // Call applet method to transfer tokens
+    return Runtime.callApplet<i32>(
+      Runtime.ledgerAppletId(),
       'mint',
       serializedArgs,
     )

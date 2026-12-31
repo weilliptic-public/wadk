@@ -1,5 +1,5 @@
-// Package ledger provides functions for interacting with the ledger contract.
-// The ledger contract manages token balances and transfers.
+// Package ledger provides functions for interacting with the ledger applet.
+// The ledger applet manages token balances and transfers.
 package ledger
 
 import (
@@ -27,9 +27,9 @@ func BalanceFor(addr string, symbol string) (*uint64, error) {
 		Symbol: symbol,
 	})
 
-	ledgerId := runtime.LedgerContractId()
+	ledgerId := runtime.LedgerAppletId()
 
-	result, err := runtime.CallContract[uint64](ledgerId, "balance_for", string(args))
+	result, err := runtime.CallApplet[uint64](ledgerId, "balance_for", string(args))
 	if err != nil {
 		return nil, errors.NewFunctionReturnedWithError("balance_for", err)
 	}
@@ -54,9 +54,9 @@ func Transfer(symbol string, fromAddr string, toAddr string, amount uint64) erro
 		Amount:   amount,
 	})
 
-	ledgerId := runtime.LedgerContractId()
+	ledgerId := runtime.LedgerAppletId()
 
-	_, err := runtime.CallContract[uint64](ledgerId, "transfer", string(args))
+	_, err := runtime.CallApplet[uint64](ledgerId, "transfer", string(args))
 	if err != nil {
 		return errors.NewFunctionReturnedWithError("transfer", err)
 	}
@@ -79,9 +79,9 @@ func Mint(symbol string, toAddr string, amount uint64) error {
 		Amount: amount,
 	})
 
-	ledgerId := runtime.LedgerContractId()
+	ledgerId := runtime.LedgerAppletId()
 
-	_, err := runtime.CallContract[uint64](ledgerId, "mint", string(args))
+	_, err := runtime.CallApplet[uint64](ledgerId, "mint", string(args))
 	if err != nil {
 		return errors.NewFunctionReturnedWithError("mint", err)
 	}

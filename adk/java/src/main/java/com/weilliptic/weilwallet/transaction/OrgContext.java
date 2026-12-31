@@ -34,7 +34,7 @@ public final class OrgContext {
      * when the wallet has no active org.
      *
      * <p>{@code purpose} is intentionally dropped — it is advisory metadata resolved from the
-     * Identity contract at runtime, not part of the signed claim.</p>
+     * Identity applet at runtime, not part of the signed claim.</p>
      */
     public static OrgContext fromOrgInfo(OrgInfo info) {
         if (info == null) {

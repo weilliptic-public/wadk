@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use weil_rs::http::{HttpClient, HttpMethod};
+use wadk::http::{HttpClient, HttpMethod};
 
 /// Catalog management functions for Databricks Unity Catalog
 pub struct CatalogClient {

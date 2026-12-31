@@ -103,4 +103,39 @@ pub mod macros {
 pub mod __private {
     pub use serde;
     pub use serde_json;
+
+    /// Host ABI buffer helpers, for the internal `weil_internal` crate.
+    pub mod host {
+        use crate::errors::WeilError;
+
+        /// # Safety
+        /// Same applet as `runtime::read_bytes_from_memory`: `ptr` must be
+        /// the return value of a host import made during the current call.
+        pub unsafe fn read_bytes_from_memory(ptr: i32) -> Result<String, WeilError> {
+            // SAFETY: the caller upholds the same applet, documented above.
+            unsafe { crate::runtime::read_bytes_from_memory(ptr) }
+        }
+
+        pub fn get_length_prefixed_bytes_from_result<T: serde::Serialize>(
+            payload: Result<T, WeilError>,
+        ) -> Vec<u8> {
+            crate::runtime::get_length_prefixed_bytes_from_result(payload)
+        }
+
+        pub fn get_length_prefixed_bytes_from_string(payload: &str, is_error: u8) -> Vec<u8> {
+            crate::runtime::get_length_prefixed_bytes_from_string(payload, is_error)
+        }
+    }
+
+    /// HTTP request internals, for `weil_internal`'s streaming outcall.
+    pub mod http {
+        use crate::http::RequestBuilder;
+        use crate::idempod::request::OutcallRequest;
+
+        /// The request `builder.send()` would make, or the error it would
+        /// report if building the request failed.
+        pub fn outcall_request(builder: RequestBuilder) -> anyhow::Result<OutcallRequest> {
+            builder.into_outcall_request()
+        }
+    }
 }

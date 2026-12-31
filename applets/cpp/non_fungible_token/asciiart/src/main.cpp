@@ -2,7 +2,7 @@
 #include "weilsdk/runtime.h"
 #include "weilsdk/collections/map.hpp"
 #include "weilsdk/ledger.h"
-#include "weilsdk/weil_contracts/nonFungible.h"
+#include "weilsdk/weil_applets/nonFungible.h"
 #include "asciiart.hpp"
 #include <string>
 #include <map>
@@ -58,24 +58,24 @@ extern "C" {
         weilsdk::Runtime::setResult(serialized_string,0);
     }
 
-    weilcontracts::AsciiArtContractState ascii_instance;
+    weilapplets::AsciiArtAppletState ascii_instance;
 
     void init(){
-        weilcontracts::AsciiArtContractState ascii_instance("AsciiArt");
+        weilapplets::AsciiArtAppletState ascii_instance("AsciiArt");
 
-        // Add the contract creator as a controller
+        // Add the applet creator as a controller
         std::string creator = weilsdk::Runtime::sender();
         collections::WeilMap<std::string, bool> controllers(0);
         controllers.insert(creator,true);
 
         // Mint initial tokens
-        std::vector<std::pair<std::string, weilcontracts::Token>> initial_tokens = {
-            {"0", weilcontracts::Token("A fish going left!", "fish 1", "A one line ASCII drawing of a fish", "<><")},
-            {"1", weilcontracts::Token("A fish going right!", "fish 2", "A one line ASCII drawing of a fish swimming to the right", "><>")},
-            {"2", weilcontracts::Token("A big fish going left!", "fish 3", "A one line ASCII drawing of a fish swimming to the left", "<'))><")},
-            {"3", weilcontracts::Token("A big fish going right!", "fish 4", "A one line ASCII drawing of a fish swimming to the right", "><(('>")},
-            {"4", weilcontracts::Token("A Face", "face 1", "A one line ASCII drawing of a face", "(-_-)")},
-            {"5", weilcontracts::Token("Arms raised", "arms 1", "A one line ASCII drawing of a person with arms raised", "\\o/")}
+        std::vector<std::pair<std::string, weilapplets::Token>> initial_tokens = {
+            {"0", weilapplets::Token("A fish going left!", "fish 1", "A one line ASCII drawing of a fish", "<><")},
+            {"1", weilapplets::Token("A fish going right!", "fish 2", "A one line ASCII drawing of a fish swimming to the right", "><>")},
+            {"2", weilapplets::Token("A big fish going left!", "fish 3", "A one line ASCII drawing of a fish swimming to the left", "<'))><")},
+            {"3", weilapplets::Token("A big fish going right!", "fish 4", "A one line ASCII drawing of a fish swimming to the right", "><(('>")},
+            {"4", weilapplets::Token("A Face", "face 1", "A one line ASCII drawing of a face", "(-_-)")},
+            {"5", weilapplets::Token("Arms raised", "arms 1", "A one line ASCII drawing of a person with arms raised", "\\o/")}
         };
 
         ascii_instance.setControllers(controllers);
@@ -268,7 +268,7 @@ extern "C" {
 
         from_json(j1,ascii_instance);
 
-        std::variant<weilcontracts::TokenDetails, std::string> result = ascii_instance.details(args.token_id);
+        std::variant<weilapplets::TokenDetails, std::string> result = ascii_instance.details(args.token_id);
 
         if (std::holds_alternative<std::string>(result)) {
 
@@ -276,8 +276,8 @@ extern "C" {
             weilsdk::MethodError me = weilsdk::MethodError("details",error);
             weilsdk::Runtime::setResult(weilsdk::WeilError::FunctionReturnedWithError(me),1);
         }
-        else if (std::holds_alternative<weilcontracts::TokenDetails>(result)) {
-            weilcontracts::TokenDetails token_details = std::get<weilcontracts::TokenDetails>(result);
+        else if (std::holds_alternative<weilapplets::TokenDetails>(result)) {
+            weilapplets::TokenDetails token_details = std::get<weilapplets::TokenDetails>(result);
             nlohmann::ordered_json j1;
             to_json(j1,token_details);
 

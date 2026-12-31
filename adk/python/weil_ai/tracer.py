@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from weil_wallet import WeilClient
-from weil_wallet.contract import ContractId
+from weil_wallet.applet import AppletId
 from weil_wallet.transaction import TransactionResult
 
 from .mcp import _run_sync
@@ -32,7 +32,7 @@ class TraceState:
 
     ``trace_id`` identifies the on-chain trace record, ``root`` stores the
     serialized run prompt/input, and ``trace`` caches serialized tool events in
-    memory. ``contract_id`` is resolved lazily and reused for later writes.
+    memory. ``applet_id`` is resolved lazily and reused for later writes.
     """
 
     trace_id: str
@@ -40,10 +40,10 @@ class TraceState:
     trace: list[str] = field(default_factory=list)
     node_roots: dict[str, str] = field(default_factory=dict)
     last_child_by_parent: dict[str, str] = field(default_factory=dict)
-    contract_id: Optional[ContractId] = None
+    applet_id: Optional[AppletId] = None
     initialized: bool = False
     last_error: Optional[str] = None
-    # Serializes this trace's contract writes: concurrent writes can lose events.
+    # Serializes this trace's applet writes: concurrent writes can lose events.
     write_lock: Optional[asyncio.Lock] = field(default=None, repr=False, compare=False)
 
 
@@ -87,7 +87,7 @@ def begin_trace(owner: Any, root: Any) -> TraceHandle:
     """Start a trace for the current logical run.
 
     Args:
-        owner: Weil-wrapped agent that provides ``_get_client()`` for contract
+        owner: Weil-wrapped agent that provides ``_get_client()`` for applet
             calls.
         root: User prompt or invocation payload. The value is normalized with
             :func:`serialize_root`.
@@ -333,7 +333,7 @@ async def arecord_tool_call(
 ) -> None:
     """Append one async tool-call event to the active trace.
 
-    This mirrors :func:`record_tool_call` but awaits the incremental contract
+    This mirrors :func:`record_tool_call` but awaits the incremental applet
     write.
     """
     state = _CURRENT_TRACE.get()
@@ -370,7 +370,7 @@ def record_tool_call(
     """Append one sync tool-call event to the active trace.
 
     The event is stored in memory and, once the trace is initialized, appended
-    to the tracer contract with ``build_trace``. Errors are captured on
+    to the tracer applet with ``build_trace``. Errors are captured on
     ``TraceState.last_error`` and are not raised.
     """
     state = _CURRENT_TRACE.get()
@@ -409,7 +409,7 @@ def serialize_tool_call(
     Non-JSON-native values are converted through model/dict helpers when
     possible and otherwise represented with ``repr``. Each node includes
     ``id`` and ``parent_id`` so consumers can reconstruct branching execution
-    from the contract's ordered ``list<TraceEvent>`` storage.
+    from the applet's ordered ``list<TraceEvent>`` storage.
     """
     content = {
         "tool": str(name) if name is not None else None,
@@ -447,7 +447,7 @@ def serialize_trace_node(
     return json.dumps(event, sort_keys=True, separators=(",", ":"), default=repr)
 
 
-def contract_trace_event(event: str) -> dict[str, Any]:
+def applet_trace_event(event: str) -> dict[str, Any]:
     """Convert an in-memory JSON node into the backend ``TraceEvent`` record."""
     try:
         parsed = json.loads(event)
@@ -486,15 +486,15 @@ def _parent_key(parent_id: Any) -> str:
 
 
 async def initialize_trace(owner: Any, state: TraceState) -> None:
-    """Create the trace record in the tracer contract.
+    """Create the trace record in the tracer applet.
 
     The trace starts with the run root and an empty event list. The submission
     is non-blocking, so its response does not guarantee execution has finished.
     Once submission returns, ``state.initialized`` permits tool events to be
     submitted incrementally.
     """
-    contract_id = await _tracer_contract_id(owner, state)
-    state.contract_id = contract_id
+    applet_id = await _tracer_applet_id(owner, state)
+    state.applet_id = applet_id
     await _execute_tracer(
         owner,
         state,
@@ -520,14 +520,14 @@ async def build_trace(
     state: TraceState,
     event: str,
 ) -> TransactionResult:
-    """Append one serialized event to an existing trace contract record."""
+    """Append one serialized event to an existing trace applet record."""
     return await _execute_tracer(
         owner,
         state,
         "build_trace",
         {
             "trace_id": state.trace_id,
-            "event": contract_trace_event(event),
+            "event": applet_trace_event(event),
         },
         is_non_blocking=True,
     )
@@ -543,20 +543,20 @@ def build_trace_sync(
 
 
 async def get_trace(owner: Any, state: TraceState) -> Any:
-    """Fetch and decode the trace payload from the tracer contract."""
+    """Fetch and decode the trace payload from the tracer applet."""
     result = await _execute_tracer(
         owner,
         state,
         "get_trace",
         {"trace_id": state.trace_id},
     )
-    return _parse_contract_result(result.txn_result)
+    return _parse_applet_result(result.txn_result)
 
 
 async def index_trace(owner: Any, state: TraceState) -> TransactionResult:
-    """Ask the tracer contract to index the completed trace.
+    """Ask the tracer applet to index the completed trace.
 
-    The contract call is non-blocking because indexing is follow-up work and
+    The applet call is non-blocking because indexing is follow-up work and
     should not delay the agent response path.
     """
     return await _execute_tracer(
@@ -573,7 +573,7 @@ def local_trace_payload(state: TraceState) -> dict[str, Any]:
     return {
         "trace_id": state.trace_id,
         "root": state.root,
-        "trace": [contract_trace_event(event) for event in state.trace],
+        "trace": [applet_trace_event(event) for event in state.trace],
     }
 
 
@@ -581,14 +581,14 @@ async def publish_trace(owner: Any, trace: Any) -> TransactionResult:
     """Publish a completed trace to the organization audit stream."""
     client = owner._get_client()
     org_name = _wallet_org_name(client)
-    contract_id = await client._get_publisher_contract_id(f"publisher::{org_name}")
+    applet_id = await client._get_publisher_applet_id(f"publisher::{org_name}")
     method_args = json.dumps(
         {
             "topic": "audits",
             "payload": json.dumps(_jsonable(trace), default=repr),
         }
     )
-    return await client.to_contract_client(contract_id).execute(
+    return await client.to_applet_client(applet_id).execute(
         "publish",
         method_args,
         False,
@@ -613,8 +613,8 @@ async def _execute_tracer(
     *,
     is_non_blocking: bool = False,
 ) -> TransactionResult:
-    contract_id = await _tracer_contract_id(owner, state)
-    return await owner._get_client().to_contract_client(contract_id).execute(
+    applet_id = await _tracer_applet_id(owner, state)
+    return await owner._get_client().to_applet_client(applet_id).execute(
         method_name,
         json.dumps(method_args, default=repr),
         False,
@@ -649,16 +649,16 @@ def append_trace_events(events: Any, state: Optional[TraceState] = None) -> None
             seen.add(event)
 
 
-async def _tracer_contract_id(owner: Any, state: TraceState) -> ContractId:
-    if state.contract_id is not None:
-        return state.contract_id
+async def _tracer_applet_id(owner: Any, state: TraceState) -> AppletId:
+    if state.applet_id is not None:
+        return state.applet_id
     client = owner._get_client()
-    state.contract_id = await WeilClient.get_applet_id_for_name(
+    state.applet_id = await WeilClient.get_applet_id_for_name(
         client._http_client,
         "weilchain::weil",
         wallet_address=client.wallet_addr(),
     )
-    return state.contract_id
+    return state.applet_id
 
 
 def _wallet_org_name(client: Any) -> str:
@@ -669,7 +669,7 @@ def _wallet_org_name(client: Any) -> str:
     return org_name
 
 
-def _parse_contract_result(value: str) -> Any:
+def _parse_applet_result(value: str) -> Any:
     parsed: Any = value
     for _ in range(3):
         if isinstance(parsed, str):

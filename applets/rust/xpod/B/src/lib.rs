@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use wadk::macros::{constructor, mutate, query, smart_contract, WeilType};
+use wadk::macros::{constructor, mutate, query, applet, WeilType};
 
 pub trait B {
     fn new() -> Result<Self, String>
@@ -11,16 +11,16 @@ pub trait B {
 }
 
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct BContractState {}
+pub struct BAppletState {}
 
-#[smart_contract]
-impl B for BContractState {
+#[applet]
+impl B for BAppletState {
     #[constructor]
     fn new() -> Result<Self, String>
     where
         Self: Sized,
     {
-        Ok(BContractState {})
+        Ok(BAppletState {})
     }
 
     #[query]

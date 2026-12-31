@@ -1,6 +1,6 @@
 use serde_json;
 use std::collections::HashMap;
-use weil_rs::http::{HttpClient, HttpMethod};
+use wadk::http::{HttpClient, HttpMethod};
 
 /// Authentication and user management functions for Databricks
 pub struct AuthClient {

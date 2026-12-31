@@ -14,7 +14,7 @@ extern "C" void generate_greetings_1() __attribute__((export_name("generate_gree
 extern "C" void generate_greetings_2() __attribute__((export_name("generate_greetings_2")));
 extern "C" void generate_greetings_3() __attribute__((export_name("generate_greetings_3")));
 
-BContractState bContractState;
+BAppletState bAppletState;
 
 extern "C" {
   int __new(size_t len, unsigned char _id) {
@@ -60,7 +60,7 @@ extern "C" {
     GreetingsArgs args;
     args = j.get<GreetingsArgs>();
 
-    std::string result = bContractState.generate_greetings_1(args.name);
+    std::string result = bAppletState.generate_greetings_1(args.name);
     weilsdk::Runtime::setResult(result,0);
   }
 
@@ -80,7 +80,7 @@ extern "C" {
     GreetingsArgs args;
     args = j.get<GreetingsArgs>();
 
-    std::string result = bContractState.generate_greetings_2(args.name);
+    std::string result = bAppletState.generate_greetings_2(args.name);
     weilsdk::Runtime::setResult(result,0);
   }
 
@@ -100,7 +100,7 @@ extern "C" {
     GreetingsArgs args;
     args = j.get<GreetingsArgs>();
 
-    std::string result = bContractState.generate_greetings_3(args.name);
+    std::string result = bAppletState.generate_greetings_3(args.name);
 
     weilsdk::WeilValue wv;
     wv.new_with_state_and_ok_value("", result);

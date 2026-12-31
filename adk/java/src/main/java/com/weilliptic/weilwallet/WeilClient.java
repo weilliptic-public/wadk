@@ -44,14 +44,14 @@ public class WeilClient implements AutoCloseable {
     public static final String PUBLISHER_APPLET_SVC_NAME = "publisher::weil";
 
     /** Applet addresses resolved by service name, pinned to this wallet's pod. */
-    private final Map<String, ContractId> appletIds = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, AppletId> appletIds = new java.util.concurrent.ConcurrentHashMap<>();
 
     private final Wallet wallet;
     private final String sentinelHost;
     private final HttpClient httpClient;
     private final Semaphore semaphore;
     private final ReentrantLock walletLock = new ReentrantLock();
-    private volatile ContractId auditContractId;
+    private volatile AppletId auditAppletId;
     private boolean remoteSigning;
     /** Set for an agent identity client: the identity and the signer for its auth key. */
     private String agentId;
@@ -137,7 +137,7 @@ public class WeilClient implements AutoCloseable {
         this.httpClient = httpClient;
         int conc = concurrency != null ? concurrency : Constants.DEFAULT_CONCURRENCY;
         this.semaphore = new Semaphore(conc);
-        this.auditContractId = null;
+        this.auditAppletId = null;
         this.remoteSigning = false;
         this.agentId = null;
         this.authSigner = null;
@@ -423,7 +423,7 @@ public class WeilClient implements AutoCloseable {
             if (applet instanceof Exception e) {
                 throw new IOException("identity::" + org + " did not resolve: " + e.getMessage(), e);
             }
-            return keyHasPurpose(httpClient, host, (ContractId) applet, walletAddr, key, purpose);
+            return keyHasPurpose(httpClient, host, (AppletId) applet, walletAddr, key, purpose);
         };
         String granted = grantingPurpose(walletAddr, rule, expr, purposes, probe);
         if (Thread.currentThread().isInterrupted()) {
@@ -475,7 +475,7 @@ public class WeilClient implements AutoCloseable {
     }
 
     private static boolean keyHasPurpose(
-        HttpClient httpClient, String host, ContractId appletId,
+        HttpClient httpClient, String host, AppletId appletId,
         String walletAddr, String key, String purpose)
         throws IOException, InterruptedException {
         String methodArgs = JSON.writeValueAsString(Map.of(
@@ -501,7 +501,7 @@ public class WeilClient implements AutoCloseable {
             false,
             header,
             new Verifier(),
-            new UserTransaction("SmartContractExecutor", appletId, "key_has_purpose", methodArgs, true)
+            new UserTransaction("AppletExecutor", appletId, "key_has_purpose", methodArgs, true)
         );
         TransactionResult resp = PlatformApi.submitTransaction(
             new SubmitTxnRequest(txn),
@@ -524,7 +524,7 @@ public class WeilClient implements AutoCloseable {
     }
 
     public static String queryApplet(
-        String sentinelHost, ContractId appletId, String method, String argsJson)
+        String sentinelHost, AppletId appletId, String method, String argsJson)
         throws IOException, InterruptedException {
         String host = sentinelHost != null ? sentinelHost : Constants.SENTINEL_HOST;
         TransactionHeader header = new TransactionHeader(
@@ -542,7 +542,7 @@ public class WeilClient implements AutoCloseable {
             false,
             header,
             new Verifier(),
-            new UserTransaction("SmartContractExecutor", appletId, method, argsJson, true)
+            new UserTransaction("AppletExecutor", appletId, method, argsJson, true)
         );
         TransactionResult resp = PlatformApi.submitTransaction(
             new SubmitTxnRequest(txn),
@@ -554,18 +554,18 @@ public class WeilClient implements AutoCloseable {
     }
 
     /**
-     * Resolve a service name (e.g. {@code "identity::weil"}) to its ContractId.
+     * Resolve a service name (e.g. {@code "identity::weil"}) to its AppletId.
      *
      * <p>Exposed for the ADK integration, which addresses applets by name.</p>
      */
-    public static ContractId resolveApplet(String svcName, String sentinelHost, String walletAddr)
+    public static AppletId resolveApplet(String svcName, String sentinelHost, String walletAddr)
         throws IOException, InterruptedException {
         String host = sentinelHost != null ? sentinelHost : Constants.SENTINEL_HOST;
         HttpClient httpClient = TlsMode.httpClient();
         return getAppletIdForName(httpClient, host, svcName, walletAddr);
     }
 
-    private static ContractId getAppletIdForName(
+    private static AppletId getAppletIdForName(
         HttpClient httpClient,
         String sentinelHost,
         String svcName,
@@ -590,7 +590,7 @@ public class WeilClient implements AutoCloseable {
             Object ok = data.get("Ok");
             String address = ok != null ? ok.toString() : null;
             if (address != null && !address.isEmpty()) {
-                return ContractId.of(address);
+                return AppletId.of(address);
             }
         }
         throw new RuntimeException("get_applet_address failed: " + data.getOrDefault("Err", data));
@@ -680,7 +680,7 @@ public class WeilClient implements AutoCloseable {
     }
 
     /**
-     * Resolve and cache the audit applet contract address from the Sentinel API.
+     * Resolve and cache the audit applet address from the Sentinel API.
      *
      * <p>Sends the caller's own {@code wallet_address} alongside {@code svc_name} so Sentinel pins
      * resolution to that wallet's home weilpod (derived server-side from the pod counter embedded
@@ -688,9 +688,9 @@ public class WeilClient implements AutoCloseable {
      * {@code validate_and_persist_receipt} can land on a pod whose local {@code identity::<org>}
      * copy never saw this wallet's membership.</p>
      */
-    private synchronized ContractId getAuditContractId() throws IOException, InterruptedException {
-        if (auditContractId != null) {
-            return auditContractId;
+    private synchronized AppletId getAuditAppletId() throws IOException, InterruptedException {
+        if (auditAppletId != null) {
+            return auditAppletId;
         }
         String walletAddress;
         walletLock.lock();
@@ -717,19 +717,19 @@ public class WeilClient implements AutoCloseable {
             Object ok = data.get("Ok");
             String address = ok != null ? ok.toString() : null;
             if (address != null && !address.isEmpty()) {
-                auditContractId = ContractId.of(address);
-                return auditContractId;
+                auditAppletId = AppletId.of(address);
+                return auditAppletId;
             }
         }
         throw new RuntimeException("get_applet_address failed: " + data.getOrDefault("Err", data));
     }
 
     /**
-     * Execute the audit contract method and return the transaction result.
+     * Execute the audit applet method and return the transaction result.
      */
     public TransactionResult audit(String log) throws IOException, InterruptedException {
-        ContractId contractId = getAuditContractId();
-        return execute(contractId, "audit", auditArgs(log), false);
+        AppletId appletId = getAuditAppletId();
+        return execute(appletId, "audit", auditArgs(log), false);
     }
 
     // ── WeilStream ───────────────────────────────────────────────────────────
@@ -783,12 +783,12 @@ public class WeilClient implements AutoCloseable {
      * An applet's address by service name, resolved once and cached. Sends
      * this wallet's address, so Sentinel answers from the wallet's home pod.
      */
-    public ContractId appletId(String svcName) throws IOException, InterruptedException {
-        ContractId cached = appletIds.get(svcName);
+    public AppletId appletId(String svcName) throws IOException, InterruptedException {
+        AppletId cached = appletIds.get(svcName);
         if (cached != null) {
             return cached;
         }
-        ContractId resolved = getAppletIdForName(httpClient, sentinelHost, svcName, walletAddress());
+        AppletId resolved = getAppletIdForName(httpClient, sentinelHost, svcName, walletAddress());
         appletIds.put(svcName, resolved);
         return resolved;
     }
@@ -822,7 +822,7 @@ public class WeilClient implements AutoCloseable {
         args.put("subgroup", org != null ? org.subgroup() : null);
         args.put("hash", Utils.bytesToHex(Utils.hashSha256(content.getBytes(StandardCharsets.UTF_8))));
         args.put("content", content);
-        TransactionResult result = execute(getAuditContractId(), "validate_and_persist_receipt",
+        TransactionResult result = execute(getAuditAppletId(), "validate_and_persist_receipt",
             JSON.writeValueAsString(args), false, false);
         JsonNode ok = unwrapResult(result.getTxnResult(), "validate_and_persist_receipt");
         if (ok == null || !ok.isObject()) {
@@ -903,10 +903,10 @@ public class WeilClient implements AutoCloseable {
      *
      * <p>Thread-safe: acquires the wallet lock before mutating the wallet.</p>
      *
-     * <p>Also drops the cached audit contract id — it's pinned to whichever account's home pod
-     * resolved it (see {@link #getAuditContractId()}), so a stale entry from the previous account
+     * <p>Also drops the cached audit applet id — it's pinned to whichever account's home pod
+     * resolved it (see {@link #getAuditAppletId()}), so a stale entry from the previous account
      * must not leak into calls made under the new one. The wallet lock is released before the
-     * monitor guarding the cache is taken, because {@code getAuditContractId} holds them in the
+     * monitor guarding the cache is taken, because {@code getAuditAppletId} holds them in the
      * opposite order and holding both here would risk a deadlock.</p>
      *
      * @param selected The account selector (e.g. {@code SelectedAccount.External(1)}).
@@ -919,7 +919,7 @@ public class WeilClient implements AutoCloseable {
             walletLock.unlock();
         }
         synchronized (this) {
-            auditContractId = null;
+            auditAppletId = null;
         }
     }
 
@@ -932,9 +932,9 @@ public class WeilClient implements AutoCloseable {
      * computed them — so it can be merged and re-persisted under the same commit hash.</p>
      */
     public Optional<String> getReceiptForCommit(String commitHash) throws IOException, InterruptedException {
-        ContractId contractId = getAuditContractId();
+        AppletId appletId = getAuditAppletId();
         String methodArgs = JSON.writeValueAsString(Map.of("commit_hash", commitHash));
-        TransactionResult resp = execute(contractId, "get_receipt_for_commit", methodArgs, false, false);
+        TransactionResult resp = execute(appletId, "get_receipt_for_commit", methodArgs, false, false);
         return parseGetReceiptForCommitResult(resp.getTxnResult());
     }
 
@@ -942,7 +942,7 @@ public class WeilClient implements AutoCloseable {
      * Decode the {@code txn_result} of a {@code get_receipt_for_commit} call into the receipt
      * content, or an empty {@link Optional} when nothing is persisted for the commit.
      *
-     * <p>The value is double-wrapped: the platform puts every contract call's result in an
+     * <p>The value is double-wrapped: the platform puts every applet call's result in an
      * {@code {"Ok": ...}}/{@code {"Err": ...}} envelope, and "Ok"'s value is itself the callee's
      * return value <em>re-serialized to a JSON string</em> rather than embedded directly. So this
      * needs two decode passes: unwrap the envelope, then parse the resulting string to reach the
@@ -1015,20 +1015,20 @@ public class WeilClient implements AutoCloseable {
     }
 
     /**
-     * Execute a contract method and return the transaction result.
+     * Execute an applet method and return the transaction result.
      */
-    public TransactionResult execute(ContractId contractId, String methodName, String methodArgs, boolean shouldHideArgs)
+    public TransactionResult execute(AppletId appletId, String methodName, String methodArgs, boolean shouldHideArgs)
         throws IOException, InterruptedException {
-        return execute(contractId, methodName, methodArgs, shouldHideArgs, !shouldHideArgs);
+        return execute(appletId, methodName, methodArgs, shouldHideArgs, !shouldHideArgs);
     }
 
     /**
-     * Execute a contract method and return the transaction result, choosing the blocking mode
-     * explicitly. Callers that need the contract's return value must pass
+     * Execute an applet method and return the transaction result, choosing the blocking mode
+     * explicitly. Callers that need the applet's return value must pass
      * {@code isNonBlocking = false}, otherwise the result comes back before the transaction has
      * been applied and {@code txnResult} is empty.
      */
-    public TransactionResult execute(ContractId contractId, String methodName, String methodArgs,
+    public TransactionResult execute(AppletId appletId, String methodName, String methodArgs,
                                      boolean shouldHideArgs, boolean isNonBlocking)
         throws IOException, InterruptedException {
         semaphore.acquire();
@@ -1052,7 +1052,7 @@ public class WeilClient implements AutoCloseable {
                 walletLock.unlock();
             }
 
-            int weilpodCounter = contractId.podCounter();
+            int weilpodCounter = appletId.podCounter();
             long nonce = Utils.currentTimeMillis();
             String salt = UUID.randomUUID().toString();
 
@@ -1060,17 +1060,17 @@ public class WeilClient implements AutoCloseable {
                 nonce, publicKeyHex, fromAddr, toAddr, null, weilpodCounter, 0, salt, org);
 
             Map<String, Object> args = new LinkedHashMap<>();
-            args.put("contract_address", contractId.toString());
-            args.put("contract_method", methodName);
-            args.put("contract_input_bytes", methodArgs);
+            args.put("applet_address", appletId.toString());
+            args.put("applet_method", methodName);
+            args.put("applet_input_bytes", methodArgs);
             args.put("should_hide_args", shouldHideArgs);
 
             Map<String, Object> userTxn = new TreeMap<>();
-            userTxn.put("contract_address", contractId.toString());
-            userTxn.put("contract_input_bytes", methodArgs);
-            userTxn.put("contract_method", methodName);
+            userTxn.put("applet_address", appletId.toString());
+            userTxn.put("applet_input_bytes", methodArgs);
+            userTxn.put("applet_method", methodName);
             userTxn.put("should_hide_args", shouldHideArgs);
-            userTxn.put("type", "SmartContractExecutor");
+            userTxn.put("type", "AppletExecutor");
 
             Map<String, Object> payload = new TreeMap<>();
             payload.put("from_addr", fromAddr);
@@ -1110,7 +1110,7 @@ public class WeilClient implements AutoCloseable {
             header.setCreationTime(Utils.currentTimeMillis());
             Verifier verifier = new Verifier();
             UserTransaction userTxnObj = new UserTransaction(
-                "SmartContractExecutor", contractId, methodName, methodArgs, shouldHideArgs);
+                "AppletExecutor", appletId, methodName, methodArgs, shouldHideArgs);
             TransactionPayload txn = new TransactionPayload(false, header, verifier, userTxnObj);
             SubmitTxnRequest req = new SubmitTxnRequest(txn);
 

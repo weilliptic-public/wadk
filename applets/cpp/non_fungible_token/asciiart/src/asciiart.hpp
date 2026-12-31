@@ -2,9 +2,9 @@
 #include "weilsdk/runtime.h"
 #include "weilsdk/collections/map.hpp"
 #include "weilsdk/ledger.h"
-#include "weilsdk/weil_contracts/nonFungible.h"
+#include "weilsdk/weil_applets/nonFungible.h"
 
-namespace weilcontracts
+namespace weilapplets
 {
 
     struct TokenDetails{
@@ -31,13 +31,13 @@ namespace weilcontracts
     }
 
 
-    class AsciiArtContractState {
+    class AsciiArtAppletState {
     public:
         collections::WeilMap<std::string, bool> controllers;
         NonFungibleToken inner;
 
-        AsciiArtContractState() : inner("") {}
-        AsciiArtContractState(std::string _name) : inner(_name) {}
+        AsciiArtAppletState() : inner("") {}
+        AsciiArtAppletState(std::string _name) : inner(_name) {}
 
         bool is_controller(const std::string& addr) {
             if(!this->getControllers().contains(addr)){
@@ -95,7 +95,7 @@ namespace weilcontracts
                 //there was some error
                 return std::get<std::string>(result.second);
             }
-            weilcontracts::Token token = std::get<weilcontracts::Token>(result.second);
+            weilapplets::Token token = std::get<weilapplets::Token>(result.second);
             TokenDetails tokenDetails {
                 token.title,
                 token.name,
@@ -138,7 +138,7 @@ namespace weilcontracts
                 return {1, "Only controllers can mint"};
             }
 
-            weilcontracts::Token token(title, name, description, payload);
+            weilapplets::Token token(title, name, description, payload);
             return inner.mint(tokenId, token);
         }
 
@@ -153,7 +153,7 @@ namespace weilcontracts
         m.setStateId(j["state_id"]);
     }
 
-    inline void to_json(nlohmann::json &j, const AsciiArtContractState &asciiart){
+    inline void to_json(nlohmann::json &j, const AsciiArtAppletState &asciiart){
         nlohmann::json j1;
         to_json(j1, asciiart.getControllers());
 
@@ -166,7 +166,7 @@ namespace weilcontracts
     }
 
 
-    inline void from_json(const nlohmann::json &j, AsciiArtContractState &asciiart) {
+    inline void from_json(const nlohmann::json &j, AsciiArtAppletState &asciiart) {
 
         std::string serialized_controllers = j.at("controllers");
         nlohmann::json j1  = nlohmann::json::parse(serialized_controllers);

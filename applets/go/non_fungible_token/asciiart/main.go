@@ -1,7 +1,7 @@
 package main
 
 import (
-	"main/contract"
+	"main/applet"
 
 	"github.com/weilliptic-public/jsonmap"
 	"github.com/weilliptic-public/wadk/adk/go/weil_go/errors"
@@ -21,14 +21,14 @@ func Free(ptr uintptr, len uint) {
 
 //export init
 func Init() {
-	var resp *types.Result[runtime.WeilValue[contract.AsciiArtContractState, interface{}], errors.WeilError]
-	state, err := contract.NewAsciiArtContractState()
+	var resp *types.Result[runtime.WeilValue[applet.AsciiArtAppletState, interface{}], errors.WeilError]
+	state, err := applet.NewAsciiArtAppletState()
 
 	if err != nil {
-		var newErr errors.WeilError = errors.NewFunctionReturnedWithError("AsciiArtContractState", err)
-		resp = types.NewErrResult[runtime.WeilValue[contract.AsciiArtContractState, interface{}], errors.WeilError](&newErr)
+		var newErr errors.WeilError = errors.NewFunctionReturnedWithError("AsciiArtAppletState", err)
+		resp = types.NewErrResult[runtime.WeilValue[applet.AsciiArtAppletState, interface{}], errors.WeilError](&newErr)
 	} else {
-		resp = types.NewOkResult[runtime.WeilValue[contract.AsciiArtContractState, interface{}], errors.WeilError](runtime.NewWeilValueWithStateAndOkValue[contract.AsciiArtContractState, interface{}](state, nil))
+		resp = types.NewOkResult[runtime.WeilValue[applet.AsciiArtAppletState, interface{}], errors.WeilError](runtime.NewWeilValueWithStateAndOkValue[applet.AsciiArtAppletState, interface{}](state, nil))
 	}
 
 	runtime.SetStateAndResult(resp)
@@ -36,57 +36,57 @@ func Init() {
 
 //export name
 func Name() {
-	contract.Name()
+	applet.Name()
 }
 
 //export balance_of
 func BalanceOf() {
-	contract.BalanceOf()
+	applet.BalanceOf()
 }
 
 //export owner_of
 func OwnerOf() {
-	contract.OwnerOf()
+	applet.OwnerOf()
 }
 
 //export details
 func Details() {
-	contract.Details()
+	applet.Details()
 }
 
 //export approve
 func Approve() {
-	contract.Approve()
+	applet.Approve()
 }
 
 //export set_approve_for_all
 func SetApproveForAll() {
-	contract.SetApproveForAll()
+	applet.SetApproveForAll()
 }
 
 //export transfer
 func Transfer() {
-	contract.Transfer()
+	applet.Transfer()
 }
 
 //export transfer_from
 func TransferFrom() {
-	contract.TransferFrom()
+	applet.TransferFrom()
 }
 
 //export get_approved
 func GetApproved() {
-	contract.GetApproved()
+	applet.GetApproved()
 }
 
 //export is_approved_for_all
 func IsApprovedForAll() {
-	contract.IsApprovedForAll()
+	applet.IsApprovedForAll()
 }
 
 //export mint
 func Mint() {
-	contract.Mint()
+	applet.Mint()
 }
 
 //export method_kind_data

@@ -1,15 +1,15 @@
 use serde::{Deserialize, Serialize};
 use wadk::errors::WeilError;
-use wadk::wallet::{contract::ContractId, streaming::ByteStream, wallet::Wallet, WeilClient, WeilContractClient};
+use wadk::wallet::{applet::AppletId, streaming::ByteStream, wallet::Wallet, WeilClient, WeilAppletClient};
 
 struct BaseAgentClient {
-    client: WeilContractClient,
+    client: WeilAppletClient,
 }
 
 impl BaseAgentClient {
-    pub fn new(contract_id: ContractId, wallet: Wallet) -> Result<Self, anyhow::Error> {
+    pub fn new(applet_id: AppletId, wallet: Wallet) -> Result<Self, anyhow::Error> {
         Ok(BaseAgentClient {
-            client: WeilClient::new(wallet, None)?.to_contract_client(contract_id),
+            client: WeilClient::new(wallet, None)?.to_applet_client(applet_id),
         })
     }
 
@@ -36,12 +36,12 @@ impl BaseAgentClient {
 async fn main() {
     let wallet = Wallet::from_wallet_file("wallet.wc").unwrap();
 
-    // put your contract id here!
-    let contract_id = "00000002ef5e2433d9ffd69f0413622bae0fb3a3db12720a837e88874717d24a478d16ee"
-        .parse::<ContractId>()
+    // put your applet id here!
+    let applet_id = "00000002ef5e2433d9ffd69f0413622bae0fb3a3db12720a837e88874717d24a478d16ee"
+        .parse::<AppletId>()
         .unwrap();
 
-    let client = BaseAgentClient::new(contract_id, wallet).unwrap();
+    let client = BaseAgentClient::new(applet_id, wallet).unwrap();
     let task_prompt = "<YOUR_PROMPT_HERE>";
     let data = client.run_task(task_prompt.to_string()).await;
 }

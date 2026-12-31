@@ -83,7 +83,7 @@ func (i *Identity) Invoke(ctx context.Context, call Call) (*Result, error) {
 	if call.Method == "" {
 		return nil, errors.New("weiladk: call has no method")
 	}
-	contractID, err := resolveWithRetry(ctx, call, i.client)
+	appletID, err := resolveWithRetry(ctx, call, i.client)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func (i *Identity) Invoke(ctx context.Context, call Call) (*Result, error) {
 		return nil, fmt.Errorf("weiladk: encode args for %s.%s: %w", call.Applet, call.Method, err)
 	}
 
-	txn, err := i.client.ExecuteContext(ctx, contractID, call.Method, args, client.ExecuteOptions{
+	txn, err := i.client.ExecuteContext(ctx, appletID, call.Method, args, client.ExecuteOptions{
 		HideArgs:    call.HideArgs,
 		NonBlocking: call.FireAndForget,
 		Retry:       call.Retry,
@@ -101,7 +101,7 @@ func (i *Identity) Invoke(ctx context.Context, call Call) (*Result, error) {
 		return nil, fmt.Errorf("weiladk: %s.%s: %w", call.Applet, call.Method, err)
 	}
 
-	result := &Result{Call: call, ContractID: contractID, Txn: txn}
+	result := &Result{Call: call, AppletID: appletID, Txn: txn}
 	if !call.FireAndForget {
 		// Surface an applet-level Err without forcing callers to decode.
 		var appletErr *transaction.AppletError
@@ -153,9 +153,9 @@ func (c Call) encodeArgs() (string, error) {
 
 // Result is the outcome of an Invoke.
 type Result struct {
-	Call       Call
-	ContractID string
-	Txn        *transaction.TransactionResult
+	Call     Call
+	AppletID string
+	Txn      *transaction.TransactionResult
 }
 
 // Decode unwraps the applet method's return value into out.

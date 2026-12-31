@@ -1,6 +1,6 @@
 use std::str::FromStr;
-use weil_wallet::contract::ContractId;
-use weil_wallet::k256::ecdsa::{Signature, SigningKey, signature::Signer};
+use wadk::wallet::applet::AppletId;
+use wadk::wallet::k256::ecdsa::{Signature, SigningKey, signature::Signer};
 use weilstream_sdk::{consumer::WeilStreamConsumer, producer::WeilStreamProducer};
 
 // Signs with the agent auth key, as issued by the Agent Registry.
@@ -16,12 +16,12 @@ async fn main() -> Result<(), anyhow::Error> {
     // Agent identity, as issued by the Agent Registry.
     let identity = "<agent_identity>";
 
-    let consumer_applet_id = ContractId::from_str("<consumer_applet_id>")?;
+    let consumer_applet_id = AppletId::from_str("<consumer_applet_id>")?;
     let mut consumer =
         WeilStreamConsumer::from_identity(consumer_applet_id, 10, identity.to_string(), sign, None)
             .await?;
 
-    let producer_applet_id = ContractId::from_str("<producer_applet_id>")?;
+    let producer_applet_id = AppletId::from_str("<producer_applet_id>")?;
     let producer =
         WeilStreamProducer::from_identity(producer_applet_id, identity.to_string(), sign, None)
             .await?;

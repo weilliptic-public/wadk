@@ -36,7 +36,7 @@ public final class PlatformApi {
     ) throws IOException, InterruptedException {
         Map<String, Object> payloadMap = payload.toPayloadMap();
         byte[] compressed = Utils.compress(payloadMap);
-        String url = baseUrl.replaceAll("/$", "") + "/contracts/execute_smartcontract";
+        String url = baseUrl.replaceAll("/$", "") + "/applets/execute_applet";
 
         String boundary = "----WeilWalletBoundary" + System.nanoTime();
         byte[] body = buildMultipartBody(boundary, "transaction", "transaction_data", compressed);

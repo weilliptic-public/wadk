@@ -9,7 +9,7 @@ where agent addresses can be any mcp applet address
 
 or,
 
-Switch to the `multi_client` project, modify the `private_key` and `contract_id` variables and run
+Switch to the `multi_client` project, modify the `private_key` and `applet_id` variables and run
 ```
 cargo run
 ```

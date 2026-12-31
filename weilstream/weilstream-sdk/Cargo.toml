@@ -5,10 +5,9 @@ edition = "2024"
 
 [dependencies]
 weilstream_core = { path = "../core" }
-weil_rs = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-weil_wallet = { workspace = true }
+wadk = { workspace = true, features = ["wallet"] }
 anyhow = { workspace = true }
 rustc-hash = { workspace = true }
 tokio = { workspace = true }

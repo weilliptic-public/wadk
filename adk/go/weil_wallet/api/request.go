@@ -10,11 +10,11 @@ type Verifier struct {
 }
 
 type UserTransaction struct {
-	Ty                 string                `json:"type"`
-	ContractAddress    string                `json:"contract_address"`
-	ContractMethod     string                `json:"contract_method"`
-	ContractInputBytes *types.Option[string] `json:"contract_input_bytes"`
-	ShouldHideArgs     bool                  `json:"should_hide_args"`
+	Ty               string                `json:"type"`
+	AppletAddress    string                `json:"applet_address"`
+	AppletMethod     string                `json:"applet_method"`
+	AppletInputBytes *types.Option[string] `json:"applet_input_bytes"`
+	ShouldHideArgs   bool                  `json:"should_hide_args"`
 }
 
 type Transaction struct {

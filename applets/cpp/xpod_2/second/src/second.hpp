@@ -1,5 +1,5 @@
-#ifndef SECOND_CONTRACT_HPP
-#define SECOND_CONTRACT_HPP
+#ifndef SECOND_APPLET_HPP
+#define SECOND_APPLET_HPP
 
 #include "weilsdk/runtime.h"
 #include <string>
@@ -7,7 +7,7 @@
 #include "weilsdk/collections/map.hpp"
 
 
-namespace weilcontracts{
+namespace weilapplets{
 
     class Second{
         public:

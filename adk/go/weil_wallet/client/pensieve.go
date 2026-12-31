@@ -23,7 +23,7 @@ func (w *WeilClient) Pensieve() *Pensieve {
 }
 
 // WithApplet returns a copy that talks to another Pensieve deployment
-// (service name or contract id).
+// (service name or applet id).
 func (p *Pensieve) WithApplet(applet string) *Pensieve {
 	return &Pensieve{client: p.client, applet: applet}
 }
@@ -66,7 +66,7 @@ func (p *Pensieve) callOrdered(ctx context.Context, method string, kv ...any) (a
 func (p *Pensieve) callRaw(ctx context.Context, method string, raw []byte) (any, error) {
 	var err error
 	var res interface{ Decode(any) error }
-	if isContractID(p.applet) {
+	if isAppletID(p.applet) {
 		res, err = p.client.ExecuteContext(ctx, p.applet, method, string(raw), ExecuteOptions{})
 	} else {
 		res, err = p.client.ExecuteByName(ctx, p.applet, method, string(raw), ExecuteOptions{})
@@ -83,14 +83,14 @@ func (p *Pensieve) callRaw(ctx context.Context, method string, raw []byte) (any,
 
 func (p *Pensieve) Tools(ctx context.Context) (json.RawMessage, error) {
 	sentinel := p.client.Sentinel()
-	contractID := p.applet
-	if !isContractID(contractID) {
+	appletID := p.applet
+	if !isAppletID(appletID) {
 		var err error
-		if contractID, err = sentinel.ResolveApplet(ctx, p.applet, ""); err != nil {
+		if appletID, err = sentinel.ResolveApplet(ctx, p.applet, ""); err != nil {
 			return nil, err
 		}
 	}
-	res, err := sentinel.Query(ctx, contractID, "tools", "{}", "")
+	res, err := sentinel.Query(ctx, appletID, "tools", "{}", "")
 	if err != nil {
 		return nil, err
 	}
@@ -208,9 +208,9 @@ func (p *Pensieve) RecallGraph(ctx context.Context, agentID string, limit *int) 
 	return p.callOrdered(ctx, "recall_graph", "agent_id", agentID, "limit", limit)
 }
 
-// isContractID reports whether s looks like a contract id rather than a
+// isAppletID reports whether s looks like an applet id rather than a
 // service name (which always contains "::").
-func isContractID(s string) bool {
+func isAppletID(s string) bool {
 	for i := 0; i+1 < len(s); i++ {
 		if s[i] == ':' && s[i+1] == ':' {
 			return false

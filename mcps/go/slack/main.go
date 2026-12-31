@@ -1,7 +1,7 @@
 package main
 
 import (
-	"main/contract"
+	"main/applet"
 
     "github.com/weilliptic-public/jsonmap"
 	"github.com/weilliptic-public/wadk/adk/go/weil_go/errors"
@@ -21,14 +21,14 @@ func Free(ptr uintptr, len uint) {
 
 //export init
 func Init() {
-    var resp *types.Result[runtime.WeilValue[contract.SlackContractState, interface{}], errors.WeilError]
-	state, err := contract.NewSlackContractState()
+    var resp *types.Result[runtime.WeilValue[applet.SlackAppletState, interface{}], errors.WeilError]
+	state, err := applet.NewSlackAppletState()
 
     if err != nil {
-		var newErr errors.WeilError = errors.NewFunctionReturnedWithError("NewSlackContractState", err)
-		resp = types.NewErrResult[runtime.WeilValue[contract.SlackContractState, interface{}], errors.WeilError](&newErr)
+		var newErr errors.WeilError = errors.NewFunctionReturnedWithError("NewSlackAppletState", err)
+		resp = types.NewErrResult[runtime.WeilValue[applet.SlackAppletState, interface{}], errors.WeilError](&newErr)
     } else {
-		resp = types.NewOkResult[runtime.WeilValue[contract.SlackContractState, interface{}], errors.WeilError](runtime.NewWeilValueWithStateAndOkValue[contract.SlackContractState, interface{}](state, nil))
+		resp = types.NewOkResult[runtime.WeilValue[applet.SlackAppletState, interface{}], errors.WeilError](runtime.NewWeilValueWithStateAndOkValue[applet.SlackAppletState, interface{}](state, nil))
     }
 
 	runtime.SetStateAndResult(resp)
@@ -36,42 +36,42 @@ func Init() {
 
 //export tools
 func Tools() {{
-	contract.Tools()
+	applet.Tools()
 }}
 
 //export list_users
 func ListUsers() {
-    contract.ListUsers()
+    applet.ListUsers()
 }
 
 //export list_public_channels
 func ListPublicChannels() {
-    contract.ListPublicChannels()
+    applet.ListPublicChannels()
 }
 
 //export list_private_channels
 func ListPrivateChannels() {
-    contract.ListPrivateChannels()
+    applet.ListPrivateChannels()
 }
 
 //export get_conversations_from_channel
 func GetConversationsFromChannel() {
-    contract.GetConversationsFromChannel()
+    applet.GetConversationsFromChannel()
 }
 
 //export get_conversations_with_user
 func GetConversationsWithUser() {
-    contract.GetConversationsWithUser()
+    applet.GetConversationsWithUser()
 }
 
 //export send_message_to_channel
 func SendMessageToChannel() {
-    contract.SendMessageToChannel()
+    applet.SendMessageToChannel()
 }
 
 //export send_message_to_user
 func SendMessageToUser() {
-    contract.SendMessageToUser()
+    applet.SendMessageToUser()
 }
 
 //export method_kind_data

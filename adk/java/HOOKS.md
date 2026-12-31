@@ -53,7 +53,7 @@ returns early before any work is done.
 | Type | What it is |
 |---|---|
 | `WeilIdentity` | Use `fromWalletFile(path)` for a local wallet or `fromIdentity(identity, secretKey)` for an Agent Registry wallet. You can pass an `AuthSigner` in place of the secret key. The agent authenticates the wallet lookup and each signing request. Sentinel signs the transactions. `Weil.identity()` loads the configuration from the environment. |
-| `Applet` | Which contract to talk to: `Applet.byId(contractId)`, `Applet.byName("counter::acme")`, or `Applet.systemic("auditor")` |
+| `Applet` | Which applet to talk to: `Applet.byId(appletId)`, `Applet.byName("counter::acme")`, or `Applet.systemic("auditor")` |
 | `Call` | One method invocation: `Call.to(Applet.systemic("wusd"), "balance_for").args(Map.of("addr", identity.address())).build()` |
 | `Hook` | A point in a run an action can attach to (§3) |
 | `WeilAction` | What you write: *when* (hooks, optional filter), *what* (build a `Call` from the event), and *how* (blocking or not, failing open or closed) |

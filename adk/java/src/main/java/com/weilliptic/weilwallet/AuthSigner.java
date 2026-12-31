@@ -7,7 +7,7 @@ package com.weilliptic.weilwallet;
  * <p>Sentinel asks for this signature twice: once to hand out the agent's
  * wallet ({@code /get_agent_wallet}), and on every transaction it signs for
  * the agent ({@code /sign_payload}). The SDK builds the exact bytes in both
- * cases; the signer only signs them, the same contract as the Python SDK's
+ * cases; the signer only signs them, the same convention as the Python SDK's
  * {@code auth_signer}.</p>
  *
  * <pre>

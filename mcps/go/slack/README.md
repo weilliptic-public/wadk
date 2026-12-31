@@ -3,7 +3,7 @@ The Slack MCP exposes a simple surface for listing users and channels, fetching 
 
 ## Configuration
 - `token`: Slack bot/user token with scopes to read channels/DMs and post messages (e.g., `channels:read`, `groups:read`, `im:history`, `chat:write`).
-- Place the token in `slack.yaml` alongside the build artifact. The contract reads this secret at runtime; no other settings are required.
+- Place the token in `slack.yaml` alongside the build artifact. The applet reads this secret at runtime; no other settings are required.
 
 ## Core Tools
 1. `list_users` – List Slack users visible to the token.
@@ -15,7 +15,7 @@ The Slack MCP exposes a simple surface for listing users and channels, fetching 
 7. `send_message_to_user` – Send a direct message to a user (by real name).
 
 ## Deployment
-Build the contract and deploy it with your token:
+Build the applet and deploy it with your token:
 ```
 Weilliptic$$$> deploy --widl-file <path>/slack.widl --file-path <path>/slack.wasm --config-file <path>/slack.yaml -w <Pod Id to deploy> 
 ```

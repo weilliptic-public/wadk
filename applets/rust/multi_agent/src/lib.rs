@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use wadk::macros::{WeilType, constructor, mutate, query, smart_contract};
+use wadk::macros::{WeilType, constructor, mutate, query, applet};
 use wadk::runtime::Runtime;
 use wadk::ai::agents::{base::BaseAgentHelper, Model};
 
@@ -25,27 +25,27 @@ trait MultiAgent {
 }
 
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct MultiAgentContractState {
-    // define your contract state here!
+pub struct MultiAgentAppletState {
+    // define your applet state here!
     description: String,
     agent_addresses: Vec<String>,
     resume_task_index: u32,
     optional_task_previous_result: Option<String>,
 }
 
-#[smart_contract]
-impl MultiAgent for MultiAgentContractState {
-    /// Creates a new MultiAgent contract instance
+#[applet]
+impl MultiAgent for MultiAgentAppletState {
+    /// Creates a new MultiAgent applet instance
     /// 
     /// # Arguments
     /// * `description` - Description of the multi-agent system's purpose
-    /// * `agent_addresses` - List of contract addresses for individual agents
+    /// * `agent_addresses` - List of applet addresses for individual agents
     #[constructor]
     fn new(description: String, agent_addresses: Vec<String>) -> Result<Self, String>
     where
         Self: Sized,
     {
-        let multi_agent = MultiAgentContractState {
+        let multi_agent = MultiAgentAppletState {
             description,
             agent_addresses,
             resume_task_index: 0,
@@ -66,7 +66,7 @@ impl MultiAgent for MultiAgentContractState {
     async fn run_tasks(&self, task_descriptions: Vec<String>) -> Result<String, String> {
         // safe to unwrap here.
         let base_agent_helper_address =
-            Runtime::contract_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
+            Runtime::applet_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
         let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
         let resume_task_index = self.resume_task_index as usize;
 

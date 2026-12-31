@@ -7,7 +7,7 @@ Provides:
                             purpose only.
 
   *rule* is one scope (``"engg.acme"``, ``"acme"``) or a boolean rule over
-  several, e.g. ``"(engg.acme | legal.acme) & !contractors.acme"`` — the same
+  several, e.g. ``"(engg.acme | legal.acme) & !vendors.acme"`` — the same
   language and evaluation as the Rust ``#[secured_user]``/``#[secured_admin]``
   macros. See ``weil_ai.secured_expr``.
 - ``weil_middleware()``   — Starlette middleware that verifies signed Weil auth
@@ -31,7 +31,7 @@ import httpx
 import logging
 from weil_wallet.client import WeilClient
 from weil_wallet.constants import IDENTITY_APPLET_SVC_PREFIX
-from weil_wallet.contract import ContractId
+from weil_wallet.applet import AppletId
 from weil_wallet.constants import SENTINEL_HOST
 from weil_wallet.errors import WalletNotPermittedError
 from .auth import full_address_from_headers, verify_weil_signature
@@ -243,7 +243,7 @@ async def _publish_secured_check(
                 "payload": f"{wallet_addr} {verdict} @secured check for {svc_name}",
             }
         )
-        await WeilClient.query_contract(
+        await WeilClient.query_applet(
             http_client,
             publisher_id,
             "publish",
@@ -257,13 +257,13 @@ async def _publish_secured_check(
 
 async def _secured_key_has_purpose(
     http_client: httpx.AsyncClient,
-    applet_id: ContractId,
+    applet_id: AppletId,
     wallet_addr: str,
     key: str,
     purpose: str,
 ) -> bool:
     """Return whether *key* holds *purpose* on the given identity applet."""
-    resp = await WeilClient.query_contract(
+    resp = await WeilClient.query_applet(
         http_client,
         applet_id,
         "key_has_purpose",
@@ -337,11 +337,11 @@ async def _granting_purpose(
     expr = parse_secured_expr(svc_name)
 
     async def check(client: httpx.AsyncClient) -> str | None:
-        applet_ids: dict[str, ContractId | None] = {}
+        applet_ids: dict[str, AppletId | None] = {}
         matched: list[str] = []
         failures: list[str] = []
 
-        async def applet_id_for(org: str) -> ContractId | None:
+        async def applet_id_for(org: str) -> AppletId | None:
             if org not in applet_ids:
                 applet_name = f"{IDENTITY_APPLET_SVC_PREFIX}{org}"
                 try:
@@ -439,7 +439,7 @@ def secured_user(svc_name: str) -> Callable:
             ...
 
         @server.tool()
-        @secured_user("(engg.acme | legal.acme) & !contractors.acme")
+        @secured_user("(engg.acme | legal.acme) & !vendors.acme")
         async def review(doc_id: str) -> str:
             ...
     """

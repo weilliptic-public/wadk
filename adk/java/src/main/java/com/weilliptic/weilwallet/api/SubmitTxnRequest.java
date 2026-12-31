@@ -50,9 +50,9 @@ public class SubmitTxnRequest {
 
         Map<String, Object> userTxn = new LinkedHashMap<>();
         userTxn.put("type", txn.getUserTxn().getType());
-        userTxn.put("contract_address", txn.getUserTxn().getContractAddress().toString());
-        userTxn.put("contract_method", txn.getUserTxn().getContractMethod());
-        userTxn.put("contract_input_bytes", txn.getUserTxn().getContractInputBytes());
+        userTxn.put("applet_address", txn.getUserTxn().getAppletAddress().toString());
+        userTxn.put("applet_method", txn.getUserTxn().getAppletMethod());
+        userTxn.put("applet_input_bytes", txn.getUserTxn().getAppletInputBytes());
         userTxn.put("should_hide_args", txn.getUserTxn().isShouldHideArgs());
 
         Map<String, Object> transaction = new LinkedHashMap<>();

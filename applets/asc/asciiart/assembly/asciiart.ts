@@ -1,11 +1,11 @@
 import {
   NonFungibleToken,
   Token,
-} from '@weilliptic/weil-sdk-asc/assembly/contracts/non-fungible'
+} from '@weilliptic/weil-sdk-asc/assembly/applets/non-fungible'
 import { WeilSet } from '@weilliptic/weil-sdk-asc/assembly/collections/set'
 
 @json
-export class AsciiArtContractState {
+export class AsciiArtAppletState {
   inner: NonFungibleToken
   controllers: WeilSet<string>
 

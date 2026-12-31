@@ -1,7 +1,7 @@
-//! Step agent smart contract: runs a state-machine flow with named steps (A–E) and resumable execution.
+//! Step agent applet: runs a state-machine flow with named steps (A–E) and resumable execution.
 
 use serde::{Deserialize, Serialize};
-use wadk::macros::{WeilType, constructor, mutate, query, smart_contract};
+use wadk::macros::{WeilType, constructor, mutate, query, applet};
 use wadk::{ai::agents::{Model, base::BaseAgentHelper, flow_registry::FlowRegistry}};
 use std::collections::BTreeMap;
 use wadk::runtime::Runtime;
@@ -75,9 +75,9 @@ impl Default for ExecutionContext {
     }
 }
 
-/// Contract interface for the step agent: run a flow, resume, get/attach context.
+/// Applet interface for the step agent: run a flow, resume, get/attach context.
 trait StepAgent {
-    fn new(mcp_contract_addresses: Vec<String>) -> Result<Self, String>
+    fn new(mcp_applet_addresses: Vec<String>) -> Result<Self, String>
     where
         Self: Sized;
     async fn run(&self, namespace: String, flow_id: String, execution_context: ExecutionContext) -> (RunStatus, ExecutionContext);
@@ -86,26 +86,26 @@ trait StepAgent {
     async fn attach_context(&mut self, namespace: String, flow_id: String, key: String, value: String) -> Result<(), String>;
 }
 
-/// Persistent state for the step-agent contract: MCP addresses and step handlers.
+/// Persistent state for the step-agent applet: MCP addresses and step handlers.
 #[derive(Serialize, Deserialize)]
-pub struct StepAgentContractState {
-    mcp_contract_addresses: Vec<String>,
+pub struct StepAgentAppletState {
+    mcp_applet_addresses: Vec<String>,
     handlers: BTreeMap<Step, Box<dyn State>>,
 }
 
-impl wadk::traits::WeilType for StepAgentContractState {}
+impl wadk::traits::WeilType for StepAgentAppletState {}
 
-#[smart_contract]
-impl StepAgent for StepAgentContractState {
+#[applet]
+impl StepAgent for StepAgentAppletState {
     /// Creates a new step agent with the given MCP addresses and registers handlers for steps A–E.
     ///
     /// # Arguments
-    /// * `mcp_contract_addresses` - Contract IDs of MCPs used by step handlers.
+    /// * `mcp_applet_addresses` - Applet IDs of MCPs used by step handlers.
     ///
     /// # Returns
     /// `Ok(Self)` on success, or `Err(String)` if construction fails.
     #[constructor]
-    fn new(mcp_contract_addresses: Vec<String>) -> Result<Self, String>
+    fn new(mcp_applet_addresses: Vec<String>) -> Result<Self, String>
     where
         Self: Sized,
     {
@@ -118,7 +118,7 @@ impl StepAgent for StepAgentContractState {
         handlers.insert(Step::E, Box::new(StateE));
         
         Ok(Self {
-            mcp_contract_addresses,
+            mcp_applet_addresses,
             handlers,
         })
     }
@@ -156,7 +156,7 @@ impl StepAgent for StepAgentContractState {
             };
 
             // Apply the step handler (THIS is the authoritative state transition)
-            let (step, status) = handler.do_work(self.mcp_contract_addresses.clone(), &mut context);
+            let (step, status) = handler.do_work(self.mcp_applet_addresses.clone(), &mut context);
             context.step = step;
 
             match status {
@@ -186,7 +186,7 @@ impl StepAgent for StepAgentContractState {
     /// `(RunStatus, ExecutionContext)` from running the loaded context (panics if context is missing).
     #[query]
     async fn resume(&self, namespace: String, flow_id: String) -> (RunStatus, ExecutionContext) {
-        let flow_registry_address = Runtime::contract_id_for_name(FLOW_REGISTRY_NAME).unwrap();
+        let flow_registry_address = Runtime::applet_id_for_name(FLOW_REGISTRY_NAME).unwrap();
         let flow_registry = FlowRegistry::new(flow_registry_address);
 
         let serialized_ctx = flow_registry
@@ -210,7 +210,7 @@ impl StepAgent for StepAgentContractState {
     /// The deserialized `ExecutionContext` (panics if missing or invalid).
     #[query]
     async fn get_context(&self, namespace: String, flow_id: String) -> ExecutionContext {
-        let flow_registry_address = Runtime::contract_id_for_name(FLOW_REGISTRY_NAME).unwrap();
+        let flow_registry_address = Runtime::applet_id_for_name(FLOW_REGISTRY_NAME).unwrap();
         let flow_registry = FlowRegistry::new(flow_registry_address);
 
         let serialized_ctx = flow_registry
@@ -238,7 +238,7 @@ impl StepAgent for StepAgentContractState {
     /// Returns `Err(String)` if context is missing or context size limit is reached.
     #[mutate]
     async fn attach_context(&mut self, namespace: String, flow_id: String, key: String, value: String) -> Result<(), String> {
-        let flow_registry_address = Runtime::contract_id_for_name(FLOW_REGISTRY_NAME).unwrap();
+        let flow_registry_address = Runtime::applet_id_for_name(FLOW_REGISTRY_NAME).unwrap();
         let flow_registry = FlowRegistry::new(flow_registry_address);
 
         let serialized_ctx = flow_registry
@@ -288,7 +288,7 @@ impl State for StateA {
     ) -> (Option<Step>, RunStatus) {
 
        if let Some(prompt) = ctx.prompt_plan.prompts.get(self.name()){
-            let base_agent_helper_address = Runtime::contract_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
+            let base_agent_helper_address = Runtime::applet_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
             let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
 
             let res = match base_agent_helper.run_task(
@@ -329,7 +329,7 @@ impl State for StateB {
         ctx: &mut ExecutionContext,
     ) -> (Option<Step>, RunStatus) {
        if let Some(prompt) = ctx.prompt_plan.prompts.get(self.name()){
-            let base_agent_helper_address = Runtime::contract_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
+            let base_agent_helper_address = Runtime::applet_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
             let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
 
             let res = match base_agent_helper.run_task(
@@ -413,7 +413,7 @@ impl State for StateD {
         ctx: &mut ExecutionContext,
     ) -> (Option<Step>, RunStatus) {
        if let Some(prompt) = ctx.prompt_plan.prompts.get(self.name()){
-            let base_agent_helper_address = Runtime::contract_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
+            let base_agent_helper_address = Runtime::applet_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
             let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
 
             let res = match base_agent_helper.run_task(
@@ -454,7 +454,7 @@ impl State for StateE {
         ctx: &mut ExecutionContext,
     ) -> (Option<Step>, RunStatus) {
        if let Some(prompt) = ctx.prompt_plan.prompts.get(self.name()){
-            let base_agent_helper_address = Runtime::contract_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
+            let base_agent_helper_address = Runtime::applet_id_for_name(BASE_AGENT_HELPER_NAME).unwrap();
             let base_agent_helper = BaseAgentHelper::new(base_agent_helper_address);
 
             let res = match base_agent_helper.run_task(

@@ -14,8 +14,8 @@ set(WEILSDK_SOURCES
     src/memory.cpp
     src/error.cpp
     src/ledger.cpp
-    src/weil_contracts/fungible.cpp
-    src/weil_contracts/nonFungible.cpp
+    src/weil_applets/fungible.cpp
+    src/weil_applets/nonFungible.cpp
 )
 
 # Set the output directories for the compiled library

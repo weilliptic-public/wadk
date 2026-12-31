@@ -48,7 +48,7 @@ export class Box<T> {
 }
 
 /**
- * Represents a state and result value pair for contract responses.
+ * Represents a state and result value pair for applet responses.
  */
 @json
 export class StateResultValue {
@@ -81,7 +81,7 @@ export class StateResultValue {
 }
 
 /**
- * Represents a state and arguments value pair for contract method calls.
+ * Represents a state and arguments value pair for applet method calls.
  */
 @json
 export class StateArgsValue {
@@ -115,7 +115,7 @@ export class StateArgsValue {
 
 /**
  * A generic value type that can hold both state and a result value.
- * Used for contract method returns that may update state.
+ * Used for applet method returns that may update state.
  * 
  * @template T - The type of the state
  * @template U - The type of the result value

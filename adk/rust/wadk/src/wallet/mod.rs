@@ -1120,10 +1120,10 @@ impl WeilAppletClient {
             "to_addr": txn_header.to_addr,
             "salt": txn_header.salt,
             "user_txn": {
-                "type": "SmartContractExecutor",
-                "contract_address": args.applet_address,
-                "contract_method": args.applet_method,
-                "contract_input_bytes": args.applet_input_bytes,
+                "type": "AppletExecutor",
+                "applet_address": args.applet_address,
+                "applet_method": args.applet_method,
+                "applet_input_bytes": args.applet_input_bytes,
                 "should_hide_args": args.should_hide_args
             }
         });
@@ -1194,7 +1194,7 @@ impl WeilAppletClient {
                     ty: "DefaultVerifier".to_string(),
                 },
                 user_txn: UserTransaction {
-                    ty: "SmartContractExecutor".to_string(),
+                    ty: "AppletExecutor".to_string(),
                     applet_address: args.applet_address,
                     applet_method: args.applet_method,
                     applet_input_bytes: args.applet_input_bytes,

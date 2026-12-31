@@ -22,11 +22,11 @@ func set_state_and_result(stateResult int32)
 //go:wasmimport env debug_log
 func debug_log(log int32)
 
-//go:wasmimport env get_contract_id
-func get_contract_id() int32
+//go:wasmimport env get_applet_id
+func get_applet_id() int32
 
-//go:wasmimport env get_ledger_contract_id
-func get_ledger_contract_id() int32
+//go:wasmimport env get_ledger_applet_id
+func get_ledger_applet_id() int32
 
 //go:wasmimport env get_sender
 func get_sender() int32
@@ -40,11 +40,11 @@ func get_block_height() int32
 //go:wasmimport env get_block_timestamp
 func get_block_timestamp() int32
 
-//go:wasmimport env call_contract
-func call_contract(contract int32) int32
+//go:wasmimport env call_applet
+func call_applet(applet int32) int32
 
-//go:wasmimport env call_xpod_contract
-func call_xpod_contract(contract int32) int32
+//go:wasmimport env call_xpod_applet
+func call_xpod_applet(applet int32) int32
 
 //go:wasmimport env write_collection
 func write_collection(key int32, val int32)
@@ -304,8 +304,8 @@ func SetStateAndResult[T any, U any](result *types.Result[WeilValue[T, U], error
 	runtime.KeepAlive(serializedResult)
 }
 
-func ContractId() string {
-	dataPtr := (uintptr)(get_contract_id())
+func AppletId() string {
+	dataPtr := (uintptr)(get_applet_id())
 
 	dataRaw := *internal.Read(dataPtr).TryOkResult()
 	var data string = string(dataRaw)
@@ -313,8 +313,8 @@ func ContractId() string {
 	return data
 }
 
-func LedgerContractId() string {
-	dataPtr := (uintptr)(get_ledger_contract_id())
+func LedgerAppletId() string {
+	dataPtr := (uintptr)(get_ledger_applet_id())
 
 	dataRaw := *internal.Read(dataPtr).TryOkResult()
 	var data string = string(dataRaw)
@@ -361,21 +361,21 @@ func BlockTimestamp() string {
 	return data
 }
 
-func CallContract[T any](contractId string, methodName string, methodArgs string) (*T, error) {
-	type CrossContractCallArgs struct {
-		ContractId string `json:"id"`
+func CallApplet[T any](appletId string, methodName string, methodArgs string) (*T, error) {
+	type CrossAppletCallArgs struct {
+		AppletId   string `json:"id"`
 		MethodName string `json:"method_name"`
 		MethodArgs string `json:"method_args"`
 	}
 
-	args := CrossContractCallArgs{
-		ContractId: contractId,
+	args := CrossAppletCallArgs{
+		AppletId:   appletId,
 		MethodName: methodName,
 		MethodArgs: methodArgs,
 	}
 
-	lfArgs := internal.LengthPrefixedBytesFromResult(types.NewOkResult[CrossContractCallArgs, errors.WeilError](&args))
-	resultPtr := (uintptr)(call_contract(internal.GetWasmPtr(&lfArgs[0])))
+	lfArgs := internal.LengthPrefixedBytesFromResult(types.NewOkResult[CrossAppletCallArgs, errors.WeilError](&args))
+	resultPtr := (uintptr)(call_applet(internal.GetWasmPtr(&lfArgs[0])))
 	runtime.KeepAlive(lfArgs)
 	parsedResult := internal.Read(resultPtr)
 
@@ -388,27 +388,27 @@ func CallContract[T any](contractId string, methodName string, methodArgs string
 	err := json.Unmarshal(okResult, &result)
 
 	if err != nil {
-		return nil, errors.NewCrossContractCallResultDeserializationError(contractId, methodName, err.Error())
+		return nil, errors.NewCrossAppletCallResultDeserializationError(appletId, methodName, err.Error())
 	}
 
 	return &result, nil
 }
 
-func CallXpodContract(contractId string, methodName string, methodArgs string) (string, error) {
-	type CrossContractCallArgs struct {
-		ContractId string `json:"id"`
+func CallXpodApplet(appletId string, methodName string, methodArgs string) (string, error) {
+	type CrossAppletCallArgs struct {
+		AppletId   string `json:"id"`
 		MethodName string `json:"method_name"`
 		MethodArgs string `json:"method_args"`
 	}
 
-	args := CrossContractCallArgs{
-		ContractId: contractId,
+	args := CrossAppletCallArgs{
+		AppletId:   appletId,
 		MethodName: methodName,
 		MethodArgs: methodArgs,
 	}
 
-	lfArgs := internal.LengthPrefixedBytesFromResult(types.NewOkResult[CrossContractCallArgs, errors.WeilError](&args))
-	resultPtr := (uintptr)(call_xpod_contract(internal.GetWasmPtr(&lfArgs[0])))
+	lfArgs := internal.LengthPrefixedBytesFromResult(types.NewOkResult[CrossAppletCallArgs, errors.WeilError](&args))
+	resultPtr := (uintptr)(call_xpod_applet(internal.GetWasmPtr(&lfArgs[0])))
 	runtime.KeepAlive(lfArgs)
 	parsedResult := internal.Read(resultPtr)
 

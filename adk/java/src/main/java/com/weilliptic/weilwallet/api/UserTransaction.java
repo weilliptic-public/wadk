@@ -1,36 +1,36 @@
 package com.weilliptic.weilwallet.api;
 
-import com.weilliptic.weilwallet.ContractId;
+import com.weilliptic.weilwallet.AppletId;
 
 /**
- * User transaction payload for SmartContractExecutor.
+ * User transaction payload for AppletExecutor.
  */
 public class UserTransaction {
-    private String type = "SmartContractExecutor";
-    private ContractId contractAddress;
-    private String contractMethod = "";
-    private String contractInputBytes;
+    private String type = "AppletExecutor";
+    private AppletId appletAddress;
+    private String appletMethod = "";
+    private String appletInputBytes;
     private boolean shouldHideArgs = true;
 
     public UserTransaction() {}
 
-    public UserTransaction(String type, ContractId contractAddress, String contractMethod,
-                            String contractInputBytes, boolean shouldHideArgs) {
-        this.type = type != null ? type : "SmartContractExecutor";
-        this.contractAddress = contractAddress;
-        this.contractMethod = contractMethod != null ? contractMethod : "";
-        this.contractInputBytes = contractInputBytes;
+    public UserTransaction(String type, AppletId appletAddress, String appletMethod,
+                            String appletInputBytes, boolean shouldHideArgs) {
+        this.type = type != null ? type : "AppletExecutor";
+        this.appletAddress = appletAddress;
+        this.appletMethod = appletMethod != null ? appletMethod : "";
+        this.appletInputBytes = appletInputBytes;
         this.shouldHideArgs = shouldHideArgs;
     }
 
     public String getType() { return type; }
     public void setType(String type) { this.type = type; }
-    public ContractId getContractAddress() { return contractAddress; }
-    public void setContractAddress(ContractId contractAddress) { this.contractAddress = contractAddress; }
-    public String getContractMethod() { return contractMethod; }
-    public void setContractMethod(String contractMethod) { this.contractMethod = contractMethod; }
-    public String getContractInputBytes() { return contractInputBytes; }
-    public void setContractInputBytes(String contractInputBytes) { this.contractInputBytes = contractInputBytes; }
+    public AppletId getAppletAddress() { return appletAddress; }
+    public void setAppletAddress(AppletId appletAddress) { this.appletAddress = appletAddress; }
+    public String getAppletMethod() { return appletMethod; }
+    public void setAppletMethod(String appletMethod) { this.appletMethod = appletMethod; }
+    public String getAppletInputBytes() { return appletInputBytes; }
+    public void setAppletInputBytes(String appletInputBytes) { this.appletInputBytes = appletInputBytes; }
     public boolean isShouldHideArgs() { return shouldHideArgs; }
     public void setShouldHideArgs(boolean shouldHideArgs) { this.shouldHideArgs = shouldHideArgs; }
 }

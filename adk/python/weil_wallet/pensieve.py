@@ -8,7 +8,7 @@ from typing import Any, Mapping, Optional, Union
 
 from .client import WeilClient, _BridgeLocal, _on_bridge
 from .constants import PENSIEVE_APPLET_SVC_NAME
-from .contract import ContractId
+from .applet import AppletId
 from .transaction import TransactionResult
 
 
@@ -40,37 +40,37 @@ class Pensieve:
         owner: Any,
         *,
         svc_name: str = PENSIEVE_APPLET_SVC_NAME,
-        contract_id: Optional[Union[str, ContractId]] = None,
+        applet_id: Optional[Union[str, AppletId]] = None,
     ) -> None:
         self._client = _coerce_client(owner)
         self._svc_name = svc_name
-        self._contract_id_explicit = contract_id is not None
-        self._contract_id = (
-            ContractId(contract_id) if isinstance(contract_id, str) else contract_id
+        self._applet_id_explicit = applet_id is not None
+        self._applet_id = (
+            AppletId(applet_id) if isinstance(applet_id, str) else applet_id
         )
-        self._contract_wallet_addr: Optional[str] = None
+        self._applet_wallet_addr: Optional[str] = None
         # Pensieve tools may run on several event loops; the lookup, and the
         # lock guarding it, run on the client's bridge loop.
-        self._contract_id_lock: _BridgeLocal[asyncio.Lock] = _BridgeLocal(asyncio.Lock)
+        self._applet_id_lock: _BridgeLocal[asyncio.Lock] = _BridgeLocal(asyncio.Lock)
 
-    async def _get_contract_id(self) -> ContractId:
-        async def on_bridge() -> ContractId:
-            async with self._contract_id_lock.get():
-                if self._contract_id_explicit and self._contract_id is not None:
-                    return self._contract_id
+    async def _get_applet_id(self) -> AppletId:
+        async def on_bridge() -> AppletId:
+            async with self._applet_id_lock.get():
+                if self._applet_id_explicit and self._applet_id is not None:
+                    return self._applet_id
                 wallet_addr = self._client.wallet_addr()
                 if (
-                    self._contract_id is not None
-                    and self._contract_wallet_addr == wallet_addr
+                    self._applet_id is not None
+                    and self._applet_wallet_addr == wallet_addr
                 ):
-                    return self._contract_id
-                self._contract_id = await WeilClient.get_applet_id_for_name(
+                    return self._applet_id
+                self._applet_id = await WeilClient.get_applet_id_for_name(
                     self._client._http_client,
                     self._svc_name,
                     wallet_address=wallet_addr,
                 )
-                self._contract_wallet_addr = wallet_addr
-                return self._contract_id
+                self._applet_wallet_addr = wallet_addr
+                return self._applet_id
 
         return await _on_bridge(on_bridge())
 
@@ -79,8 +79,8 @@ class Pensieve:
         method_name: str,
         method_args: Mapping[str, Any],
     ) -> TransactionResult:
-        contract_id = await self._get_contract_id()
-        return await self._client.to_contract_client(contract_id).execute(
+        applet_id = await self._get_applet_id()
+        return await self._client.to_applet_client(applet_id).execute(
             method_name,
             json.dumps(method_args),
             should_hide_args=False,
@@ -298,11 +298,11 @@ class Pensieve:
     async def tools(self) -> TransactionResult:
         async def on_bridge() -> TransactionResult:
             http_client = self._client._http_client
-            if self._contract_id_explicit and self._contract_id is not None:
-                contract_id = self._contract_id
+            if self._applet_id_explicit and self._applet_id is not None:
+                applet_id = self._applet_id
             else:
-                contract_id = await WeilClient.get_applet_id_for_name(http_client, self._svc_name)
-            return await WeilClient.query_contract(http_client, contract_id, "tools", "{}")
+                applet_id = await WeilClient.get_applet_id_for_name(http_client, self._svc_name)
+            return await WeilClient.query_applet(http_client, applet_id, "tools", "{}")
 
         return await _on_bridge(on_bridge())
 

@@ -15,11 +15,11 @@ public:
   std::string err_msg;
 };
 
-class ContractCallError {
+class AppletCallError {
 public:
-  ContractCallError(std::string contract_id, std::string method_name,
+  AppletCallError(std::string applet_id, std::string method_name,
                     std::string err_msg);
-  std::string contract_id;
+  std::string applet_id;
   std::string method_name;
   std::string err_msg;
 };
@@ -40,11 +40,11 @@ public:
   static std::string
   EntriesNotFoundInCollectionForKeysWithPrefix(const std::string &prefix);
   static std::string
-  ContractMethodExecutionError(const ContractCallError &error);
+  AppletMethodExecutionError(const AppletCallError &error);
   static std::string
-  InvalidCrossContractCallError(const ContractCallError &error);
+  InvalidCrossAppletCallError(const AppletCallError &error);
   static std::string
-  CrossContractCallResultDeserializationError(const ContractCallError &error);
+  CrossAppletCallResultDeserializationError(const AppletCallError &error);
   static std::string LLMClusterError(const std::string &message);
   static std::string
   StreamingResponseDeserializationError(const std::string &message);

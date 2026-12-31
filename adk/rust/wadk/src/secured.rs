@@ -30,8 +30,8 @@ pub type SecuredSubgroup = Option<String>;
 /// Combined with [`secured_and`]/[`secured_or`]/[`secured_not`] (three-valued,
 /// Kleene logic), and access is granted only when the whole expression comes
 /// out `Some(true)`. Keeping "unknown" separate from "false" is what keeps
-/// `!` fail-closed: `!"contractors.weil"` must not grant access just because
-/// the contractors group could not be checked. For an expression without
+/// `!` fail-closed: `!"vendors.weil"` must not grant access just because
+/// the vendors group could not be checked. For an expression without
 /// `!`, the result is exactly what treating every unknown as `false` gives.
 pub type SecuredOutcome = Option<bool>;
 
@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn negation_of_an_unknown_condition_never_grants() {
-        // "engg.weil" & !"contractors.weil", with the contractors check failing
+        // "engg.weil" & !"vendors.weil", with the vendors check failing
         assert_eq!(secured_and(T, || secured_not(U)), U);
         // !("a" | "b"), with "a" unknown and "b" false
         assert_eq!(secured_not(secured_or(U, || F)), U);

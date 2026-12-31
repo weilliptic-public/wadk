@@ -55,7 +55,7 @@ mod erased {
 // > **Do not** use these directly in applets. Prefer the safe wrappers in
 // > [`Memory`] and [`Runtime`].
 //
-// `link_name` gives the name the host exports where it differs from ours.
+// `link_name` pins the name the host exports for each renamed import.
 #[link(wasm_import_module = "env")]
 extern "C" {
     fn write_collection(key: i32, val: i32);
@@ -79,12 +79,12 @@ extern "C" {
     fn get_sender() -> i32;
     fn get_block_height() -> i32;
     fn get_block_timestamp() -> i32;
-    #[link_name = "get_contract_id"]
+    #[link_name = "get_applet_id"]
     fn get_applet_id() -> i32;
     fn set_state_and_result(ptr: i32);
-    #[link_name = "call_contract"]
+    #[link_name = "call_applet"]
     fn call_applet(ptr: i32) -> i32;
-    #[link_name = "call_xpod_contract"]
+    #[link_name = "call_xpod_applet"]
     fn call_xpod_applet(ptr: i32) -> i32;
     fn debug_log(log: i32);
     fn uuid() -> i32;
@@ -97,9 +97,9 @@ extern "C" {
     fn get_txn_id() -> i32;
     fn get_txn_from_addr(txn_id: i32) -> i32;
     fn get_pod_id_from_address(wallet_addr: i32) -> i32;
-    #[link_name = "list_contract_transactions"]
+    #[link_name = "list_applet_transactions"]
     fn list_applet_transactions(ptr: i32) -> i32;
-    #[link_name = "aggregate_contract_transactions"]
+    #[link_name = "aggregate_applet_transactions"]
     fn aggregate_applet_transactions(ptr: i32) -> i32;
     fn audit(audit_params: i32) -> i32;
     fn parse_human_time(s: i32) -> i32;

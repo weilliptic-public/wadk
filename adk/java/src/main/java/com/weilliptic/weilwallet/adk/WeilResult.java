@@ -2,14 +2,14 @@ package com.weilliptic.weilwallet.adk;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.weilliptic.weilwallet.ContractId;
+import com.weilliptic.weilwallet.AppletId;
 import com.weilliptic.weilwallet.transaction.TransactionResult;
 
 /**
  * The outcome of a {@link WeilIdentity#invoke(Call)}.
  *
  * <p>Applet methods return a {@code {"Ok": ...}} / {@code {"Err": ...}}
- * envelope; {@link #decode()} unwraps it so callers can tell "the contract
+ * envelope; {@link #decode()} unwraps it so callers can tell "the applet
  * said no" from "the call failed".</p>
  */
 public final class WeilResult {
@@ -17,12 +17,12 @@ public final class WeilResult {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final Call call;
-    private final ContractId contractId;
+    private final AppletId appletId;
     private final TransactionResult txn;
 
-    WeilResult(Call call, ContractId contractId, TransactionResult txn) {
+    WeilResult(Call call, AppletId appletId, TransactionResult txn) {
         this.call = call;
-        this.contractId = contractId;
+        this.appletId = appletId;
         this.txn = txn;
     }
 
@@ -30,8 +30,8 @@ public final class WeilResult {
         return call;
     }
 
-    public ContractId contractId() {
-        return contractId;
+    public AppletId appletId() {
+        return appletId;
     }
 
     public TransactionResult transaction() {
@@ -60,7 +60,7 @@ public final class WeilResult {
             throw new AppletException("applet returned unparseable result: " + raw, e);
         }
         if (node.has("Err")) {
-            throw new AppletException("applet " + contractId + "." + call.method()
+            throw new AppletException("applet " + appletId + "." + call.method()
                 + " returned Err: " + node.get("Err").toString(), null);
         }
         return node.has("Ok") ? node.get("Ok") : node;

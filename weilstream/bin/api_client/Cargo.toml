@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-weil_wallet = { workspace = true }
+wadk = { workspace = true, features = ["wallet"] }
 tokio = { workspace = true }
 anyhow = { workspace = true }
 serde = { workspace = true }

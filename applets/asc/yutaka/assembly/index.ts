@@ -1,12 +1,12 @@
 import { Runtime } from '@weilliptic/weil-sdk-asc/assembly/runtime'
-import { YutakaContractState } from './yutaka'
+import { YutakaAppletState } from './yutaka'
 import {
   AllowanceArgs,
   ApproveArgs,
   BalanceForArgs,
   TransferArgs,
   TransferFromArgs,
-} from '@weilliptic/weil-sdk-asc/assembly/contracts/fungible'
+} from '@weilliptic/weil-sdk-asc/assembly/applets/fungible'
 import { WeilError } from '@weilliptic/weil-sdk-asc/assembly/error'
 import { Box, WeilValue } from '@weilliptic/weil-sdk-asc/assembly/primitives'
 import { Result } from '@weilliptic/weil-sdk-asc/assembly/result'
@@ -22,49 +22,49 @@ export function __new(size: usize, id: u32): usize {
 }
 
 export function init(): void {
-  const state = new YutakaContractState()
+  const state = new YutakaAppletState()
   const resultValue = state
 
   const weilValue = WeilValue.newWithStateAndOkValue(state, resultValue)
   const result = Result.Ok<
-    WeilValue<YutakaContractState, YutakaContractState>,
+    WeilValue<YutakaAppletState, YutakaAppletState>,
     WeilError
   >(weilValue)
-  Runtime.setStateAndResult<YutakaContractState, YutakaContractState>(result)
+  Runtime.setStateAndResult<YutakaAppletState, YutakaAppletState>(result)
 }
 
 export function name(): void {
-  const state = Runtime.state<YutakaContractState>()
+  const state = Runtime.state<YutakaAppletState>()
   Runtime.setOkResult(state.name())
 }
 
 export function symbol(): void {
-  const state = Runtime.state<YutakaContractState>()
+  const state = Runtime.state<YutakaAppletState>()
   Runtime.setOkResult(state.symbol())
 }
 
 export function decimals(): void {
-  const state = Runtime.state<YutakaContractState>()
+  const state = Runtime.state<YutakaAppletState>()
   Runtime.setOkResult(state.decimals())
 }
 
 export function details(): void {
-  const state: YutakaContractState = Runtime.state<YutakaContractState>()
+  const state: YutakaAppletState = Runtime.state<YutakaAppletState>()
   Runtime.setOkResult(state.details().toJSON())
 }
 
 export function total_supply(): void {
-  const state: YutakaContractState = Runtime.state<YutakaContractState>()
+  const state: YutakaAppletState = Runtime.state<YutakaAppletState>()
   Runtime.setOkResult(state.totalSupply())
 }
 
 export function balance_for(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    YutakaContractState,
+    YutakaAppletState,
     BalanceForArgs
   >()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<YutakaContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<YutakaAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<BalanceForArgs>).inner
 
@@ -88,9 +88,9 @@ export function balance_for(): void {
 }
 
 export function transfer(): void {
-  const stateAndArgs = Runtime.stateAndArgs<YutakaContractState, TransferArgs>()
+  const stateAndArgs = Runtime.stateAndArgs<YutakaAppletState, TransferArgs>()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<YutakaContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<YutakaAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<TransferArgs>).inner
 
@@ -118,24 +118,24 @@ export function transfer(): void {
   if (res.isOk()) {
     const weilValue = WeilValue.newWithStateAndOkValue(state, "null")
     const result = Result.Ok<
-      WeilValue<YutakaContractState, string>,
+      WeilValue<YutakaAppletState, string>,
       WeilError
     >(weilValue)
-    Runtime.setStateAndResult<YutakaContractState, string>(result)
+    Runtime.setStateAndResult<YutakaAppletState, string>(result)
   } else {
     const error = res.tryError()
     const result = Result.Err<
-      WeilValue<YutakaContractState, Box<i32>>,
+      WeilValue<YutakaAppletState, Box<i32>>,
       WeilError
     >(error)
-    Runtime.setStateAndResult<YutakaContractState, Box<i32>>(result)
+    Runtime.setStateAndResult<YutakaAppletState, Box<i32>>(result)
   }
 }
 
 export function approve(): void {
-  const stateAndArgs = Runtime.stateAndArgs<YutakaContractState, ApproveArgs>()
+  const stateAndArgs = Runtime.stateAndArgs<YutakaAppletState, ApproveArgs>()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<YutakaContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<YutakaAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<ApproveArgs>).inner
   if (!args.spender) {
@@ -161,19 +161,19 @@ export function approve(): void {
 
   state.approve(args.spender, args.value)
   const weilValue = WeilValue.newWithStateAndOkValue(state, 'ok')
-  const result = Result.Ok<WeilValue<YutakaContractState, string>, WeilError>(
+  const result = Result.Ok<WeilValue<YutakaAppletState, string>, WeilError>(
     weilValue,
   )
-  Runtime.setStateAndResult<YutakaContractState, string>(result)
+  Runtime.setStateAndResult<YutakaAppletState, string>(result)
 }
 
 export function transfer_from(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    YutakaContractState,
+    YutakaAppletState,
     TransferFromArgs
   >()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<YutakaContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<YutakaAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<TransferFromArgs>).inner
 
@@ -218,19 +218,19 @@ export function transfer_from(): void {
     state,
     res.tryValue().value,
   )
-  const result = Result.Ok<WeilValue<YutakaContractState, i32>, WeilError>(
+  const result = Result.Ok<WeilValue<YutakaAppletState, i32>, WeilError>(
     weilValue,
   )
-  Runtime.setStateAndResult<YutakaContractState, i32>(result)
+  Runtime.setStateAndResult<YutakaAppletState, i32>(result)
 }
 
 export function allowance(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    YutakaContractState,
+    YutakaAppletState,
     AllowanceArgs
   >()
 
-  const state = (stateAndArgs.elements[0] as JSONWrapper<YutakaContractState>)
+  const state = (stateAndArgs.elements[0] as JSONWrapper<YutakaAppletState>)
     .inner
   const args = (stateAndArgs.elements[1] as JSONWrapper<AllowanceArgs>).inner
 

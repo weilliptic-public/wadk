@@ -1,7 +1,7 @@
 package main
 
 import (
-	"main/contract"
+	"main/applet"
 
 	"github.com/weilliptic-public/jsonmap"
 	"github.com/weilliptic-public/wadk/adk/go/weil_go/errors"
@@ -21,14 +21,14 @@ func Free(ptr uintptr, len uint) {
 
 //export init
 func Init() {
-	var resp *types.Result[runtime.WeilValue[contract.SecondContractState, interface{}], errors.WeilError]
-	state, err := contract.NewSecondContractState()
+	var resp *types.Result[runtime.WeilValue[applet.SecondAppletState, interface{}], errors.WeilError]
+	state, err := applet.NewSecondAppletState()
 
 	if err != nil {
-		var newErr errors.WeilError = errors.NewFunctionReturnedWithError("NewSecondContractState", err)
-		resp = types.NewErrResult[runtime.WeilValue[contract.SecondContractState, interface{}], errors.WeilError](&newErr)
+		var newErr errors.WeilError = errors.NewFunctionReturnedWithError("NewSecondAppletState", err)
+		resp = types.NewErrResult[runtime.WeilValue[applet.SecondAppletState, interface{}], errors.WeilError](&newErr)
 	} else {
-		resp = types.NewOkResult[runtime.WeilValue[contract.SecondContractState, interface{}], errors.WeilError](runtime.NewWeilValueWithStateAndOkValue[contract.SecondContractState, interface{}](state, nil))
+		resp = types.NewOkResult[runtime.WeilValue[applet.SecondAppletState, interface{}], errors.WeilError](runtime.NewWeilValueWithStateAndOkValue[applet.SecondAppletState, interface{}](state, nil))
 	}
 
 	runtime.SetStateAndResult(resp)
@@ -36,12 +36,12 @@ func Init() {
 
 //export get_list
 func GetList() {
-	contract.GetList()
+	applet.GetList()
 }
 
 //export set_val
 func SetVal() {
-	contract.SetVal()
+	applet.SetVal()
 }
 
 //export method_kind_data

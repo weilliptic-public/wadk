@@ -1,5 +1,5 @@
 import { Runtime } from '@weilliptic/weil-sdk-asc/assembly/runtime'
-import { CrossCounterContractState, CrossContractArgs } from './counter'
+import { CrossCounterAppletState, CrossAppletArgs } from './counter'
 import { WeilValue } from '@weilliptic/weil-sdk-asc/assembly/primitives'
 import { JSONWrapper } from '@weilliptic/weil-sdk-asc/assembly/json/primitives'
 
@@ -13,40 +13,40 @@ export function __new(size: usize, id: u32): usize {
 }
 
 export function init(): void {
-  const state = new CrossCounterContractState()
+  const state = new CrossCounterAppletState()
   Runtime.setStateAndOkResult(new WeilValue(state, true))
 }
 
 export function fetch_counter_from(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    CrossCounterContractState,
-    CrossContractArgs
+    CrossCounterAppletState,
+    CrossAppletArgs
   >()
 
   const state = (
-    stateAndArgs.elements[0] as JSONWrapper<CrossCounterContractState>
+    stateAndArgs.elements[0] as JSONWrapper<CrossCounterAppletState>
   ).inner
-  const args = (stateAndArgs.elements[1] as JSONWrapper<CrossContractArgs>)
+  const args = (stateAndArgs.elements[1] as JSONWrapper<CrossAppletArgs>)
     .inner
 
-  const result = state.fetch_counter_from(args.contract_id)
+  const result = state.fetch_counter_from(args.applet_id)
 
   Runtime.setResult(result)
 }
 
 export function increment_counter_of(): void {
   const stateAndArgs = Runtime.stateAndArgs<
-    CrossCounterContractState,
-    CrossContractArgs
+    CrossCounterAppletState,
+    CrossAppletArgs
   >()
 
   const state = (
-    stateAndArgs.elements[0] as JSONWrapper<CrossCounterContractState>
+    stateAndArgs.elements[0] as JSONWrapper<CrossCounterAppletState>
   ).inner
-  const args = (stateAndArgs.elements[1] as JSONWrapper<CrossContractArgs>)
+  const args = (stateAndArgs.elements[1] as JSONWrapper<CrossAppletArgs>)
     .inner
 
-  const result = state.increment_counter_of(args.contract_id)
+  const result = state.increment_counter_of(args.applet_id)
 
   if (result.isOk()) {
     Runtime.setStateAndOkResult(new WeilValue(state, result.tryValue()))

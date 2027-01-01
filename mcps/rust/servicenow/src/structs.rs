@@ -10,7 +10,7 @@
 //! - **Proper Error Handling**: Graceful handling of missing or malformed fields
 
 use serde::{Deserialize, Serialize, Deserializer};
-use weil_macros::WeilType;
+use wadk::macros::WeilType;
 
 /// Custom deserializer for ServiceNow boolean fields that are returned as strings
 /// 

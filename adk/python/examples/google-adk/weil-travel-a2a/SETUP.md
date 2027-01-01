@@ -25,7 +25,7 @@ python3.13 -m venv .venv
 itself over HTTPS:
 
 ```
--e git+https://github.com/weilliptic-inc/contract-sdk.git@<old sha>#egg=weil_ai&...
+-e git+https://github.com/weilliptic-inc/<repo>.git@<old sha>#egg=weil_ai&...
 ```
 
 They prompt for GitHub credentials and pin a commit older than your branch. The

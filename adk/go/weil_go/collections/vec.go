@@ -7,7 +7,7 @@ import (
 	"github.com/weilliptic-public/wadk/adk/go/weil_go/runtime"
 )
 
-// WeilVec is a vector (dynamic array) collection that can be persisted to the contract's state tree.
+// WeilVec is a vector (dynamic array) collection that can be persisted to the applet's state tree.
 // It supports indexed access and dynamic growth.
 type WeilVec[T any] struct {
 	StateId WeilId `json:"state_id"`

@@ -1,6 +1,6 @@
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use serde_json::Value;
-use weil_rs::utils::cleanse_input_string;
+use wadk::utils::cleanse_input_string;
 
 pub fn cleanse_sql(input: &str) -> String {
     cleanse_input_string(input)

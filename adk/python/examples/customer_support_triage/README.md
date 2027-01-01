@@ -94,7 +94,7 @@ Create or edit `.env` in this directory (gitignored):
 | `OPENAI_MODEL` | no | defaults to `gpt-4o-mini` |
 
 `SENTINEL_HOST` configures the client's base URL, so it covers wallet lookup,
-audit-contract resolution, and signing alike.
+audit-applet resolution, and signing alike.
 
 Nothing falls back silently: a missing identity , or a wallet lookup that fails, raises before
 any work is done.

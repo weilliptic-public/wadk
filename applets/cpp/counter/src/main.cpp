@@ -12,7 +12,7 @@ extern "C" void get_count() __attribute__((export_name("get_count")));
 extern "C" void increment() __attribute__((export_name("increment")));
 extern "C" void set_value() __attribute__((export_name("set_value")));
 
-Counter smart_contract_state;
+Counter applet_state;
 
 extern "C" {
     // __new method to allocate memory
@@ -27,7 +27,7 @@ extern "C" {
 
     void init() {
             nlohmann::json j;
-            to_json(j,smart_contract_state);
+            to_json(j,applet_state);
             std::string serializedPayload = j.dump();
  
             weilsdk::WeilValue wv;
@@ -53,9 +53,9 @@ extern "C" {
 
             std::string serializedState = weilsdk::Runtime::state();
             nlohmann::json j = nlohmann::json::parse(serializedState);
-            from_json(j,smart_contract_state);
+            from_json(j,applet_state);
 
-            int result = smart_contract_state.getCount();
+            int result = applet_state.getCount();
             
             std::string serialized_result = std::to_string(result);
             weilsdk::Runtime::setResult(serialized_result, 0);
@@ -64,16 +64,16 @@ extern "C" {
     void increment() {
             std::string serializedState = weilsdk::Runtime::state();
             nlohmann::json j = nlohmann::json::parse(serializedState);
-            from_json(j,smart_contract_state);
-            smart_contract_state.increment();
+            from_json(j,applet_state);
+            applet_state.increment();
 
             //TODO: ideally the increment should return the result and
             //we should not have to call getCount again
             //right now the increment is a void function
-            int incremented_count = smart_contract_state.getCount();
+            int incremented_count = applet_state.getCount();
             
             nlohmann::json j1;
-            to_json(j1,smart_contract_state);
+            to_json(j1,applet_state);
             std::string serializedPayload = j1.dump(); 
 
             weilsdk::WeilValue wv;
@@ -87,7 +87,7 @@ extern "C" {
             weilsdk::StateArgsValue sav;
 
             nlohmann::json stateJson = nlohmann::json::parse(serializedStateAndArgs.first);
-            from_json(stateJson,smart_contract_state);
+            from_json(stateJson,applet_state);
 
             nlohmann::json argsJson = nlohmann::json::parse(serializedStateAndArgs.second);
             if(argsJson.is_discarded()){
@@ -99,15 +99,15 @@ extern "C" {
             setValueArgs s;
             from_json(argsJson,s);
 
-            smart_contract_state.setValue(s.val);
+            applet_state.setValue(s.val);
 
             nlohmann::json j2;
-            to_json(j2,smart_contract_state);
-            std::string serializedSmartContractState = j2.dump(); 
+            to_json(j2,applet_state);
+            std::string serializedAppletState = j2.dump(); 
 
             weilsdk::WeilValue wv;
-            wv.new_with_state_and_ok_value(serializedSmartContractState, "Ok");
-            //TODO: the "ok" needs to come as a result from smart_contract_state.setValue()
+            wv.new_with_state_and_ok_value(serializedAppletState, "Ok");
+            //TODO: the "ok" needs to come as a result from applet_state.setValue()
             //currently we can't make it generic as we are exprected to give a string
             //as second argument to new_with_state_and_ok_value
             weilsdk::Runtime::setStateAndResult(std::variant<weilsdk::WeilValue,std::string> {wv});

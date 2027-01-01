@@ -8,7 +8,7 @@
 //! - **Auth**: HTTP Basic auth using `account_sid:auth_token` (Base64-encoded).
 //! - **Base URL**: `https://api.twilio.com/2010-04-01/Accounts/{AccountSid}`
 //! - **State & Secrets**: Credentials are stored via `Secrets<TwilioConfig>`.
-//! - **Transport**: Uses `weil_rs::http::HttpClient` for HTTP requests.
+//! - **Transport**: Uses `wadk::http::HttpClient` for HTTP requests.
 //! - **MCP Surface**: The `tools()` method exposes JSON tool specs for agentic use;
 //!   `prompts()` is a placeholder for future prompt templates.
 //!
@@ -25,9 +25,9 @@
 use base64::{Engine as _, engine::general_purpose};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use weil_macros::{WeilType, constructor, mutate, query, smart_contract};
-use weil_rs::config::Secrets;
-use weil_rs::http::{HttpClient, HttpMethod};
+use wadk::macros::{WeilType, constructor, mutate, query, applet};
+use wadk::config::Secrets;
+use wadk::http::{HttpClient, HttpMethod};
 
 /// Twilio credentials and default sender configuration.
 ///
@@ -46,7 +46,7 @@ pub struct TwilioConfig {
 
 /// Shape of a Twilio Message resource as returned by `/Messages.json`.
 ///
-/// Not all possible Twilio fields are represented—only common ones used by the contract.
+/// Not all possible Twilio fields are represented—only common ones used by the applet.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TwilioMessage {
     /// Unique SID of the message (e.g., `SMxxxxxxxx`)
@@ -99,7 +99,7 @@ pub struct AccountInfo {
 /// (messages / account info). `tools()` and `prompts()` expose machine-readable
 /// metadata for agentic orchestration.
 trait Twilio {
-    /// Construct a new contract state with empty `Secrets<TwilioConfig>`.
+    /// Construct a new applet state with empty `Secrets<TwilioConfig>`.
     fn new() -> Result<Self, String>
     where
         Self: Sized;
@@ -146,14 +146,14 @@ trait Twilio {
     fn prompts(&self) -> String;
 }
 
-/// Contract state holding Twilio credentials in secret storage.
+/// Applet state holding Twilio credentials in secret storage.
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct TwilioContractState {
+pub struct TwilioAppletState {
     /// Secrets wrapper containing `TwilioConfig`
     secrets: Secrets<TwilioConfig>,
 }
 
-impl TwilioContractState {
+impl TwilioAppletState {
     /// Build an HTTP `Authorization: Basic ...` header from `account_sid:auth_token`.
     ///
     /// Twilio uses Basic auth; the payload is Base64-encoded.
@@ -177,9 +177,9 @@ impl TwilioContractState {
     }
 }
 
-#[smart_contract]
-impl Twilio for TwilioContractState {
-    /// Initialize an empty contract state with a new `Secrets<TwilioConfig>` container.
+#[applet]
+impl Twilio for TwilioAppletState {
+    /// Initialize an empty applet state with a new `Secrets<TwilioConfig>` container.
     #[constructor]
     fn new() -> Result<Self, String>
     where

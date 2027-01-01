@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
-use wadk::contracts::non_fungible::{NonFungibleToken, Token};
-use wadk::macros::{constructor, mutate, query, smart_contract, WeilType};
+use wadk::weil_applets::non_fungible::{NonFungibleToken, Token};
+use wadk::macros::{constructor, mutate, query, applet, WeilType};
 use wadk::{
     collections::{map::WeilMap, WeilId},
     runtime::Runtime,
@@ -44,14 +44,14 @@ trait AsciiArt {
 }
 
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct AsciiArtContractState {
+pub struct AsciiArtAppletState {
     /// Controllers allowed to mint new tokens.
     /// TODO: How is the set updated?
     controllers: WeilMap<String, ()>,
     inner: NonFungibleToken,
 }
 
-impl AsciiArtContractState {
+impl AsciiArtAppletState {
     fn is_controller(&self, addr: &String) -> bool {
         match self.controllers.get(addr) {
             Some(_) => true,
@@ -60,8 +60,8 @@ impl AsciiArtContractState {
     }
 }
 
-#[smart_contract]
-impl AsciiArt for AsciiArtContractState {
+#[applet]
+impl AsciiArt for AsciiArtAppletState {
     #[constructor]
     fn new() -> Result<Self, String>
     where
@@ -71,12 +71,12 @@ impl AsciiArt for AsciiArtContractState {
         let mut controllers = WeilMap::new(WeilId(0));
         controllers.insert(creator.clone(), ());
 
-        let mut token = AsciiArtContractState {
+        let mut token = AsciiArtAppletState {
             controllers,
             inner: NonFungibleToken::new("AsciiArt".to_string()),
         };
 
-        // This contract mints some tokens at the start, but others might mint later.
+        // This applet mints some tokens at the start, but others might mint later.
         let initial_tokens = vec![
             (
                 "0",

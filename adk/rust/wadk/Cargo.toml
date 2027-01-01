@@ -1,9 +1,9 @@
 [package]
 name = "wadk"
-description = "Rust SDK for WeilChain: write applets (WASM smart contracts) and call them from native clients"
+description = "Rust SDK for WeilChain: write WASM applets and call them from native clients"
 readme = "README.md"
 documentation = "https://docs.rs/wadk"
-keywords = ["weilchain", "wasm", "smart-contract", "blockchain", "sdk"]
+keywords = ["weilchain", "wasm", "applet", "blockchain", "sdk"]
 categories = ["wasm", "cryptography::cryptocurrencies", "api-bindings"]
 include = ["src/**/*.rs", "examples/**/*.rs", "README.md", "CHANGELOG.md", "LICENSE"]
 version.workspace = true

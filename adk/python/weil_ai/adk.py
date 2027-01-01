@@ -452,7 +452,7 @@ class WeilTracePlugin(_BasePlugin):
         )
 
     async def _emit(self, run: _TraceRun, event: str) -> None:
-        """Record an event in memory and, once the trace exists, on the contract."""
+        """Record an event in memory and, once the trace exists, on the applet."""
         state = run.state
         state.trace.append(event)
         if not state.initialized:

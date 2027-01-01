@@ -2,7 +2,7 @@
 #include "weilsdk/runtime.h"
 #include "weilsdk/collections/map.hpp"
 #include "weilsdk/ledger.h"
-#include "weilsdk/weil_contracts/fungible.h"
+#include "weilsdk/weil_applets/fungible.h"
 #include "second.hpp"
 #include <iostream>
 #include <string>
@@ -19,7 +19,7 @@ extern "C" void get_list() __attribute__((export_name("get_list")));
 extern "C" void set_val() __attribute__((export_name("set_val")));
 
 
-weilcontracts::Second secondContractState;
+weilapplets::Second secondAppletState;
 
 struct getListArgs{
     std::string id;
@@ -74,7 +74,7 @@ extern "C" {
 
     void init() {    
         nlohmann::json j;
-        to_json(j,secondContractState);
+        to_json(j,secondAppletState);
         std::string stateString = j.dump();
   
         weilsdk::WeilValue wv;
@@ -102,10 +102,10 @@ extern "C" {
         std::string stateString = p.first;
         nlohmann::json j1 = nlohmann::json::parse(stateString);
 
-        from_json(j1,secondContractState);
+        from_json(j1,secondAppletState);
         
-        std::vector<uint8_t> res = secondContractState.get_list(args.id);
-        nlohmann::json j2 = secondContractState;
+        std::vector<uint8_t> res = secondAppletState.get_list(args.id);
+        nlohmann::json j2 = secondAppletState;
 
         weilsdk::WeilValue wv;
         nlohmann::json j3 = res;
@@ -133,11 +133,11 @@ extern "C" {
         std::string stateString = p.first;
         nlohmann::json j1 = nlohmann::json::parse(stateString);
 
-        from_json(j1,secondContractState);
+        from_json(j1,secondAppletState);
 
-        std::vector<uint8_t> res = secondContractState.set_val(args.id, args.val);
+        std::vector<uint8_t> res = secondAppletState.set_val(args.id, args.val);
         
-        nlohmann::json j2 = secondContractState;
+        nlohmann::json j2 = secondAppletState;
         nlohmann::json j3 = res;
         weilsdk::WeilValue wv;
 

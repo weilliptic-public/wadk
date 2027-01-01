@@ -34,7 +34,7 @@ where
         self.do_insert(None, key, value)
     }
 
-    /// Like [`Self::insert`], but writes to the partitioned row `{contract_id}_{suffix}`.
+    /// Like [`Self::insert`], but writes to the partitioned row `{applet_id}_{suffix}`.
     ///
     /// # Errors
     /// If the storage key contains reserved characters or the value cannot be
@@ -96,7 +96,7 @@ where
         self.do_get(key, None)
     }
 
-    /// Like [`Self::get`], but reads from the partitioned row `{contract_id}_{suffix}`.
+    /// Like [`Self::get`], but reads from the partitioned row `{applet_id}_{suffix}`.
     ///
     /// # Panics
     /// If `key` cannot be serialized to JSON, the stored value does not deserialize
@@ -130,7 +130,7 @@ where
         self.do_remove(None, key)
     }
 
-    /// Like [`Self::remove`], but removes from the partitioned row `{contract_id}_{suffix}`.
+    /// Like [`Self::remove`], but removes from the partitioned row `{applet_id}_{suffix}`.
     ///
     /// # Panics
     /// If `key` cannot be serialized to JSON, the removed value does not deserialize
@@ -178,8 +178,8 @@ where
     /// of every requested key present on the target row.
     ///
     /// `suffix`:
-    ///   - `Some(s)` — partitioned row `{contract_id}_{s}`
-    ///   - `None`    — default contract row
+    ///   - `Some(s)` — partitioned row `{applet_id}_{s}`
+    ///   - `None`    — default applet row
     ///
     /// Mirrors the `Q: Borrow<K>` pattern of [`Self::get`] — callers
     /// with `K = String` can pass `&[&str]`; callers with enum/struct

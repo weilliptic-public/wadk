@@ -69,7 +69,7 @@ Creating a topic *is* deploying a Publisher. `weilstream-create-topic` does it i
 ```
 
 That registers the Publisher as `<topic>::<org>` — here `orders::acme` — so consumers
-address the topic by name rather than by contract address. The org is your WNS domain and
+address the topic by name rather than by applet address. The org is your WNS domain and
 may carry subdomains (`--org engg.acme` gives `orders::engg.acme`). `--name` overrides the
 WNS name outright, `--inline-max-bytes` sets the inline payload ceiling, and `--dry-run`
 prints the CLI command block instead of running it:
@@ -118,7 +118,7 @@ puts outside WeilChain.
 
 Every identity check across both applets uses `Runtime::origin()`, which is what
 `#[secured]` itself checks. A worker keeps its identity when relayed through a helper
-contract.
+applet.
 
 ## Publishing
 
@@ -213,14 +213,14 @@ optimistically without first asking where the head is.
 **The read API lives here and only here.** `publisher.widl` declares no read methods: the
 Publisher publishes and certifies, the Consumer reads and checkpoints.
 
-Entries do live in the Publisher's state, though, and a cross-contract call can only target
+Entries do live in the Publisher's state, though, and a cross-applet call can only target
 a WASM export — so the Publisher's Rust impl exports one storage accessor, `read_seqs`,
 which is deliberately absent from `publisher.widl`. All three shapes above are built on that
 one call. It is not part of the Publisher's API and no client should bind to it.
 
 `read_batch` needs the topic's retention window to tell "trimmed" apart from "caught up",
 so it fetches that window only when the batch comes back without the record it asked for
-first — one cross-contract call in the steady state, two in the case that needs
+first — one cross-applet call in the steady state, two in the case that needs
 explaining.
 
 ### Checkpoint identity
@@ -238,7 +238,7 @@ re-committing the sequence already recorded is accepted and idempotent, so a res
 consumer need not special-case its first commit.
 
 `topic` carries one meaning throughout: the topic's WNS name (`orders::acme`) or the raw
-contract id of its Publisher. It is the namespace a checkpoint is filed under *and* how a
+applet id of its Publisher. It is the namespace a checkpoint is filed under *and* how a
 read resolves the Publisher to call, so an SDK passes the same string to every method.
 
 Reads resolve that name per call. Nothing can be corrupted if WNS is later re-pointed — a
@@ -303,7 +303,7 @@ optional management mechanism, not an on-chain artifact.
 ## Certified history
 
 Each entry carries `prev_entry_hash` and `entry_hash`, forming a per-topic chain rooted at
-a genesis hash derived from the contract id and topic name. Verification checks two things
+a genesis hash derived from the applet id and topic name. Verification checks two things
 per record: that the stored `entry_hash` is what the record's own fields hash to, and that
 `prev_entry_hash` matches the previous record's `entry_hash`. The first catches an edited
 field, the second catches an inserted, dropped or reordered record.
@@ -394,8 +394,8 @@ on the right:
 
 ```sh
 cargo run --release -p console -- \
-  --publisher <publisher-contract-id> \
-  --consumer  <consumer-contract-id> \
+  --publisher <publisher-applet-id> \
+  --consumer  <consumer-applet-id> \
   --topic orders
 ```
 
@@ -426,8 +426,8 @@ topic and in aggregate:
 
 ```sh
 cargo run --release -p loadgen -- \
-  --publisher <publisher-contract-id> \
-  --consumer  <consumer-contract-id> \
+  --publisher <publisher-applet-id> \
+  --consumer  <consumer-applet-id> \
   --topics 8 --messages 500 --concurrency 32
 ```
 

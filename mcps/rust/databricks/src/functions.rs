@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
-use weil_rs::http::{HttpClient, HttpMethod};
+use wadk::http::{HttpClient, HttpMethod};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct FunctionInfo {

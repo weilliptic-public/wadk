@@ -1,36 +1,36 @@
 use serde::{Deserialize, Serialize};
-use wadk::macros::{callback, constructor, query, smart_contract, xpod, WeilType};
+use wadk::macros::{callback, constructor, query, applet, xpod, WeilType};
 use wadk::runtime::Runtime;
 
 trait A {
     fn new() -> Result<Self, String>
     where
         Self: Sized;
-    async fn greetings(&self, name: String, contract_addr: String) -> Result<String, String>;
-    fn x_greetings(&mut self, name: String, contract_addr: String) -> Result<(), String>;
+    async fn greetings(&self, name: String, applet_addr: String) -> Result<String, String>;
+    fn x_greetings(&mut self, name: String, applet_addr: String) -> Result<(), String>;
     fn x_greetings_callback(&mut self, xpod_id: String, result: Result<String, String>);
 }
 
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct AContractState {
-    // define your contract state here!
+pub struct AAppletState {
+    // define your applet state here!
     prefix: String,
 }
 
-#[smart_contract]
-impl A for AContractState {
+#[applet]
+impl A for AAppletState {
     #[constructor]
     fn new() -> Result<Self, String>
     where
         Self: Sized,
     {
-        Ok(AContractState {
+        Ok(AAppletState {
             prefix: String::from("A"),
         })
     }
 
     #[query]
-    async fn greetings(&self, name: String, contract_addr: String) -> Result<String, String> {
+    async fn greetings(&self, name: String, applet_addr: String) -> Result<String, String> {
         #[derive(Serialize)]
         struct Args {
             name: String,
@@ -38,8 +38,8 @@ impl A for AContractState {
 
         let args = Args { name };
 
-        Runtime::call_contract::<String>(
-            contract_addr,
+        Runtime::call_applet::<String>(
+            applet_addr,
             "generate_greetings_1".to_string(),
             Some(serde_json::to_string(&args).unwrap()),
         )
@@ -47,7 +47,7 @@ impl A for AContractState {
     }
 
     #[xpod]
-    fn x_greetings(&mut self, name: String, contract_addr: String) -> Result<(), String> {
+    fn x_greetings(&mut self, name: String, applet_addr: String) -> Result<(), String> {
         #[derive(Serialize)]
         struct Args {
             name: String,
@@ -55,8 +55,8 @@ impl A for AContractState {
 
         let args = Args { name };
 
-        let _ = Runtime::call_xpod_contract(
-            contract_addr,
+        let _ = Runtime::call_xpod_applet(
+            applet_addr,
             "generate_greetings_1".to_string(),
             Some(serde_json::to_string(&args).unwrap()),
         )

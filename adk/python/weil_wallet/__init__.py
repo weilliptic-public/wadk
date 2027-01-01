@@ -1,13 +1,13 @@
 """Weil Wallet SDK for Python — initialize wallet and sign transactions on WeilChain."""
 
-from .client import WeilClient, WeilContractClient
+from .client import WeilClient, WeilAppletClient
 from .constants import (
     AUDIT_APPLET_SVC_NAME,
     IDENTITY_APPLET_SVC_PREFIX,
     PENSIEVE_APPLET_SVC_NAME,
     PUBLISHER_APPLET_SVC_NAME,
 )
-from .contract import ContractId, contract_id_from_str
+from .applet import AppletId, applet_id_from_str
 from .derived_wallet import (
     MnemonicWallet,
     WalletAccount,
@@ -15,7 +15,7 @@ from .derived_wallet import (
     load_wallet,
     pubkey_to_derived_address,
 )
-from .errors import InvalidContractIdError, WalletNotPermittedError
+from .errors import InvalidAppletIdError, WalletNotPermittedError
 from .pensieve import Pensieve
 from .streaming import ByteStream
 from .transaction import (
@@ -29,10 +29,10 @@ from .secure_wallet import harden_process
 
 __all__ = [
     "WeilClient",
-    "WeilContractClient",
-    "ContractId",
-    "contract_id_from_str",
-    "InvalidContractIdError",
+    "WeilAppletClient",
+    "AppletId",
+    "applet_id_from_str",
+    "InvalidAppletIdError",
     "WalletNotPermittedError",
     "Pensieve",
     "PENSIEVE_APPLET_SVC_NAME",

@@ -1,6 +1,6 @@
 ## To deploy
 ```
-deploy -e --widl-file /home/ubuntu/weilliptic/mcp-vault/rust/base_agent/base_agent.widl --file-path /home/ubuntu/weilliptic/mcp-vault/rust/base_agent/target/wasm32-unknown-unknown/release/base_agent.wasm -i '{"description":"aurora agent", "mcp_contract_address":"aaaaaaqq7gdsyamjzj3ok4hv3fg6koii7tmksr3oioholpyxalyig44sr4"}'
+deploy -e --widl-file /home/ubuntu/weilliptic/mcp-vault/rust/base_agent/base_agent.widl --file-path /home/ubuntu/weilliptic/mcp-vault/rust/base_agent/target/wasm32-unknown-unknown/release/base_agent.wasm -i '{"description":"aurora agent", "mcp_applet_address":"aaaaaaqq7gdsyamjzj3ok4hv3fg6koii7tmksr3oioholpyxalyig44sr4"}'
 ```
 
 ## To run a task
@@ -8,7 +8,7 @@ deploy -e --widl-file /home/ubuntu/weilliptic/mcp-vault/rust/base_agent/base_age
 
 or,
 
-Switch to the `base_client` project, modify the `private_key` and `contract_id` variables and run
+Switch to the `base_client` project, modify the `private_key` and `applet_id` variables and run
 ```
 cargo run
 ```

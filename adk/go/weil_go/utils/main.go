@@ -1,4 +1,4 @@
-// Package utils provides utility functions for Weil contracts.
+// Package utils provides utility functions for Weil applets.
 package utils
 
 import (

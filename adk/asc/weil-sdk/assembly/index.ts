@@ -18,8 +18,8 @@ const map = new WeilMap<string, string>(new WeilId(11))
 const set = new WeilSet<string>(new WeilId(12))
 
 /**
- * Initializes the contract state and collections.
- * This function is typically called when the contract is first deployed.
+ * Initializes the applet state and collections.
+ * This function is typically called when the applet is first deployed.
  */
 export function init(): void {
   Runtime.debugLog('Hello, reached here!')

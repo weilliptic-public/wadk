@@ -28,11 +28,11 @@ func MarshalJSONWasmHostInterfaceError(err WeilError) []byte {
 		tmp[err.ErrorName()] = err.key
 	case *EntriesNotFoundInCollectionForKeysWithPrefixError:
 		tmp[err.ErrorName()] = err.key
-	case *ContractMethodExecutionError:
+	case *AppletMethodExecutionError:
 		tmp[err.ErrorName()] = err.inner
-	case *InvalidCrossContractCallError:
+	case *InvalidCrossAppletCallError:
 		tmp[err.ErrorName()] = err.inner
-	case *CrossContractCallResultDeserializationError:
+	case *CrossAppletCallResultDeserializationError:
 		tmp[err.ErrorName()] = err.inner
 	case *LLMClusterError:
 		tmp[err.ErrorName()] = err.msg
@@ -64,9 +64,9 @@ func WasmHostInterfaceErrorFromBytes(buffer []byte) WeilError {
 		"KeyNotFoundInCollection",
 		"NoValueReturnedFromDeletingCollectionItem",
 		"EntriesNotFoundInCollectionForKeysWithPrefix",
-		"ContractMethodExecutionError",
-		"InvalidCrossContractCallError",
-		"CrossContractCallResultDeserializationError",
+		"AppletMethodExecutionError",
+		"InvalidCrossAppletCallError",
+		"CrossAppletCallResultDeserializationError",
 		"LLMClusterError",
 		"StreamingResponseDeserializationError",
 		"OutcallError",
@@ -133,25 +133,25 @@ func WasmHostInterfaceErrorFromBytes(buffer []byte) WeilError {
 		return &EntriesNotFoundInCollectionForKeysWithPrefixError{
 			key: key,
 		}
-	case "ContractMethodExecutionError":
-		var inner CrossContractCallError
+	case "AppletMethodExecutionError":
+		var inner CrossAppletCallError
 		_ = json.Unmarshal(serializedEntry, &inner)
 
-		return &ContractMethodExecutionError{
+		return &AppletMethodExecutionError{
 			inner: &inner,
 		}
-	case "InvalidCrossContractCallError":
-		var inner CrossContractCallError
+	case "InvalidCrossAppletCallError":
+		var inner CrossAppletCallError
 		_ = json.Unmarshal(serializedEntry, &inner)
 
-		return &InvalidCrossContractCallError{
+		return &InvalidCrossAppletCallError{
 			inner: &inner,
 		}
-	case "CrossContractCallResultDeserializationError":
-		var inner CrossContractCallError
+	case "CrossAppletCallResultDeserializationError":
+		var inner CrossAppletCallError
 		_ = json.Unmarshal(serializedEntry, &inner)
 
-		return &CrossContractCallResultDeserializationError{
+		return &CrossAppletCallResultDeserializationError{
 			inner: &inner,
 		}
 	case "LLMClusterError":
@@ -199,8 +199,8 @@ type MethodError struct {
 	ErrMsg     string `json:"err_msg"`
 }
 
-type CrossContractCallError struct {
-	ContractId string `json:"contract_id"`
+type CrossAppletCallError struct {
+	AppletId   string `json:"applet_id"`
 	MethodName string `json:"method_name"`
 	ErrMsg     string `json:"err_msg"`
 }
@@ -295,50 +295,50 @@ func (e *NoValueReturnedFromDeletingCollectionItemError) Error() string {
 	return fmt.Sprintf("key `%s` not found in the collection state", e.key)
 }
 
-type ContractMethodExecutionError struct {
-	inner *CrossContractCallError
+type AppletMethodExecutionError struct {
+	inner *CrossAppletCallError
 }
 
-func (e *ContractMethodExecutionError) ErrorName() string {
-	return "ContractMethodExecutionError"
+func (e *AppletMethodExecutionError) ErrorName() string {
+	return "AppletMethodExecutionError"
 }
 
-func (e *ContractMethodExecutionError) Error() string {
-	return fmt.Sprintf("error occured while executing contract call with id `%s` to method `%s`: %s", e.inner.ContractId, e.inner.MethodName, e.inner.ErrMsg)
+func (e *AppletMethodExecutionError) Error() string {
+	return fmt.Sprintf("error occured while executing applet call with id `%s` to method `%s`: %s", e.inner.AppletId, e.inner.MethodName, e.inner.ErrMsg)
 }
 
-type InvalidCrossContractCallError struct {
-	inner *CrossContractCallError
+type InvalidCrossAppletCallError struct {
+	inner *CrossAppletCallError
 }
 
-func (e *InvalidCrossContractCallError) ErrorName() string {
-	return "InvalidCrossContractCallError"
+func (e *InvalidCrossAppletCallError) ErrorName() string {
+	return "InvalidCrossAppletCallError"
 }
 
-func (e *InvalidCrossContractCallError) Error() string {
-	return fmt.Sprintf("invalid cross contract call with id `%s` to method `%s`: %s", e.inner.ContractId, e.inner.MethodName, e.inner.ErrMsg)
+func (e *InvalidCrossAppletCallError) Error() string {
+	return fmt.Sprintf("invalid cross applet call with id `%s` to method `%s`: %s", e.inner.AppletId, e.inner.MethodName, e.inner.ErrMsg)
 }
 
-type CrossContractCallResultDeserializationError struct {
-	inner *CrossContractCallError
+type CrossAppletCallResultDeserializationError struct {
+	inner *CrossAppletCallError
 }
 
-func NewCrossContractCallResultDeserializationError(contractId string, methodName string, errMsg string) *CrossContractCallResultDeserializationError {
-	return &CrossContractCallResultDeserializationError{
-		inner: &CrossContractCallError{
-			ContractId: contractId,
+func NewCrossAppletCallResultDeserializationError(appletId string, methodName string, errMsg string) *CrossAppletCallResultDeserializationError {
+	return &CrossAppletCallResultDeserializationError{
+		inner: &CrossAppletCallError{
+			AppletId:   appletId,
 			MethodName: methodName,
 			ErrMsg:     errMsg,
 		},
 	}
 }
 
-func (e *CrossContractCallResultDeserializationError) ErrorName() string {
-	return "CrossContractCallResultDeserializationError"
+func (e *CrossAppletCallResultDeserializationError) ErrorName() string {
+	return "CrossAppletCallResultDeserializationError"
 }
 
-func (e *CrossContractCallResultDeserializationError) Error() string {
-	return fmt.Sprintf("result from cross contract call with id `%s` and method `%s` cannot be deserialized: %s", e.inner.ContractId, e.inner.MethodName, e.inner.ErrMsg)
+func (e *CrossAppletCallResultDeserializationError) Error() string {
+	return fmt.Sprintf("result from cross applet call with id `%s` and method `%s` cannot be deserialized: %s", e.inner.AppletId, e.inner.MethodName, e.inner.ErrMsg)
 }
 
 type LLMClusterError struct {

@@ -5,7 +5,7 @@ The workspace publishes two crates, always at the **same version**:
 | Crate | Path | Purpose |
 |---|---|---|
 | `wadk-macros` | `wadk_macros` | Proc macros (used through `wadk::macros`) |
-| `wadk` | `wadk` | The SDK: applet modules (`wasm32-unknown-unknown`), reference contracts, and the native client (feature `wallet`) |
+| `wadk` | `wadk` | The SDK: applet modules (`wasm32-unknown-unknown`), reference applets, and the native client (feature `wallet`) |
 
 Proc macros must live in their own crate, which is why `wadk-macros` exists;
 users only depend on `wadk`.

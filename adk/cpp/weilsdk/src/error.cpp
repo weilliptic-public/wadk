@@ -2,7 +2,7 @@
  * @file error.cpp
  * @brief Implementation of error handling classes and error serialization functions
  * @details This file provides implementations for various error types used in the Weil SDK,
- *          including MethodError, ContractCallError, and WeilError, along with JSON serialization
+ *          including MethodError, AppletCallError, and WeilError, along with JSON serialization
  *          utilities and error message generation methods.
  */
 
@@ -20,15 +20,15 @@ MethodError::MethodError(std::string method_name, std::string err_msg)
     : method_name(std::move(method_name)), err_msg(std::move(err_msg)) {}
 
 /**
- * @brief Constructs a ContractCallError with contract ID, method name, and error message
- * @param contract_id The ID of the contract where the error occurred
+ * @brief Constructs a AppletCallError with applet ID, method name, and error message
+ * @param applet_id The ID of the applet where the error occurred
  * @param method_name The name of the method where the error occurred
  * @param err_msg The error message describing what went wrong
  */
-ContractCallError::ContractCallError(std::string contract_id,
+AppletCallError::AppletCallError(std::string applet_id,
                                      std::string method_name,
                                      std::string err_msg)
-    : contract_id(std::move(contract_id)), method_name(std::move(method_name)),
+    : applet_id(std::move(applet_id)), method_name(std::move(method_name)),
       err_msg(std::move(err_msg)) {}
 
 /**
@@ -48,12 +48,12 @@ nlohmann::json to_json(const MethodError &error) {
 }
 
 /**
- * @brief Serializes a ContractCallError to JSON format
- * @param error The ContractCallError object to serialize
- * @return A JSON object containing the contract ID, method name, and error message
+ * @brief Serializes a AppletCallError to JSON format
+ * @param error The AppletCallError object to serialize
+ * @return A JSON object containing the applet ID, method name, and error message
  */
-nlohmann::json to_json(const ContractCallError &error) {
-  return {{"contract_id", error.contract_id},
+nlohmann::json to_json(const AppletCallError &error) {
+  return {{"applet_id", error.applet_id},
           {"method_name", error.method_name},
           {"err_msg", error.err_msg}};
 }
@@ -127,38 +127,38 @@ std::string WeilError::EntriesNotFoundInCollectionForKeysWithPrefix(
 }
 
 /**
- * @brief Creates a JSON error message for contract method execution errors
- * @param error The ContractCallError containing details about the execution failure
+ * @brief Creates a JSON error message for applet method execution errors
+ * @param error The AppletCallError containing details about the execution failure
  * @return A JSON-formatted string representing the error
  */
 std::string
-WeilError::ContractMethodExecutionError(const ContractCallError &error) {
+WeilError::AppletMethodExecutionError(const AppletCallError &error) {
   nlohmann::json json_error = {
-      {"ContractMethodExecutionError", to_json(error)}};
+      {"AppletMethodExecutionError", to_json(error)}};
   return json_error.dump();
 }
 
 /**
- * @brief Creates a JSON error message for invalid cross-contract call errors
- * @param error The ContractCallError containing details about the invalid call
+ * @brief Creates a JSON error message for invalid cross-applet call errors
+ * @param error The AppletCallError containing details about the invalid call
  * @return A JSON-formatted string representing the error
  */
 std::string
-WeilError::InvalidCrossContractCallError(const ContractCallError &error) {
+WeilError::InvalidCrossAppletCallError(const AppletCallError &error) {
   nlohmann::json json_error = {
-      {"InvalidCrossContractCallError", to_json(error)}};
+      {"InvalidCrossAppletCallError", to_json(error)}};
   return json_error.dump();
 }
 
 /**
- * @brief Creates a JSON error message for cross-contract call result deserialization errors
- * @param error The ContractCallError containing details about the deserialization failure
+ * @brief Creates a JSON error message for cross-applet call result deserialization errors
+ * @param error The AppletCallError containing details about the deserialization failure
  * @return A JSON-formatted string representing the error
  */
-std::string WeilError::CrossContractCallResultDeserializationError(
-    const ContractCallError &error) {
+std::string WeilError::CrossAppletCallResultDeserializationError(
+    const AppletCallError &error) {
   nlohmann::json json_error = {
-      {"CrossContractCallResultDeserializationError", to_json(error)}};
+      {"CrossAppletCallResultDeserializationError", to_json(error)}};
   return json_error.dump();
 }
 

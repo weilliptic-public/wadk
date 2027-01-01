@@ -1,12 +1,12 @@
-#ifndef YUTAKA_CONTRACT_HPP
-#define YUTAKA_CONTRACT_HPP
+#ifndef YUTAKA_APPLET_HPP
+#define YUTAKA_APPLET_HPP
 
-#include "weilsdk/weil_contracts/fungible.h"
+#include "weilsdk/weil_applets/fungible.h"
 #include "weilsdk/runtime.h"
 #include <string>
 #include <tuple>
 
-namespace weilcontracts {
+namespace weilapplets {
 
     class Yutaka {
     private:
@@ -57,7 +57,7 @@ namespace weilcontracts {
 } 
 
 
-namespace weilcontracts {
+namespace weilapplets {
 
     Yutaka::Yutaka(){
         FungibleToken token("Yutaka", "YTK");

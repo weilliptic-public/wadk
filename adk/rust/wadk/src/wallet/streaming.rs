@@ -7,12 +7,12 @@ use std::{
 };
 
 /// Represents the streaming response from the `WeilChain` platform.
-/// This is the return type of the `execute_with_streaming` methods of the clients i.e `WeilClient` and `WeilContractClient`.
+/// This is the return type of the `execute_with_streaming` methods of the clients i.e `WeilClient` and `WeilAppletClient`.
 ///
 /// <br>
 ///
 /// # Example
-/// Below is a complete example of the client code for calling a `ask_llm` exported method of a contract which returns a `ByteStream` response.
+/// Below is a complete example of the client code for calling a `ask_llm` exported method of an applet which returns a `ByteStream` response.
 /// It shows how the response is processed using `next` on the `ByteStream` and interpreting raw bytes i.e `Vec<u8>` as `UTF-8 encoded` string.
 ///
 /// Each item is a `Result`: a transport error part-way through the response is
@@ -23,20 +23,20 @@ use std::{
 /// use std::io;
 /// use std::io::Write;
 /// use wadk::wallet::{
-///     contract::ContractId,
+///     applet::AppletId,
 ///     streaming::ByteStream,
 ///     wallet::Wallet,
-///     WeilClient, WeilContractClient,
+///     WeilClient, WeilAppletClient,
 /// };
 ///
 /// struct StreamingClient {
-///     client: WeilContractClient,
+///     client: WeilAppletClient,
 /// }
 ///
 /// impl StreamingClient {
-///     pub fn new(contract_id: ContractId, wallet: Wallet) -> Result<Self, anyhow::Error> {
+///     pub fn new(applet_id: AppletId, wallet: Wallet) -> Result<Self, anyhow::Error> {
 ///         Ok(StreamingClient {
-///             client: WeilClient::new(wallet, None)?.to_contract_client(contract_id),
+///             client: WeilClient::new(wallet, None)?.to_applet_client(applet_id),
 ///         })
 ///     }
 ///
@@ -64,11 +64,11 @@ use std::{
 /// async fn run() -> anyhow::Result<()> {
 ///     let wallet = Wallet::from_wallet_file("wallet.wc")?;
 ///
-///     // put your contract id here!
-///     let contract_id = "aaaaaayvitmkip5jdz524cnavebftb5prmgjv32eq5ppvpaxdwgu2knxmu"
-///         .parse::<ContractId>()?;
+///     // put your applet id here!
+///     let applet_id = "aaaaaayvitmkip5jdz524cnavebftb5prmgjv32eq5ppvpaxdwgu2knxmu"
+///         .parse::<AppletId>()?;
 ///
-///     let client = StreamingClient::new(contract_id, wallet)?;
+///     let client = StreamingClient::new(applet_id, wallet)?;
 ///
 ///     let mut res = client
 ///         .ask_llm("Why is sky blue ?".to_string())

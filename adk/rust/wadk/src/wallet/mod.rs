@@ -3,10 +3,10 @@
 //! This module exposes two primary client types:
 //!
 //! - [`WeilClient`]: a reusable HTTP client bound to a wallet, with concurrency
-//!   control. It can execute smart-contract (applet) methods on arbitrary contracts,
-//!   or create a per-contract handle via [`WeilClient::to_contract_client`].
-//! - [`WeilContractClient`]: a thin wrapper around [`WeilClient`] that pins a
-//!   specific [`ContractId`], offering `execute` and `execute_with_streaming`.
+//!   control. It can execute methods on arbitrary applets,
+//!   or create a per-applet handle via [`WeilClient::to_applet_client`].
+//! - [`WeilAppletClient`]: a thin wrapper around [`WeilClient`] that pins a
+//!   specific [`AppletId`], offering `execute` and `execute_with_streaming`.
 //!
 //! ## How it works
 //! 1. Build an `ExecuteArgs` payload for the target applet method.
@@ -40,8 +40,8 @@ use api::{
     request::{SubmitTxnRequest, Transaction, UserTransaction, Verifier},
     PlatformApi,
 };
+use applet::AppletId;
 use constants::{CONNECT_TIMEOUT, DEFAULT_CONCURRENCY, SENTINEL_HOST};
-use contract::ContractId;
 use futures_util::future::BoxFuture;
 use reqwest::Client;
 use serde::Serialize;
@@ -61,9 +61,9 @@ const COMMIT_DETAILS_COLLECTION: &str = "COMMIT_DETAILS";
 
 /// Request types submitted to the platform API.
 pub mod api;
+/// [`AppletId`], the address of an applet.
+pub mod applet;
 pub mod constants;
-/// [`ContractId`], the address of an applet.
-pub mod contract;
 pub mod errors;
 /// Client for the flow registry applet.
 pub mod flow_registry;
@@ -170,7 +170,7 @@ pub struct WeilClient {
     http_client: Client,
     wallet: Arc<std::sync::Mutex<Wallet>>,
     semaphore: Arc<Semaphore>,
-    audit_contract_id: Arc<Mutex<Option<ContractId>>>,
+    audit_applet_id: Arc<Mutex<Option<AppletId>>>,
     sentinel_host: String,
     agent_id: Option<String>,
     auth_signer: Option<Arc<dyn AuthSigner>>,
@@ -213,7 +213,7 @@ impl WeilClient {
                 Some(c) => c,
                 None => DEFAULT_CONCURRENCY,
             })),
-            audit_contract_id: Arc::new(Mutex::new(None)),
+            audit_applet_id: Arc::new(Mutex::new(None)),
             sentinel_host: SENTINEL_HOST.to_string(),
             agent_id: None,
             auth_signer: None,
@@ -248,7 +248,7 @@ impl WeilClient {
                 Some(c) => c,
                 None => DEFAULT_CONCURRENCY,
             })),
-            audit_contract_id: Arc::new(Mutex::new(None)),
+            audit_applet_id: Arc::new(Mutex::new(None)),
             sentinel_host: sentinel_host
                 .as_deref()
                 .unwrap_or(SENTINEL_HOST)
@@ -335,7 +335,7 @@ impl WeilClient {
         client.sentinel_host = host.into().trim_end_matches('/').to_string();
         // Applet addresses differ between networks, so the cached auditor
         // address must not carry over.
-        client.audit_contract_id = Arc::new(Mutex::new(None));
+        client.audit_applet_id = Arc::new(Mutex::new(None));
         client
     }
 
@@ -344,15 +344,15 @@ impl WeilClient {
     /// Switch the active account used for signing.
     ///
     /// Returns an error if the index is out of bounds. Also drops the cached
-    /// audit contract id — it's pinned to whichever account's home pod
-    /// resolved it (see `get_audit_contract_id`), so a stale entry from the
+    /// audit applet id — it's pinned to whichever account's home pod
+    /// resolved it (see `get_audit_applet_id`), so a stale entry from the
     /// previous account must not leak into calls made under the new one.
     pub async fn set_account(&self, selected: &SelectedAccount) -> anyhow::Result<()> {
         {
             let mut wallet = self.lock_wallet();
             wallet.set_index(selected)?;
         }
-        *self.audit_contract_id.lock().await = None;
+        *self.audit_applet_id.lock().await = None;
         Ok(())
     }
 
@@ -378,7 +378,7 @@ impl WeilClient {
 
     // ── Internal ─────────────────────────────────────────────────────────────
 
-    /// Resolve and cache the audit applet contract address from the Sentinel API.
+    /// Resolve and cache the audit applet address from the Sentinel API.
     ///
     /// Sends the caller's own `wallet_address` alongside `svc_name` so Sentinel
     /// pins resolution to that wallet's home weilpod (derived server-side from
@@ -386,10 +386,10 @@ impl WeilClient {
     /// random pod in its region. Without this, `validate_and_persist_receipt`
     /// can land on a pod whose local `identity::<org>` copy never saw this
     /// wallet's membership — see `get_applet_address_for_service` server-side,
-    /// and `weil_hooks::audit::resolve_codensics_contract` /
-    /// `weil_hooks::pre_tool::resolve_contract`, which already pin this way.
-    async fn get_audit_contract_id(&self) -> anyhow::Result<ContractId> {
-        let mut guard = self.audit_contract_id.lock().await;
+    /// and the audit and pre-tool resolvers in `weil_hooks`, which already pin
+    /// this way.
+    async fn get_audit_applet_id(&self) -> anyhow::Result<AppletId> {
+        let mut guard = self.audit_applet_id.lock().await;
         if let Some(ref id) = *guard {
             return Ok(id.clone());
         }
@@ -415,9 +415,9 @@ impl WeilClient {
                         .unwrap_or_else(|| data.to_string())
                 )
             })?;
-        let contract_id = ContractId::new(address.to_string())?;
-        *guard = Some(contract_id.clone());
-        Ok(contract_id)
+        let applet_id = AppletId::new(address.to_string())?;
+        *guard = Some(applet_id.clone());
+        Ok(applet_id)
     }
 
     /// Return a copy of this client (same wallet, semaphore and caches) whose
@@ -469,31 +469,31 @@ impl WeilClient {
             .build()?)
     }
 
-    /// Create a [`WeilContractClient`] bound to a specific [`ContractId`].
-    pub fn to_contract_client(&self, contract_id: ContractId) -> WeilContractClient {
-        WeilContractClient {
-            contract_id,
+    /// Create a [`WeilAppletClient`] bound to a specific [`AppletId`].
+    pub fn to_applet_client(&self, applet_id: AppletId) -> WeilAppletClient {
+        WeilAppletClient {
+            applet_id,
             client: self.clone(),
         }
     }
 
-    /// Execute a contract method and wait for the normal (non-streaming) result.
+    /// Execute an applet method and wait for the normal (non-streaming) result.
     ///
-    /// Convenience wrapper around [`WeilContractClient::execute`].
+    /// Convenience wrapper around [`WeilAppletClient::execute`].
     ///
     /// `Ok` means the transaction was submitted and answered, not that it
     /// succeeded: check [`TransactionResult::status`] and the `{"Ok"|"Err": ..}`
     /// envelope in [`TransactionResult::txn_result`].
     pub async fn execute(
         &self,
-        contract_id: ContractId,
+        applet_id: AppletId,
         method_name: String,
         method_args: String,
         should_hide_args: Option<bool>,
         is_non_blocking: Option<bool>,
     ) -> anyhow::Result<TransactionResult> {
         let resp = self
-            .to_contract_client(contract_id)
+            .to_applet_client(applet_id)
             .execute(method_name, method_args, should_hide_args, is_non_blocking)
             .await?;
 
@@ -502,15 +502,15 @@ impl WeilClient {
 
     /// Submit a mutate without waiting for its execution; returns the transaction ticket.
     ///
-    /// Convenience wrapper around [`WeilContractClient::execute_non_blocking`].
+    /// Convenience wrapper around [`WeilAppletClient::execute_non_blocking`].
     pub async fn execute_non_blocking(
         &self,
-        contract_id: ContractId,
+        applet_id: AppletId,
         method_name: String,
         method_args: String,
         should_hide_args: Option<bool>,
     ) -> anyhow::Result<String> {
-        self.to_contract_client(contract_id)
+        self.to_applet_client(applet_id)
             .execute_non_blocking(method_name, method_args, should_hide_args)
             .await
     }
@@ -521,40 +521,40 @@ impl WeilClient {
         PlatformApi::txn_status(&self.sentinel_host, self.http_client.clone(), txn_ticket).await
     }
 
-    /// Execute a contract method with **remote signing** and wait for the normal
+    /// Execute an applet method with **remote signing** and wait for the normal
     /// (non-streaming) result.
     ///
     /// Requires an agent identity client. [`WeilClient::execute`] already
     /// selects remote signing automatically for these clients.
-    /// Convenience wrapper around [`WeilContractClient::execute_remotely`].
+    /// Convenience wrapper around [`WeilAppletClient::execute_remotely`].
     pub async fn execute_remotely(
         &self,
-        contract_id: ContractId,
+        applet_id: AppletId,
         method_name: String,
         method_args: String,
         should_hide_args: Option<bool>,
         is_non_blocking: Option<bool>,
     ) -> anyhow::Result<TransactionResult> {
         let resp = self
-            .to_contract_client(contract_id)
+            .to_applet_client(applet_id)
             .execute_remotely(method_name, method_args, should_hide_args, is_non_blocking)
             .await?;
 
         Ok(resp)
     }
 
-    /// Execute a contract method with **streaming** response semantics.
+    /// Execute an applet method with **streaming** response semantics.
     ///
-    /// Convenience wrapper around [`WeilContractClient::execute_with_streaming`].
+    /// Convenience wrapper around [`WeilAppletClient::execute_with_streaming`].
     pub async fn execute_with_streaming(
         &self,
-        contract_id: ContractId,
+        applet_id: AppletId,
         method_name: String,
         method_args: String,
         should_hide_args: Option<bool>,
     ) -> anyhow::Result<ByteStream> {
         let resp = self
-            .to_contract_client(contract_id)
+            .to_applet_client(applet_id)
             .execute_with_streaming(method_name, method_args, should_hide_args)
             .await?;
 
@@ -563,10 +563,10 @@ impl WeilClient {
 
     /// Submit an audit log entry to the on-chain auditor applet.
     ///
-    /// Resolves the audit contract id, attaches the caller's org name, and
+    /// Resolves the audit applet id, attaches the caller's org name, and
     /// executes the `audit` method. Returns the raw `txn_result` string.
     pub async fn audit(&self, log: String) -> anyhow::Result<String> {
-        let contract_id = self.get_audit_contract_id().await?;
+        let applet_id = self.get_audit_applet_id().await?;
         let method_name = "audit";
 
         #[derive(Serialize)]
@@ -581,7 +581,7 @@ impl WeilClient {
 
         let resp = self
             .execute(
-                contract_id,
+                applet_id,
                 method_name.to_string(),
                 method_args,
                 Some(false),
@@ -652,7 +652,7 @@ impl WeilClient {
             .map_err(|e| anyhow::anyhow!("failed to parse commit details response: {}", e))?
             .id;
 
-        let contract_id = self.get_audit_contract_id().await?;
+        let applet_id = self.get_audit_applet_id().await?;
         let method_name = "persist_receipt_for_commit";
 
         #[derive(Serialize)]
@@ -668,7 +668,7 @@ impl WeilClient {
 
         let resp = self
             .execute(
-                contract_id,
+                applet_id,
                 method_name.to_string(),
                 method_args,
                 Some(false),
@@ -695,7 +695,7 @@ impl WeilClient {
         &self,
         commit_hash: String,
     ) -> anyhow::Result<Option<String>> {
-        let contract_id = self.get_audit_contract_id().await?;
+        let applet_id = self.get_audit_applet_id().await?;
         let method_name = "get_receipt_for_commit";
 
         #[derive(Serialize)]
@@ -707,7 +707,7 @@ impl WeilClient {
 
         let resp = self
             .execute(
-                contract_id,
+                applet_id,
                 method_name.to_string(),
                 method_args,
                 Some(false),
@@ -716,7 +716,7 @@ impl WeilClient {
             .await?;
         let resp = ensure_succeeded("get_receipt_for_commit", resp)?;
 
-        // `txn_result` is double-wrapped: the platform puts every contract
+        // `txn_result` is double-wrapped: the platform puts every applet
         // call's result in a `{"Ok": ...}`/`{"Err": ...}` envelope, and "Ok"'s
         // value is itself the callee's return value *re-serialized to a JSON
         // string* rather than embedded directly (confirmed empirically: a
@@ -748,13 +748,13 @@ impl WeilClient {
     }
 
     /// Uploads a receipt (trace + transcript) to cloud storage via the `audit_me`
-    /// contract's `validate_and_persist_receipt` method.
+    /// applet's `validate_and_persist_receipt` method.
     ///
     /// The caller's org and subgroup are extracted from the wallet export so that
-    /// the contract can verify identity using the caller's actual subgroup — not a
+    /// the applet can verify identity using the caller's actual subgroup — not a
     /// hardcoded group name.
     pub async fn persist_receipt_in_s3(&self, content: String) -> anyhow::Result<String> {
-        let contract_id = self.get_audit_contract_id().await?;
+        let applet_id = self.get_audit_applet_id().await?;
         let method_name = "validate_and_persist_receipt";
 
         #[derive(Serialize)]
@@ -783,7 +783,7 @@ impl WeilClient {
 
         let resp = self
             .execute(
-                contract_id,
+                applet_id,
                 method_name.to_string(),
                 method_args,
                 Some(false),
@@ -797,18 +797,18 @@ impl WeilClient {
         Ok(txn_result)
     }
 
-    /// Indexes one prompt and its receipts through the audit contract's
+    /// Indexes one prompt and its receipts through the audit applet's
     /// `index_prompt` method, using the SHA-256 of `prompt_text` as the prompt id
     /// and the wallet's org name as namespace.
     ///
     /// # Errors
-    /// If the audit contract cannot be resolved or the transaction fails.
+    /// If the audit applet cannot be resolved or the transaction fails.
     pub async fn index_prompt_in_bigquery(
         &self,
         prompt_text: String,
         receipts: Vec<String>,
     ) -> Result<(), anyhow::Error> {
-        let contract_id = self.get_audit_contract_id().await?;
+        let applet_id = self.get_audit_applet_id().await?;
         let org = self.lock_wallet().org().map(|o| o.name.clone());
         let prompt_id = hex::encode(hash_sha256(prompt_text.as_bytes()));
         let namespace = org.clone().unwrap_or_default();
@@ -832,7 +832,7 @@ impl WeilClient {
 
         let resp = self
             .execute(
-                contract_id,
+                applet_id,
                 "index_prompt".to_string(),
                 serde_json::to_string(&args)?,
                 None,
@@ -848,13 +848,13 @@ impl WeilClient {
     ///
     /// Each `(prompt_text, receipts)` pair is converted into a `PromptEntry`
     /// with a SHA-256-derived `prompt_id` and the org name as `namespace`.
-    /// The `audit_me` contract qualifies each `prompt_id` with the caller's
+    /// The `audit_me` applet qualifies each `prompt_id` with the caller's
     /// wallet address before forwarding the batch to Sentinel.
     pub async fn batch_index_prompts(
         &self,
         prompts: Vec<(String, Vec<String>)>,
     ) -> Result<(), anyhow::Error> {
-        let contract_id = self.get_audit_contract_id().await?;
+        let applet_id = self.get_audit_applet_id().await?;
         let org = self.lock_wallet().org().map(|o| o.name.clone());
         let namespace = org.clone().unwrap_or_default();
 
@@ -892,7 +892,7 @@ impl WeilClient {
 
         let resp = self
             .execute(
-                contract_id,
+                applet_id,
                 "batch_index_prompts".to_string(),
                 serde_json::to_string(&args)?,
                 None,
@@ -905,17 +905,17 @@ impl WeilClient {
     }
 }
 
-/// Canonicalized execution arguments for smart-contract invocation.
+/// Canonicalized execution arguments for applet invocation.
 ///
 /// These fields are submitted to the platform API inside a signed transaction.
-#[derive(Clone, Serialize)]
+#[derive(Clone)]
 struct ExecuteArgs {
-    /// Target contract/applet identifier.
-    contract_address: ContractId,
-    /// Exported method to call on the contract.
-    contract_method: Arc<String>,
+    /// Target applet identifier.
+    applet_address: AppletId,
+    /// Exported method to call on the applet.
+    applet_method: Arc<String>,
     /// JSON-encoded input payload (if any), wrapped for cheap cloning.
-    contract_input_bytes: Option<Arc<String>>,
+    applet_input_bytes: Option<Arc<String>>,
     should_hide_args: bool,
 }
 
@@ -936,14 +936,14 @@ fn ensure_succeeded(method: &str, resp: TransactionResult) -> anyhow::Result<Tra
     Ok(resp)
 }
 
-/// Per-contract view over a [`WeilClient`], used to call methods on a single applet.
+/// Per-applet view over a [`WeilClient`], used to call methods on a single applet.
 #[derive(Debug, Clone)]
-pub struct WeilContractClient {
-    contract_id: ContractId,
+pub struct WeilAppletClient {
+    applet_id: AppletId,
     client: WeilClient,
 }
 
-impl WeilContractClient {
+impl WeilAppletClient {
     /// Execute an exported method of the bound applet (non-streaming).
     ///
     /// Builds, signs, and submits a transaction; resolves to a [`TransactionResult`].
@@ -1065,13 +1065,13 @@ impl WeilContractClient {
         method_args: String,
         should_hide_args: bool,
     ) -> Result<(BaseTransaction, String, ExecuteArgs), anyhow::Error> {
-        let contract_id = self.contract_id.clone();
-        let weilpod_counter = contract_id.pod_counter()?;
+        let applet_id = self.applet_id.clone();
+        let weilpod_counter = applet_id.pod_counter()?;
 
         let args = ExecuteArgs {
-            contract_address: self.contract_id.clone(),
-            contract_method: Arc::new(method_name),
-            contract_input_bytes: Some(Arc::new(method_args)),
+            applet_address: self.applet_id.clone(),
+            applet_method: Arc::new(method_name),
+            applet_input_bytes: Some(Arc::new(method_args)),
             should_hide_args,
         };
 
@@ -1120,10 +1120,10 @@ impl WeilContractClient {
             "to_addr": txn_header.to_addr,
             "salt": txn_header.salt,
             "user_txn": {
-                "type": "SmartContractExecutor",
-                "contract_address": args.contract_address,
-                "contract_method": args.contract_method,
-                "contract_input_bytes": args.contract_input_bytes,
+                "type": "AppletExecutor",
+                "applet_address": args.applet_address,
+                "applet_method": args.applet_method,
+                "applet_input_bytes": args.applet_input_bytes,
                 "should_hide_args": args.should_hide_args
             }
         });
@@ -1194,10 +1194,10 @@ impl WeilContractClient {
                     ty: "DefaultVerifier".to_string(),
                 },
                 user_txn: UserTransaction {
-                    ty: "SmartContractExecutor".to_string(),
-                    contract_address: args.contract_address,
-                    contract_method: args.contract_method,
-                    contract_input_bytes: args.contract_input_bytes,
+                    ty: "AppletExecutor".to_string(),
+                    applet_address: args.applet_address,
+                    applet_method: args.applet_method,
+                    applet_input_bytes: args.applet_input_bytes,
                     should_hide_args: args.should_hide_args,
                 },
             },

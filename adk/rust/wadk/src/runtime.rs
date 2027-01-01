@@ -3,10 +3,10 @@
 //! This module defines the typed, ergonomic façade over the host-provided
 //! (`wasm_import_module = "env"`) runtime for Weil applets. It includes:
 //!
-//! - **FFI bindings** for collection access, contract calls, logging, time/ID, etc.
+//! - **FFI bindings** for collection access, applet calls, logging, time/ID, etc.
 //! - **Length-prefixed memory helpers** to pass data across the WASM boundary
 //! - **`Memory`** helpers: type-safe collection read/write/delete and prefix scans
-//! - **`Runtime`** helpers: state/args retrieval, cross-contract calls, logging, task spawn, etc.
+//! - **`Runtime`** helpers: state/args retrieval, cross-applet calls, logging, task spawn, etc.
 //! - **`WeilValue`**: a small result wrapper for returning `(optional state, ok value)`
 //!
 //! ## Shared memory layout
@@ -16,7 +16,7 @@
 //! | ERROR (1 byte) | LEN (u32 LE) | BYTES (LEN bytes of UTF-8 JSON) |
 //! ```
 //!
-//! The helpers here (e.g., `read_bytes_from_memory`) enforce that contract and surface
+//! The helpers here (e.g., `read_bytes_from_memory`) enforce that layout and surface
 //! errors are represented as serialized `WeilError` when `ERROR == 1`.
 //!
 //! ## Safety
@@ -54,6 +54,8 @@ mod erased {
 //
 // > **Do not** use these directly in applets. Prefer the safe wrappers in
 // > [`Memory`] and [`Runtime`].
+//
+// `link_name` pins the name the host exports for each renamed import.
 #[link(wasm_import_module = "env")]
 extern "C" {
     fn write_collection(key: i32, val: i32);
@@ -77,10 +79,13 @@ extern "C" {
     fn get_sender() -> i32;
     fn get_block_height() -> i32;
     fn get_block_timestamp() -> i32;
-    fn get_contract_id() -> i32;
+    #[link_name = "get_applet_id"]
+    fn get_applet_id() -> i32;
     fn set_state_and_result(ptr: i32);
-    fn call_contract(ptr: i32) -> i32;
-    fn call_xpod_contract(ptr: i32) -> i32;
+    #[link_name = "call_applet"]
+    fn call_applet(ptr: i32) -> i32;
+    #[link_name = "call_xpod_applet"]
+    fn call_xpod_applet(ptr: i32) -> i32;
     fn debug_log(log: i32);
     fn uuid() -> i32;
     fn uuid_raw() -> i32;
@@ -92,13 +97,15 @@ extern "C" {
     fn get_txn_id() -> i32;
     fn get_txn_from_addr(txn_id: i32) -> i32;
     fn get_pod_id_from_address(wallet_addr: i32) -> i32;
-    fn list_contract_transactions(ptr: i32) -> i32;
-    fn aggregate_contract_transactions(ptr: i32) -> i32;
+    #[link_name = "list_applet_transactions"]
+    fn list_applet_transactions(ptr: i32) -> i32;
+    #[link_name = "aggregate_applet_transactions"]
+    fn aggregate_applet_transactions(ptr: i32) -> i32;
     fn audit(audit_params: i32) -> i32;
     fn parse_human_time(s: i32) -> i32;
 }
 
-/// Wrapper for returning an optional state and a success value from a contract call.
+/// Wrapper for returning an optional state and a success value from an applet call.
 ///
 /// Use [`WeilValue::raw`] to convert into the wire format [`StateResultValue`].
 #[derive(Debug, Serialize, Deserialize)]
@@ -133,7 +140,7 @@ impl<T, U> WeilValue<T, U> {
 }
 
 impl<T: Serialize, U: Serialize> WeilValue<T, U> {
-    /// Convert to the host contract result envelope [`StateResultValue`].
+    /// Convert to the host applet result envelope [`StateResultValue`].
     ///
     /// Serializes both `state` (if present) and `ok_val` into JSON strings as required
     /// by the host runtime.
@@ -160,7 +167,7 @@ impl<T: Serialize, U: Serialize> WeilValue<T, U> {
         Ok(StateResultValue::new(
             self.state
                 .as_ref()
-                .map(|state| to_json("contract state", state))
+                .map(|state| to_json("applet state", state))
                 .transpose()?,
             to_json("result", &self.ok_val)?,
         ))
@@ -321,13 +328,13 @@ fn encode_stored_value<V: Serialize>(key: &str, val: &V) -> Result<Vec<u8>, Stri
 /// Read a value the host is required to provide for every call.
 ///
 /// # Panics
-/// If the host call fails, which means the WeilChain VM broke its contract
-/// with the applet; there is nothing the applet could do to recover.
+/// If the host call fails, which means the WeilChain VM broke its guarantee
+/// to the applet; there is nothing the applet could do to recover.
 ///
 /// # Safety
 /// As for [`read_bytes_from_memory`].
 unsafe fn host_value(what: &str, ptr: i32) -> String {
-    // SAFETY: forwarded from this function's own contract.
+    // SAFETY: forwarded from this function's own safety requirements.
     unsafe { read_bytes_from_memory(ptr) }
         .unwrap_or_else(|err| panic!("host failed to provide {}: {}", what, err))
 }
@@ -446,7 +453,7 @@ impl Memory {
     }
 
     /// Insert or overwrite a collection entry at `key` with serialized `val`
-    /// targeting the partitioned row `{contract_id}_{row_suffix}`.
+    /// targeting the partitioned row `{applet_id}_{row_suffix}`.
     pub fn write_collection_with_suffix<V: Serialize>(
         key: String,
         val: V,
@@ -471,7 +478,7 @@ impl Memory {
     }
 
     /// Delete a collection entry from the partitioned row
-    /// `{contract_id}_{row_suffix}` and (optionally) return its previous value.
+    /// `{applet_id}_{row_suffix}` and (optionally) return its previous value.
     pub fn delete_collection_with_suffix<V: DeserializeOwned>(
         key: String,
         row_suffix: &str,
@@ -500,7 +507,7 @@ impl Memory {
     }
 
     /// Read a collection entry by `key` from the partitioned row
-    /// `{contract_id}_{row_suffix}`, returning `None` if the key does not exist.
+    /// `{applet_id}_{row_suffix}`, returning `None` if the key does not exist.
     pub fn read_collection_with_suffix<V: DeserializeOwned>(
         key: String,
         row_suffix: &str,
@@ -528,7 +535,7 @@ impl Memory {
     }
 
     /// Read all entries whose keys start with `prefix` from the partitioned row
-    /// `{contract_id}_{row_suffix}` as raw JSON string.
+    /// `{applet_id}_{row_suffix}` as raw JSON string.
     fn read_bulk_collection_with_suffix(
         prefix: &str,
         row_suffix: &str,
@@ -546,7 +553,7 @@ impl Memory {
     }
 
     /// Read a prefix map for a trie from the partitioned row
-    /// `{contract_id}_{row_suffix}`, deserializing to [`WeilTriePrefixMap<T>`].
+    /// `{applet_id}_{row_suffix}`, deserializing to [`WeilTriePrefixMap<T>`].
     pub fn read_prefix_for_trie_with_suffix<T: DeserializeOwned>(
         prefix: String,
         row_suffix: &str,
@@ -584,7 +591,7 @@ impl Memory {
     }
 
     /// No-suffix variant of `read_items_with_suffix`. Reads the default
-    /// contract row by exact-key multi-get. Same wire shape as the
+    /// applet row by exact-key multi-get. Same wire shape as the
     /// with-suffix variant; just no row_suffix parameter.
     fn read_items(items: &[String]) -> Result<String, WeilError> {
         let items_json =
@@ -652,7 +659,7 @@ impl Memory {
     }
 
     /// No-suffix variant of [`read_items_for_map_with_suffix`]. Reads
-    /// the default contract row. Pairs with `WeilMap::getN(None, ...)`.
+    /// the default applet row. Pairs with `WeilMap::getN(None, ...)`.
     pub fn read_items_for_map<V: DeserializeOwned>(
         items: &[String],
     ) -> Option<std::collections::HashMap<String, V>> {
@@ -821,9 +828,9 @@ fn parse_keys_as_vec<K: DeserializeOwned>(buffer: &str) -> Option<Vec<K>> {
     )
 }
 
-/// Arguments envelope for cross-contract calls over FFI.
+/// Arguments envelope for cross-applet calls over FFI.
 #[derive(Serialize)]
-struct CrossContractCallArgs {
+struct CrossAppletCallArgs {
     id: String,
     method_name: String,
     method_args: String,
@@ -866,7 +873,7 @@ impl OrgContext {
     }
 
     /// Fully-qualified WNS name of this org's Identity applet: `"identity::weil"`.
-    /// Pass to [`Runtime::contract_id_for_name`] to resolve an address.
+    /// Pass to [`Runtime::applet_id_for_name`] to resolve an address.
     pub fn identity_name(&self) -> String {
         format!("identity::{}", self.org)
     }
@@ -883,7 +890,7 @@ impl OrgContext {
 
 /// High-level runtime façade for Weil applets.
 ///
-/// Provides safe wrappers for contract state/args access, cross-contract calls,
+/// Provides safe wrappers for applet state/args access, cross-applet calls,
 /// logging, scheduling, and result emission.
 #[derive(Debug)]
 pub struct Runtime;
@@ -892,7 +899,7 @@ impl Runtime {
     /// Allocate a raw buffer of size `len` in guest memory and return its pointer.
     ///
     /// Intended for host to write into during FFI transfers. Called by the
-    /// `__new` export that `#[smart_contract]` generates; not for applet code.
+    /// `__new` export that `#[applet]` generates; not for applet code.
     #[doc(hidden)]
     pub fn allocate(len: usize) -> *mut u8 {
         let mut v = MemorySegment::new(len);
@@ -902,7 +909,7 @@ impl Runtime {
 
     /// Deallocate a buffer previously allocated via [`Runtime::allocate`].
     ///
-    /// Called by the `__free` export that `#[smart_contract]` generates; not
+    /// Called by the `__free` export that `#[applet]` generates; not
     /// for applet code. `ptr` and `len` must come from a matching
     /// [`Runtime::allocate`] call that has not been freed yet.
     ///
@@ -919,7 +926,7 @@ impl Runtime {
         _ = unsafe { Vec::from_raw_parts(ptr, len, len) }; // this takes the ownership of the underlying buffer and then drops it
     }
 
-    /// Retrieve the **current contract state** deserialized as `T`.
+    /// Retrieve the **current applet state** deserialized as `T`.
     ///
     /// # Panics
     /// If the host does not provide the state, or the stored state does not
@@ -929,13 +936,13 @@ impl Runtime {
         let ptr = unsafe { get_state_and_args() };
 
         // SAFETY: `ptr` was just returned by the host import called above.
-        let raw_state_and_args = unsafe { host_value("the contract state and arguments", ptr) };
+        let raw_state_and_args = unsafe { host_value("the applet state and arguments", ptr) };
         let state_args = serde_json::from_str::<StateArgsValue>(&raw_state_and_args)
             .unwrap_or_else(|err| {
                 panic!("host sent a malformed state/arguments envelope: {}", err)
             });
 
-        decode_stored::<T>("contract state", &state_args.state)
+        decode_stored::<T>("applet state", &state_args.state)
     }
 
     /// Retrieve **call arguments** as `T`.
@@ -950,7 +957,7 @@ impl Runtime {
         let ptr = unsafe { get_state_and_args() };
 
         // SAFETY: `ptr` was just returned by the host import called above.
-        let raw_state_and_args = unsafe { host_value("the contract state and arguments", ptr) };
+        let raw_state_and_args = unsafe { host_value("the applet state and arguments", ptr) };
         let state_args = serde_json::from_str::<StateArgsValue>(&raw_state_and_args)
             .unwrap_or_else(|err| {
                 panic!("host sent a malformed state/arguments envelope: {}", err)
@@ -969,31 +976,31 @@ impl Runtime {
         let ptr = unsafe { get_state_and_args() };
 
         // SAFETY: `ptr` was just returned by the host import called above.
-        let raw_state_and_args = unsafe { host_value("the contract state and arguments", ptr) };
+        let raw_state_and_args = unsafe { host_value("the applet state and arguments", ptr) };
         let state_args = serde_json::from_str::<StateArgsValue>(&raw_state_and_args)
             .unwrap_or_else(|err| {
                 panic!("host sent a malformed state/arguments envelope: {}", err)
             });
 
-        let state = decode_stored::<T>("contract state", &state_args.state);
+        let state = decode_stored::<T>("applet state", &state_args.state);
         let args = serde_json::from_str::<U>(&state_args.args);
 
         (state, args)
     }
 
-    /// Returns contract identifier of the executing WeilApplet.
-    pub fn contract_id() -> String {
-        // SAFETY: `get_contract_id` returns a valid pointer to a UTF-8 JSON string.
-        let ptr = unsafe { get_contract_id() };
+    /// Returns applet identifier of the executing WeilApplet.
+    pub fn applet_id() -> String {
+        // SAFETY: `get_applet_id` returns a valid pointer to a UTF-8 JSON string.
+        let ptr = unsafe { get_applet_id() };
 
         // SAFETY: `ptr` was just returned by the host import called above.
-        unsafe { host_value("the contract id", ptr) }
+        unsafe { host_value("the applet id", ptr) }
     }
 
     /// Returns the address/identifier of the **caller** who invoked this method.
     ///
     /// - End-user contexts (wallet/dapp): returns the caller's address.
-    /// - Cross-contract calls: returns the caller contract ID.
+    /// - Cross-applet calls: returns the caller applet ID.
     pub fn sender() -> String {
         // SAFETY: `get_sender` returns a valid pointer to a UTF-8 JSON string.
         let ptr = unsafe { get_sender() };
@@ -1004,7 +1011,7 @@ impl Runtime {
 
     /// Returns the address of the wallet that initiated the transaction.
     ///
-    /// Unlike [`Runtime::sender`], this stays the same across cross-contract calls.
+    /// Unlike [`Runtime::sender`], this stays the same across cross-applet calls.
     ///
     /// # Panics
     /// If the host fails to provide the transaction origin.
@@ -1023,7 +1030,7 @@ impl Runtime {
     ///
     /// Follows [`Runtime::origin`] semantics, not [`Runtime::sender`]: the value
     /// comes from the transaction header, so it stays the originating wallet's
-    /// org across cross-contract calls rather than shifting to the caller.
+    /// org across cross-applet calls rather than shifting to the caller.
     ///
     /// # This is a claim, not proof of membership
     ///
@@ -1035,7 +1042,7 @@ impl Runtime {
     ///
     /// ```ignore
     /// let org = Runtime::org().ok_or("no org context")?;
-    /// let identity = Runtime::contract_id_for_name(&org.identity_name())?;
+    /// let identity = Runtime::applet_id_for_name(&org.identity_name())?;
     /// // then check key_has_purpose for org.qualified_key(&Runtime::origin())
     /// ```
     ///
@@ -1064,8 +1071,8 @@ impl Runtime {
         unsafe { host_value("the transaction id", ptr) }
     }
 
-    /// Resolve an applet name to its contract identifier.
-    pub fn contract_id_for_name(name: &str) -> Result<String, String> {
+    /// Resolve an applet name to its applet identifier.
+    pub fn applet_id_for_name(name: &str) -> Result<String, String> {
         let raw_name = get_length_prefixed_bytes_from_string(name, 0);
         // SAFETY: `raw_name` is a valid length-prefixed buffer; host returns a pointer to the ID string.
         let ptr = unsafe { applet_addr_for_name(raw_name.as_ptr() as _) };
@@ -1119,9 +1126,9 @@ impl Runtime {
         Ok(applet_details)
     }
 
-    /// Returns `Ledger` contract identifier.
-    pub(crate) fn ledger_contract_id() -> String {
-        Runtime::contract_id_for_name("Ledger")
+    /// Returns `Ledger` applet identifier.
+    pub(crate) fn ledger_applet_id() -> String {
+        Runtime::applet_id_for_name("Ledger")
             .unwrap_or_else(|err| panic!("the platform Ledger applet is always deployed: {}", err))
     }
 
@@ -1148,18 +1155,18 @@ impl Runtime {
 
     /// Call a method of another **WeilApplet on the same pod** and deserialize its result to `R`.
     ///
-    /// This is the *intra-pod* (synchronous) cross-contract call.
+    /// This is the *intra-pod* (synchronous) cross-applet call.
     ///
     /// # Errors
     /// - Returns `anyhow::Error` wrapping a [`WeilError`] if the host signals an error.
-    /// - Returns deserialization errors as a cross-contract result decoding error.
-    pub fn call_contract<R: DeserializeOwned>(
-        contract_id: String,
+    /// - Returns deserialization errors as a cross-applet result decoding error.
+    pub fn call_applet<R: DeserializeOwned>(
+        applet_id: String,
         method_name: String,
         method_args: Option<String>,
     ) -> anyhow::Result<R> {
-        let args = CrossContractCallArgs {
-            id: contract_id.clone(),
+        let args = CrossAppletCallArgs {
+            id: applet_id.clone(),
             method_name: method_name.clone(),
             method_args: match method_args {
                 Some(args) => args,
@@ -1169,15 +1176,15 @@ impl Runtime {
 
         let args_buf = get_length_prefixed_bytes_from_result(Ok(args));
         // SAFETY: `args_buf` is a valid length-prefixed buffer; host returns a JSON result pointer.
-        let result_ptr = unsafe { call_contract(args_buf.as_ptr() as _) };
+        let result_ptr = unsafe { call_applet(args_buf.as_ptr() as _) };
         // SAFETY: `result_ptr` was just returned by the host import called above.
         let serialized_result = unsafe { read_bytes_from_memory(result_ptr) }?;
 
         match serde_json::from_str::<R>(&serialized_result) {
             Ok(result) => Ok(result),
             Err(err) => Err(
-                WeilError::new_cross_contract_call_result_deserialization_error(
-                    contract_id,
+                WeilError::new_cross_applet_call_result_deserialization_error(
+                    applet_id,
                     method_name,
                     err,
                 )
@@ -1186,17 +1193,17 @@ impl Runtime {
         }
     }
 
-    /// Start an **xpod** (cross-pod) contract call and return a unique identifier for the invocation.
+    /// Start an **xpod** (cross-pod) applet call and return a unique identifier for the invocation.
     ///
     /// This is a two-phase mechanism (`main` + `callback`). Call this from the `main` phase.
     /// The returned ID is also provided to the `callback` to correlate results.
-    pub fn call_xpod_contract(
-        contract_id: String,
+    pub fn call_xpod_applet(
+        applet_id: String,
         method_name: String,
         method_args: Option<String>,
     ) -> anyhow::Result<String> {
-        let args = CrossContractCallArgs {
-            id: contract_id.clone(),
+        let args = CrossAppletCallArgs {
+            id: applet_id.clone(),
             method_name: method_name.clone(),
             method_args: match method_args {
                 Some(args) => args,
@@ -1206,7 +1213,7 @@ impl Runtime {
 
         let args_buf = get_length_prefixed_bytes_from_result(Ok(args));
         // SAFETY: `args_buf` is a valid length-prefixed buffer; host returns a string ID pointer.
-        let result_ptr = unsafe { call_xpod_contract(args_buf.as_ptr() as _) };
+        let result_ptr = unsafe { call_xpod_applet(args_buf.as_ptr() as _) };
         // SAFETY: `result_ptr` was just returned by the host import called above.
         let xpod_id = unsafe { read_bytes_from_memory(result_ptr) }?;
 
@@ -1258,10 +1265,10 @@ impl Runtime {
         }
     }
 
-    /// Query transaction history for the current contract from the block indexer.
+    /// Query transaction history for the current applet from the block indexer.
     /// Accepts filters (HashMap<String, String>), limit, and offset.
     /// Returns a JSON string with `{ transactions: [...], total_count: N }`.
-    pub fn list_contract_transactions(
+    pub fn list_applet_transactions(
         filters: std::collections::HashMap<String, String>,
         limit: usize,
         offset: usize,
@@ -1281,19 +1288,19 @@ impl Runtime {
             serde_json::to_string(&args).map_err(|err| WeilError::GenericError(err.to_string()))?;
         let raw_args = get_length_prefixed_bytes_from_string(&json_args, 0);
         // SAFETY: `raw_args` is a live length-prefixed buffer
-        // that outlives this synchronous host call; `list_contract_transactions` only reads it.
-        let ptr = unsafe { list_contract_transactions(raw_args.as_ptr() as _) };
+        // that outlives this synchronous host call; `list_applet_transactions` only reads it.
+        let ptr = unsafe { list_applet_transactions(raw_args.as_ptr() as _) };
         // SAFETY: `ptr` was just returned by the host import called above.
         unsafe { read_bytes_from_memory(ptr) }
     }
 
-    /// Aggregate transaction data for the current contract from the block indexer.
+    /// Aggregate transaction data for the current applet from the block indexer.
     /// The `range_days` parameter determines both the time window and the grouping bucket:
     ///   - <= 14 days → group by day
     ///   - <= 90 days → group by week
     ///   - > 90 days  → group by month
     ///     > Returns a JSON string with aggregated data points.
-    pub fn aggregate_contract_transactions(
+    pub fn aggregate_applet_transactions(
         filters: std::collections::HashMap<String, String>,
         range_days: u32,
         value_field: String,
@@ -1313,8 +1320,8 @@ impl Runtime {
             serde_json::to_string(&args).map_err(|err| WeilError::GenericError(err.to_string()))?;
         let raw_args = get_length_prefixed_bytes_from_string(&json_args, 0);
         // SAFETY: `raw_args` is a live length-prefixed buffer
-        // that outlives this synchronous host call; `aggregate_contract_transactions` only reads it.
-        let ptr = unsafe { aggregate_contract_transactions(raw_args.as_ptr() as _) };
+        // that outlives this synchronous host call; `aggregate_applet_transactions` only reads it.
+        let ptr = unsafe { aggregate_applet_transactions(raw_args.as_ptr() as _) };
         // SAFETY: `ptr` was just returned by the host import called above.
         unsafe { read_bytes_from_memory(ptr) }
     }
@@ -1326,7 +1333,7 @@ impl Runtime {
         block_on(ex.run(task))
     }
 
-    /// Helper to set only a result value (no state) from a contract method.
+    /// Helper to set only a result value (no state) from an applet method.
     ///
     /// Converts `Ok(val)` into `Ok(WeilValue::<(), T>)` and passes to the host.
     pub fn set_result<T: Serialize>(result: Result<T, WeilError>) {
@@ -1338,7 +1345,7 @@ impl Runtime {
         Runtime::set_state_and_result(result);
     }
 
-    /// Set both (optional) state and result for a contract method.
+    /// Set both (optional) state and result for an applet method.
     ///
     /// Serializes to [`StateResultValue`] and sends to the host runtime.
     pub fn set_state_and_result<T: Serialize, U: Serialize>(

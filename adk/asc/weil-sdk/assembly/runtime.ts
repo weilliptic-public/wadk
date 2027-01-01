@@ -48,7 +48,7 @@ declare function readCollection(key: ArrayBuffer): i32;
 declare function readBulkCollection(prefix: ArrayBuffer): i32;
 
 /**
- * External function: Gets both the contract state and method arguments.
+ * External function: Gets both the applet state and method arguments.
  * 
  * @returns A pointer to the state and arguments in memory
  */
@@ -57,7 +57,7 @@ declare function readBulkCollection(prefix: ArrayBuffer): i32;
 declare function getStateAndArgs(): i32;
 
 /**
- * External function: Gets the contract state.
+ * External function: Gets the applet state.
  * 
  * @returns A pointer to the state in memory
  */
@@ -102,25 +102,25 @@ declare function getBlockHeight(): i32;
 declare function getBlockTimestamp(): i32;
 
 /**
- * External function: Gets the current contract ID.
+ * External function: Gets the current applet ID.
  * 
- * @returns A pointer to the contract ID in memory
+ * @returns A pointer to the applet ID in memory
  */
 // @ts-ignore
-@external("env", "get_contract_id")
-declare function getContractId(): i32;
+@external("env", "get_applet_id")
+declare function getAppletId(): i32;
 
 /**
- * External function: Gets the ledger contract ID.
+ * External function: Gets the ledger applet ID.
  * 
- * @returns A pointer to the ledger contract ID in memory
+ * @returns A pointer to the ledger applet ID in memory
  */
 // @ts-ignore
-@external("env", "get_ledger_contract_id")
-declare function getLedgerContractId(): i32;
+@external("env", "get_ledger_applet_id")
+declare function getLedgerAppletId(): i32;
 
 /**
- * External function: Sets both the contract state and result.
+ * External function: Sets both the applet state and result.
  * 
  * @param ptr - A pointer to the serialized state and result as an ArrayBuffer
  */
@@ -129,7 +129,7 @@ declare function getLedgerContractId(): i32;
 declare function setStateAndResult(ptr: ArrayBuffer): void;
 
 /**
- * External function: Sets the contract state.
+ * External function: Sets the applet state.
  * 
  * @param state - The serialized state as an ArrayBuffer
  */
@@ -147,14 +147,14 @@ declare function setState(state: ArrayBuffer): void;
 declare function setResult(result: ArrayBuffer): void;
 
 /**
- * External function: Calls another contract method.
+ * External function: Calls another applet method.
  * 
  * @param args - The serialized call arguments as an ArrayBuffer
  * @returns A pointer to the result in memory, or an error code
  */
 // @ts-ignore
-@external("env", "call_contract")
-declare function callContract(args: ArrayBuffer): i32;
+@external("env", "call_applet")
+declare function callApplet(args: ArrayBuffer): i32;
 
 /**
  * External function: Logs a debug message.
@@ -166,11 +166,11 @@ declare function callContract(args: ArrayBuffer): i32;
 declare function debugLog(log: ArrayBuffer): void;
 
 /**
- * Arguments for cross-contract calls.
+ * Arguments for cross-applet calls.
  */
 @json
-class CrossContractCallArgs {
-  /** The contract ID to call */
+class CrossAppletCallArgs {
+  /** The applet ID to call */
   id: string;
   /** The method name to call */
   method_name: string;
@@ -178,9 +178,9 @@ class CrossContractCallArgs {
   method_args: string;
 
   /**
-   * Creates a new CrossContractCallArgs instance.
+   * Creates a new CrossAppletCallArgs instance.
    * 
-   * @param id - The contract ID to call
+   * @param id - The applet ID to call
    * @param method_name - The method name to call
    * @param method_args - The serialized method arguments
    */
@@ -372,14 +372,14 @@ export class Memory {
 
 /**
  * Runtime class for interacting with the Weil runtime environment.
- * Provides methods for accessing state, arguments, contract information, and making cross-contract calls.
+ * Provides methods for accessing state, arguments, applet information, and making cross-applet calls.
  */
 export class Runtime {
   /**
-   * Gets the current contract state.
+   * Gets the current applet state.
    * 
    * @template T - The type of the state
-   * @returns The deserialized contract state
+   * @returns The deserialized applet state
    */
   static state<T>(): T {
     let ptr = getStateAndArgs();
@@ -404,7 +404,7 @@ export class Runtime {
   }
 
   /**
-   * Gets both the contract state and method arguments as a tuple.
+   * Gets both the applet state and method arguments as a tuple.
    * 
    * @template T - The type of the state
    * @template U - The type of the arguments
@@ -426,12 +426,12 @@ export class Runtime {
   }
 
   /**
-   * Gets the current contract ID.
+   * Gets the current applet ID.
    * 
-   * @returns The contract ID as a string
+   * @returns The applet ID as a string
    */
-  static contractId(): string {
-    let ptr = getContractId();
+  static appletId(): string {
+    let ptr = getAppletId();
     return readStringFromMemory(ptr).tryValue();
   }
 
@@ -446,27 +446,27 @@ export class Runtime {
   }
 
   /**
-   * Calls a method on another contract.
+   * Calls a method on another applet.
    * 
-   * @template R - The return type of the contract method
-   * @param contractId - The ID of the contract to call
+   * @template R - The return type of the applet method
+   * @param appletId - The ID of the applet to call
    * @param methodName - The name of the method to call
    * @param methodArgs - The serialized method arguments, or null for no arguments
    * @returns A Result containing the return value or an error
    */
-  static callContract<R>(
-    contractId: string,
+  static callApplet<R>(
+    appletId: string,
     methodName: string,
     methodArgs: string | null = null
   ): Result<Box<R>, WeilError> {
-    const args = new CrossContractCallArgs(
-      contractId,
+    const args = new CrossAppletCallArgs(
+      appletId,
       methodName,
       methodArgs != null ? methodArgs : "{}"
     );
 
-    const argsBuf: Uint8Array = getLengthPrefixedBytesFromResult(Result.Ok<CrossContractCallArgs, WeilError>(args));
-    const resultPtr = callContract(argsBuf.buffer);
+    const argsBuf: Uint8Array = getLengthPrefixedBytesFromResult(Result.Ok<CrossAppletCallArgs, WeilError>(args));
+    const resultPtr = callApplet(argsBuf.buffer);
     const serializedResult = readStringFromMemory(resultPtr);
 
 
@@ -479,8 +479,8 @@ export class Runtime {
       const originalError = serializedResult.tryError()
 
       return Result.Err<Box<R>, WeilError>(
-        WeilError.CrossContractCallResultDeserializationError({
-          contract_id: contractId,
+        WeilError.CrossAppletCallResultDeserializationError({
+          applet_id: appletId,
           method_name: methodName,
           err_msg: originalError.type
         })
@@ -489,12 +489,12 @@ export class Runtime {
   }
 
   /**
-   * Gets the ledger contract ID.
+   * Gets the ledger applet ID.
    * 
-   * @returns The ledger contract ID as a string
+   * @returns The ledger applet ID as a string
    */
-  static ledgerContractId(): string {
-    let ptr = getLedgerContractId();
+  static ledgerAppletId(): string {
+    let ptr = getLedgerAppletId();
     return readStringFromMemory(ptr).tryValue()
   }
 
@@ -519,7 +519,7 @@ export class Runtime {
   }
 
   /**
-   * Sets the contract state.
+   * Sets the applet state.
    * 
    * @template T - The type of the state
    * @param state - The state to set
@@ -530,7 +530,7 @@ export class Runtime {
   }
 
   /**
-   * Sets an error result for the contract method.
+   * Sets an error result for the applet method.
    * 
    * @template T - The error type (must extend JsonSerializable)
    * @param error - The error to set as the result
@@ -544,7 +544,7 @@ export class Runtime {
   }
 
   /**
-   * Sets a successful result for the contract method.
+   * Sets a successful result for the applet method.
    * 
    * @template T - The type of the result
    * @param result - The result value to set
@@ -561,7 +561,7 @@ export class Runtime {
   }
 
   /**
-   * Sets the result for the contract method from a Result type.
+   * Sets the result for the applet method from a Result type.
    * NOTE: This method may panic in some cases.
    * 
    * @template T - The type of the success value
@@ -587,7 +587,7 @@ export class Runtime {
   // }
 
   /**
-   * Sets both the contract state and a successful result.
+   * Sets both the applet state and a successful result.
    * 
    * @template T - The type of the state
    * @template U - The type of the result value
@@ -602,7 +602,7 @@ export class Runtime {
   }
 
   /**
-   * Sets both the contract state and an error result.
+   * Sets both the applet state and an error result.
    * 
    * @param error - The error to set as the result
    */
@@ -614,7 +614,7 @@ export class Runtime {
   }
 
   /**
-   * Sets both the contract state and result from a Result type.
+   * Sets both the applet state and result from a Result type.
    * 
    * @template T - The type of the state
    * @template U - The type of the result value

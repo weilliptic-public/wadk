@@ -1,6 +1,6 @@
 package com.weilliptic.weilwallet.adk;
 
-import com.weilliptic.weilwallet.ContractId;
+import com.weilliptic.weilwallet.AppletId;
 import com.weilliptic.weilwallet.Wallet;
 import com.weilliptic.weilwallet.AuthSigner;
 import com.weilliptic.weilwallet.WeilClient;
@@ -142,14 +142,14 @@ public final class WeilIdentity implements AutoCloseable {
      */
     public WeilResult invoke(Call call) throws IOException, InterruptedException {
         Objects.requireNonNull(call, "call");
-        ContractId contractId = call.applet().resolve(sentinelHost, address());
+        AppletId appletId = call.applet().resolve(sentinelHost, address());
         TransactionResult txn = client().execute(
-            contractId,
+            appletId,
             call.method(),
             call.argsJson(),
             call.hideArgs(),
             call.fireAndForget());
-        return new WeilResult(call, contractId, txn);
+        return new WeilResult(call, appletId, txn);
     }
 
     /** Write a log entry to the systemic auditor applet under this identity. */

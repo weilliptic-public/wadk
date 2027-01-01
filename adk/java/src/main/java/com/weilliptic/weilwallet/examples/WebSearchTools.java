@@ -4,7 +4,7 @@ import com.google.adk.tools.Annotations.Schema;
 import com.google.adk.tools.FunctionTool;
 import com.google.adk.utils.ComponentRegistry;
 
-import com.weilliptic.weilwallet.ContractId;
+import com.weilliptic.weilwallet.AppletId;
 import com.weilliptic.weilwallet.adk.Applet;
 import com.weilliptic.weilwallet.adk.Call;
 import com.weilliptic.weilwallet.adk.Weil;
@@ -24,7 +24,7 @@ import java.util.Map;
  *
  * <p>The applet is the systemic {@code websearch::weil}, the one every
  * agent searches through whatever its organisation, as in the Go SDK.
- * WEIL_SEARCH_APPLET names another, by service name or contract address. The
+ * WEIL_SEARCH_APPLET names another, by service name or applet address. The
  * call is signed by this agent's wallet ({@link Weil#identity()}); the
  * permission check, on {@link #SEARCH_SERVICE}, is of this agent's own wallet.</p>
  *
@@ -81,7 +81,7 @@ public final class WebSearchTools {
     }
 
     /**
-     * The applet WEIL_SEARCH_APPLET names, by service name or contract
+     * The applet WEIL_SEARCH_APPLET names, by service name or applet
      * address, or else {@link #SEARCH_APPLET}.
      */
     static Applet searchApplet() {
@@ -95,7 +95,7 @@ public final class WebSearchTools {
     static Applet applet(String nameOrAddress) {
         return nameOrAddress.contains("::")
             ? Applet.byName(nameOrAddress)
-            : Applet.byId(new ContractId(nameOrAddress));
+            : Applet.byId(new AppletId(nameOrAddress));
     }
 
     /** Register the tool for YAML agents as {@code weil.web_search}. */

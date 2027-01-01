@@ -1,7 +1,7 @@
 //! # `WeilType`: Persistable value trait and blanket impls
 //!
 //! This module defines [`WeilType`], the core marker/constraint used for values that
-//! are eligible to be **persisted efficiently** (e.g., contract state) within the
+//! are eligible to be **persisted efficiently** (e.g., applet state) within the
 //! Weil runtime. It requires `Serialize + DeserializeOwned` to guarantee stable,
 //! unambiguous (de)serialization across the WASM boundary and storage layers.
 //!
@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::config::Secrets;
 
-/// Primary trait for any object that must be persisted efficiently (e.g., contract state).
+/// Primary trait for any object that must be persisted efficiently (e.g., applet state).
 ///
 /// Types implementing this trait must be serializable and deserializable without
 /// lifetime ties (hence `DeserializeOwned`). Implementors should ensure forward-

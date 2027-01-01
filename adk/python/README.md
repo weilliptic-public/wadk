@@ -45,7 +45,7 @@ pip3 install ./weil_ai
 
 ## `weil_wallet`
 
-Core SDK for signing and submitting transactions to WeilChain smart contracts.
+Core SDK for signing and submitting transactions to WeilChain applets.
 
 ### Private key wallets
 
@@ -89,22 +89,22 @@ mnemonic_wallet.store_wallet("my_wallet.wc")
 mnemonic_wallet = load_wallet("my_wallet.wc")
 ```
 
-### Executing contract methods
+### Executing applet methods
 
-`WeilClient` is an async context manager that signs and submits transactions to a smart contract applet.
+`WeilClient` is an async context manager that signs and submits transactions to an applet.
 
 ```python
 import asyncio
-from weil_wallet import PrivateKey, Wallet, WeilClient, ContractId
+from weil_wallet import PrivateKey, Wallet, WeilClient, AppletId
 
 async def main():
     pk = PrivateKey.from_file("private_key.wc")
     wallet = Wallet(pk)
-    contract_id = ContractId("aaaaaayvitmkip5jdz524cnavebftb5prmgjv32eq5ppvpaxdwgu2knxmu")
+    applet_id = AppletId("aaaaaayvitmkip5jdz524cnavebftb5prmgjv32eq5ppvpaxdwgu2knxmu")
 
     async with WeilClient(wallet) as client:
         result = await client.execute(
-            contract_id,
+            applet_id,
             method_name="audit",
             method_args='{"log": "hello from python"}',
             should_hide_args=True,
@@ -119,7 +119,7 @@ asyncio.run(main())
 
 | Parameter          | Type         | Description                                   |
 | ------------------ | ------------ | --------------------------------------------- |
-| `contract_id`      | `ContractId` | Target applet address                         |
+| `applet_id`        | `AppletId`   | Target applet address                         |
 | `method_name`      | `str`        | Exported method to call                       |
 | `method_args`      | `str`        | JSON-encoded arguments                        |
 | `should_hide_args` | `bool`       | Hide args on-chain                            |
@@ -129,7 +129,7 @@ asyncio.run(main())
 
 ```python
 async with WeilClient(wallet) as client:
-    stream = await client.execute_with_streaming(contract_id, "my_method", '{}')
+    stream = await client.execute_with_streaming(applet_id, "my_method", '{}')
     async for chunk in stream:
         print(chunk)
 ```
@@ -147,12 +147,12 @@ async with WeilClient(wallet) as client:
         ...
 ```
 
-### Binding a client to a single contract
+### Binding a client to a single applet
 
 ```python
 async with WeilClient(wallet) as client:
-    contract_client = client.to_contract_client(contract_id)
-    result = await contract_client.execute("my_method", '{"key": "value"}')
+    applet_client = client.to_applet_client(applet_id)
+    result = await applet_client.execute("my_method", '{"key": "value"}')
 ```
 
 ### API reference
@@ -162,8 +162,8 @@ async with WeilClient(wallet) as client:
 | `PrivateKey`         | Load a hex-encoded private key from a file or string                |
 | `Wallet`             | secp256k1 signing wallet; produces 64-byte compact signatures       |
 | `WeilClient`         | Async client; manages HTTP connection and concurrency (default: 64) |
-| `WeilContractClient` | Per-contract client returned by `client.to_contract_client()`       |
-| `ContractId`         | Base32 RFC 4648 contract address with shard-routing support         |
+| `WeilAppletClient`   | Per-applet client returned by `client.to_applet_client()`           |
+| `AppletId`           | Base32 RFC 4648 applet address with shard-routing support           |
 | `MnemonicWallet`     | BIP39/BIP32 hierarchical wallet                                     |
 | `WalletAccount`      | Single derived account (private key, public key, address)           |
 | `create_wallet`      | Generate or restore a `MnemonicWallet`                              |
@@ -327,7 +327,7 @@ async def call_tool(name: str, arguments: dict):
 
 | File                                  | Description                                           |
 | ------------------------------------- | ----------------------------------------------------- |
-| `examples/wallet/contract_call.py`    | Basic wallet setup and contract execution             |
+| `examples/wallet/applet_call.py`      | Basic wallet setup and applet execution               |
 | `examples/wallet/derived_accounts.py` | Mnemonic wallet derivation and account usage          |
 | `examples/langchain/basic_agent.py`   | LangChain agent wrapped with `@weil_ai.agent`         |
 | `examples/mcp/claude_audit_server.py` | Stdio MCP server with on-chain audit logging          |

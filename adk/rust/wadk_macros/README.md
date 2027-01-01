@@ -1,7 +1,7 @@
 # wadk-macros
 
 Procedural macros for [`wadk`](https://crates.io/crates/wadk), the WeilChain
-SDK: `#[smart_contract]`, `#[query]`, `#[mutate]`, `#[constructor]`, `#[xpod]`,
+SDK: `#[applet]`, `#[query]`, `#[mutate]`, `#[constructor]`, `#[xpod]`,
 `#[callback]`, `#[event]`, `#[secured_user]`, `#[secured_admin]`,
 `#[tenancy_user]`, `#[tenancy_admin]` and `#[derive(WeilType)]`.
 

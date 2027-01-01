@@ -25,7 +25,7 @@ impl PlatformApi {
         );
 
         let mut request = client
-            .post(format!("{}/contracts/execute_smartcontract", sentinel_host))
+            .post(format!("{}/applets/execute_applet", sentinel_host))
             .multipart(form);
 
         if is_non_blocking {

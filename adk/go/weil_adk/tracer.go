@@ -52,8 +52,9 @@ type TraceConfig struct {
 //   - after each tool call, build_trace(trace_id, event), where event is a
 //     TraceNode of type "tool_call" whose content is the JSON {"args",
 //     "result", "tool"}, with the result the model receives;
-//   - when the run ends, index_trace(trace_id), then the trace the run kept
-//     in memory as it sent its nodes, {"trace_id", "root", "trace": [nodes]},
+//   - when the run ends, embed_trace(trace_id), which returns the embedding of
+//     each chunk of the trace's text, and index_trace(trace_id, vectors) with
+//     what it returned; then the trace the run kept in memory as it sent its nodes, {"trace_id", "root", "trace": [nodes]},
 //     is published to Topic, with no get_trace to read it back.
 //
 // The nodes form a graph, as in the Python SDK: each tool call's parent is
@@ -542,8 +543,7 @@ func (t *tracer) finish(ev *Event) <-chan struct{} {
 		// lost after it is accepted. A trace whose add_trace failed is not
 		// on the applet to index, but its copy is still published.
 		if !run.broken.Load() {
-			if _, err := t.invoke(ctx, run, Call{Applet: run.tracer, Method: "index_trace",
-				Args: pyArgs(traceIDArgs{run.id})}); err != nil {
+			if err := t.index(ctx, run); err != nil {
 				t.report(&report, err)
 			}
 		}
@@ -571,6 +571,65 @@ func (t *tracer) finish(ev *Event) <-chan struct{} {
 	return done
 }
 
+// Embedding and indexing a finished trace, while its last writes settle.
+const (
+	indexAttempts     = 5
+	reindexFirstDelay = 200 * time.Millisecond
+)
+
+// index makes the run's stored trace searchable. The query that embeds it can
+// be answered from state slightly behind the trace's last writes; index_trace
+// refuses vectors that miss them, and the trace is then embedded again.
+func (t *tracer) index(ctx context.Context, run *traceRun) error {
+	delay := reindexFirstDelay
+	for attempt := 1; ; attempt++ {
+		err := t.indexOnce(ctx, run)
+		if err == nil || attempt == indexAttempts || !embeddedTooEarly(err) {
+			return err
+		}
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+			return err
+		}
+		delay *= 2
+	}
+}
+
+// embeddedTooEarly reports whether indexing failed only because the trace's
+// writes had not landed.
+func embeddedTooEarly(err error) bool {
+	return strings.Contains(err.Error(), "changed since it was embedded") ||
+		strings.Contains(err.Error(), "Trace not found")
+}
+
+// indexOnce embeds the trace and stores the vectors. The platform refuses to
+// embed text inside a mutation, so embed_trace, a query, returns the vectors
+// and index_trace stores them, passed on byte for byte.
+func (t *tracer) indexOnce(ctx context.Context, run *traceRun) error {
+	res, err := t.invoke(ctx, run, Call{Applet: run.tracer, Method: "embed_trace",
+		Args: pyArgs(traceIDArgs{run.id})})
+	if err != nil {
+		return err
+	}
+	var vectors []json.RawMessage
+	if err := res.Decode(&vectors); err != nil {
+		return fmt.Errorf("embed_trace: %w", err)
+	}
+	if len(vectors) == 0 {
+		return nil
+	}
+	res, err = t.invoke(ctx, run, Call{Applet: run.tracer, Method: "index_trace",
+		Args: indexTraceArgs{run.id, vectors}})
+	if err != nil {
+		return err
+	}
+	if err := res.Decode(nil); err != nil {
+		return fmt.Errorf("index_trace: %w", err)
+	}
+	return nil
+}
+
 // localTrace is the trace a run publishes: its root and every node, as the
 // Python SDK's local_trace_payload.
 type localTrace struct {
@@ -582,9 +641,8 @@ type localTrace struct {
 func (t *tracer) invoke(ctx context.Context, run *traceRun, call Call) (*Result, error) {
 	// Trace calls are resent until accepted, like audit entries, so a
 	// congested platform delays a trace rather than breaking it. Each is
-	// safe to resend: the tracer applet stores an event id once and never
-	// lets add_trace replace a stored trace; index_trace only reads; a
-	// resent publish carries the same transaction ID.
+	// safe to resend, as a resend carries the same transaction ID; index_trace
+	// also stores each vector under the same id again.
 	call.Retry = client.DurableRetry
 	return t.p.opts.dispatcher.invoke(ctx, run.identity, call)
 }
@@ -611,6 +669,11 @@ func (t *tracer) submit(ev *Event, run *traceRun, fn func(context.Context) error
 
 type traceIDArgs struct {
 	TraceID string `json:"trace_id"`
+}
+
+type indexTraceArgs struct {
+	TraceID string            `json:"trace_id"`
+	Vectors []json.RawMessage `json:"vectors"`
 }
 
 // pyArgs encodes an applet call's arguments as the Python SDK's

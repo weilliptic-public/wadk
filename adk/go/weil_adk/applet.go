@@ -13,16 +13,16 @@ const SystemicDomain = "weil"
 // Auditor is the systemic auditor applet ("auditor::weil").
 var Auditor = Systemic("auditor")
 
-// Applet identifies an applet either by contract address or by service name.
+// Applet identifies an applet either by applet address or by service name.
 // The zero value is invalid.
 type Applet struct {
 	id   string
 	name string
 }
 
-// AppletID refers to an applet by its contract address.
-func AppletID(contractID string) Applet {
-	return Applet{id: contractID}
+// AppletID refers to an applet by its applet address.
+func AppletID(appletID string) Applet {
+	return Applet{id: appletID}
 }
 
 // AppletName refers to an applet by its service name, "<applet>::<domain>",
@@ -37,7 +37,7 @@ func Systemic(name string) Applet {
 	return AppletName(name + "::" + SystemicDomain)
 }
 
-// ID returns the contract address, or "" for a name reference.
+// ID returns the applet address, or "" for a name reference.
 func (a Applet) ID() string { return a.id }
 
 // Name returns the service name, or "" for an address reference.
@@ -53,7 +53,7 @@ func (a Applet) String() string {
 	return a.name
 }
 
-// Resolve returns the applet's contract address. Name lookups are cached per
+// Resolve returns the applet's address. Name lookups are cached per
 // account by the client.
 func (a Applet) Resolve(ctx context.Context, c *client.WeilClient) (string, error) {
 	switch {

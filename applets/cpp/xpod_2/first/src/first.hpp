@@ -1,12 +1,12 @@
-#ifndef FIRST_CONTRACT_HPP
-#define FIRST_CONTRACT_HPP
+#ifndef FIRST_APPLET_HPP
+#define FIRST_APPLET_HPP
 
 #include "weilsdk/runtime.h"
 #include <string>
 #include "weilsdk/collections/map.hpp"
 
 
-namespace weilcontracts{
+namespace weilapplets{
 
     class First{
         public:
@@ -32,14 +32,14 @@ namespace weilcontracts{
                 else return {1,0};
             }
 
-            void set_list_in_second(std::string contract_id, std::string id, int val){
+            void set_list_in_second(std::string applet_id, std::string id, int val){
                 nlohmann::json j;
                 j["id"] = id;
                 j["val"]= val;
                 std::string serialized_args = j.dump();
 
-                std::pair<bool, std::string> result = weilsdk::Runtime::callXpodContract(
-                    contract_id,
+                std::pair<bool, std::string> result = weilsdk::Runtime::callXpodApplet(
+                    applet_id,
                     "set_val",
                     serialized_args
                 );

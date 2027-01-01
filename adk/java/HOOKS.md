@@ -53,7 +53,7 @@ returns early before any work is done.
 | Type | What it is |
 |---|---|
 | `WeilIdentity` | Use `fromWalletFile(path)` for a local wallet or `fromIdentity(identity, secretKey)` for an Agent Registry wallet. You can pass an `AuthSigner` in place of the secret key. The agent authenticates the wallet lookup and each signing request. Sentinel signs the transactions. `Weil.identity()` loads the configuration from the environment. |
-| `Applet` | Which contract to talk to: `Applet.byId(contractId)`, `Applet.byName("counter::acme")`, or `Applet.systemic("auditor")` |
+| `Applet` | Which applet to talk to: `Applet.byId(appletId)`, `Applet.byName("counter::acme")`, or `Applet.systemic("auditor")` |
 | `Call` | One method invocation: `Call.to(Applet.systemic("wusd"), "balance_for").args(Map.of("addr", identity.address())).build()` |
 | `Hook` | A point in a run an action can attach to (§3) |
 | `WeilAction` | What you write: *when* (hooks, optional filter), *what* (build a `Call` from the event), and *how* (blocking or not, failing open or closed) |
@@ -94,7 +94,7 @@ user message arrives
  ├─ AFTER_AGENT ......... afterAgentCallback          ◄ audit
  │
  └─ AFTER_RUN ........... afterRunCallback            ◄ audit (then, with a queued dispatcher, wait ≤60 s for it to drain)
-                          ◄ trace: get_trace, index_trace, publish the trace → publisher::<org> / "audits"
+                          ◄ trace: embed_trace, index_trace, publish the trace → publisher::<org> / "audits"
                           (or RUN_ERROR if the run failed; AFTER_RUN then does not fire)
 ```
 
@@ -220,7 +220,7 @@ last tool that finished.
 | Each tool | `BEFORE_TOOL`, then `AFTER_TOOL` | a node id and parent before it runs, keyed by ADK's function call id; after, `build_trace(trace_id, event)` with `event_type` `tool_call` and `content` `{"args", "result", "tool", "agent", "wallet"}` as Python's `json.dumps(sort_keys=True)` writes it; `agent` and `wallet` say which agent took the step. The arguments carry `"_weil": {"framework": "adk", "tool_call_id": ...}`. A refused tool's refusal is its result |
 | Sub-agent behind an `AgentTool` | its run's `USER_MESSAGE` | `build_trace` with a `subtrace` node, `{"root": request}`, under the tool call that started it; its tools follow that node in the caller's trace, and its run publishes nothing of its own |
 | Agent served over A2A, called by `Weil.remoteTool` or handed over to by `Weil.remoteAgent` | its run's `USER_MESSAGE` | the caller sends its trace id and the tool call's node (for a hand-over, its `remote_agent` node: decided on `BEFORE_AGENT` after the transfer, and written on `AFTER_AGENT` with the remote agent's reply as `result`) as `weil_trace` in the signed message's metadata (the Python SDK sends and reads the same field). The server copies it from the verified message into the run, which adds a `subtrace` node, `{"root": request, "wallet": <served agent>}`, under that node, signed by the served agent; no `add_trace`, and nothing indexed or published: the caller does that once, for the whole tree. Without it, or malformed, the run keeps a trace of its own |
-| End | `AFTER_RUN` (or `RUN_ERROR`) | `index_trace` for similarity search, then `get_trace`, which reads the trace back from the applet through Sentinel, and what it returns published to `publisher::<org>` on topic `audits`; both on the background worker, so the agent does not wait |
+| End | `AFTER_RUN` (or `RUN_ERROR`) | `embed_trace`, which returns the embedding of each chunk of the trace's text, and `index_trace` with what it returned, for similarity search; then the copy kept in memory published to `publisher::<org>` on topic `audits`; both on the background worker, so the agent does not wait |
 
 | | |
 |---|---|
@@ -412,7 +412,7 @@ parallel, checks primes, writes memory, and answers.
 | 14… | memory writes | one `before_tool` / `after_tool` pair each | `build_trace` each |
 | … | `AFTER_MODEL` | `response: "You rolled 4 and 7 … 7 is prime"` | — |
 | … | `AFTER_AGENT` | `after_agent` | — |
-| last | `AFTER_RUN` | `after_run` | `get_trace`, `index_trace`; the whole trace published to `audits` |
+| last | `AFTER_RUN` | `after_run` | `embed_trace`, `index_trace`; the whole trace published to `audits` |
 
 Every record carries `wallet` = the agent's address and the same
 `invocation` id, so one question's records can be grouped. The exact number of

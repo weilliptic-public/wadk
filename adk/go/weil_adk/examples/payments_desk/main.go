@@ -173,7 +173,7 @@ func main() {
 	r := devnet.NewRunner("payments-desk", root, runner.PluginConfig{Plugins: []*plugin.Plugin{p}})
 	devnet.Must(devnet.Run(ctx, r, "desk-session", fmt.Sprintf(`Vendor applications:
 - Acme Supplies (address %s): office supplies wholesaler, 14 years trading, audited accounts, references checked.
-- Globex Corp (address %s): cloud hosting provider, public company, existing contract renewed annually.
+- Globex Corp (address %s): cloud hosting provider, public company, existing applet renewed annually.
 - ShellCo Ltd (address %s): incorporated 2 days ago in an undisclosed jurisdiction, no references, insists on prepayment in full.
 
 Invoices to pay:

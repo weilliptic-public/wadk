@@ -7,7 +7,7 @@ import (
 	"github.com/weilliptic-public/wadk/adk/go/weil_go/runtime"
 )
 
-// WeilMap is a key-value map collection that can be persisted to the contract's state tree.
+// WeilMap is a key-value map collection that can be persisted to the applet's state tree.
 // It supports generic key types (must be comparable) and value types.
 type WeilMap[K comparable, V any] struct {
 	StateId WeilId `json:"state_id"`

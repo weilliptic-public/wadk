@@ -96,6 +96,22 @@ impl std::fmt::Debug for RequestBuilder {
 }
 
 impl RequestBuilder {
+    /// The request [`RequestBuilder::send`] makes, or the error it reports if
+    /// building the request failed. For `__private::http`.
+    pub(crate) fn into_outcall_request(self) -> Result<OutcallRequest, anyhow::Error> {
+        if let Some(err) = self.error {
+            return Err(anyhow::Error::msg(err));
+        }
+
+        Ok(OutcallRequest {
+            url: self.url,
+            method: self.method.to_string(),
+            headers: self.headers,
+            body: self.body,
+            query_params: self.query_params,
+        })
+    }
+
     /// Add a set of Headers to the existing ones on this `RequestBuilder`.
     /// The headers will be merged in to any already set.
     pub fn headers(mut self, headers: HashMap<String, String>) -> RequestBuilder {

@@ -6,27 +6,19 @@ to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.1.2]
+## [0.2.0]
 
-### Fixed
-- The documentation builds on docs.rs again. It is now built for the host with
-  every feature on, because `wallet` does not compile for wasm32.
+`wadk` brings the runtime, the macros, the token and key-management helpers
+and the wallet client together into one SDK for writing applets and calling
+them from native clients.
 
-## [0.1.0]
-
-First release. `wadk` combines the `weil-rs`, `weil-macros`,
-`weil-contracts` and `weil-wallet` 0.1.1 crates into one crate; their history
-is in the
-[repository](https://github.com/weilliptic-public/wadk/tree/main/adk/rust).
-
-### Changed
-- `weil_rs::…` is now `wadk::…`, `weil_macros::…` is `wadk::macros::…`,
-  `weil_contracts::…` is `wadk::contracts::…` and `weil_wallet::…` is
-  `wadk::wallet::…`.
-- The wallet client is behind the `wallet` feature, so applets built for
-  wasm32 do not pull in `tokio`, `reqwest` or `k256`.
-- The proc macros live in `wadk-macros`, used only through `wadk::macros`.
-- The applet helpers from `wadk-utils` are part of `wadk`, so applets need no
-  other SDK dependency: `basicutils::subgroup_key` and `claim::AttestInfo` are
-  new, and `wadk_utils::mcp::common::cleanse_input_string` is
-  `wadk::utils::cleanse_input_string`.
+### Added
+- The applet macros in `wadk::macros`: `#[applet]`, `#[query]`, `#[mutate]`,
+  `#[constructor]`, `#[xpod]`, `#[callback]`, `#[event]`, `#[secured_*]`,
+  `#[tenancy_*]` and `#[derive(WeilType)]`.
+- `wadk::weil_applets`: reference fungible and non-fungible tokens and
+  WRC-734 key management.
+- The native client in `wadk::wallet`, behind the `wallet` feature, so
+  applets built for wasm32 don't pull in `tokio`, `reqwest` or `k256`.
+- The applet helpers previously in `wadk-utils`: `basicutils`, `idempod`,
+  `utils::cleanse_input_string` and the JSON-RPC types.

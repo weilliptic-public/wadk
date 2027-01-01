@@ -9,7 +9,7 @@ import (
 
 	"github.com/weilliptic-public/wadk/adk/go/weil_go/types"
 	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/api"
-	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/contract"
+	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/applet"
 	"github.com/weilliptic-public/wadk/adk/go/weil_wallet/transaction"
 )
 
@@ -46,7 +46,7 @@ func (w *WeilClient) Sentinel() *Sentinel {
 // Host returns the Sentinel base URL.
 func (s *Sentinel) Host() string { return s.host }
 
-// ResolveApplet resolves an applet's service name to its contract address.
+// ResolveApplet resolves an applet's service name to its applet address.
 // walletAddress, when set, pins resolution to that wallet's home pod (see
 // WeilClient.ResolveApplet).
 func (s *Sentinel) ResolveApplet(ctx context.Context, svcName, walletAddress string) (string, error) {
@@ -70,7 +70,7 @@ func (s *Sentinel) ResolveApplet(ctx context.Context, svcName, walletAddress str
 // queries that change no state without authorization; this is how the
 // secured checks ask key_has_purpose. args is JSON-encoded unless it is
 // already a string.
-func (s *Sentinel) Query(ctx context.Context, contractID, method string, args any, from string) (*transaction.TransactionResult, error) {
+func (s *Sentinel) Query(ctx context.Context, appletID, method string, args any, from string) (*transaction.TransactionResult, error) {
 	var argsJSON string
 	switch v := args.(type) {
 	case string:
@@ -82,7 +82,7 @@ func (s *Sentinel) Query(ctx context.Context, contractID, method string, args an
 		}
 		argsJSON = string(b)
 	}
-	podCounter, err := contract.PodCounter(contractID)
+	podCounter, err := applet.PodCounter(appletID)
 	if err != nil {
 		return nil, err
 	}
@@ -92,11 +92,11 @@ func (s *Sentinel) Query(ctx context.Context, contractID, method string, args an
 			podCounter, header.Salt, nil),
 		Verifier: &api.Verifier{Ty: "DefaultVerifier"},
 		UserTxn: &api.UserTransaction{
-			Ty:                 "SmartContractExecutor",
-			ContractAddress:    contractID,
-			ContractMethod:     method,
-			ContractInputBytes: types.NewSomeOption(&argsJSON),
-			ShouldHideArgs:     true,
+			Ty:               "AppletExecutor",
+			AppletAddress:    appletID,
+			AppletMethod:     method,
+			AppletInputBytes: types.NewSomeOption(&argsJSON),
+			ShouldHideArgs:   true,
 		},
 	}}
 	return api.SubmitTransaction(ctx, s.httpClient, s.host, payload, false)

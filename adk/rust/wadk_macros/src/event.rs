@@ -117,7 +117,7 @@ pub fn impl_event_macro(
                 // the normal case after the first event, so its result is not
                 // an error here; a genuinely unreachable publisher surfaces
                 // from `emit` instead.
-                let _ = ::wadk::runtime::Runtime::call_contract::<()>(
+                let _ = ::wadk::runtime::Runtime::call_applet::<()>(
                     __weil_publisher_address.clone(),
                     "create_topic".to_string(),
                     Some(create_topic_payload),
@@ -165,7 +165,7 @@ pub fn impl_event_macro(
                 let publish_payload = ::wadk::__private::serde_json::to_string(&publish_args)
                     .map_err(|err| err.to_string())?;
 
-                let receipt = ::wadk::runtime::Runtime::call_contract::<::wadk::__private::serde_json::Value>(
+                let receipt = ::wadk::runtime::Runtime::call_applet::<::wadk::__private::serde_json::Value>(
                     self.publisher_address.clone(),
                     "publish".to_string(),
                     Some(publish_payload),

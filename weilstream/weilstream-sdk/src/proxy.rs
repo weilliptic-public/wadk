@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
-use weil_rs::errors::WeilError;
-use weil_wallet::{
-    AuthSigner, WeilClient, WeilContractClient,
-    contract::ContractId,
+use wadk::errors::WeilError;
+use wadk::wallet::{
+    AuthSigner, WeilClient, WeilAppletClient,
+    applet::AppletId,
     transaction::{TransactionResult, TransactionStatus},
     wallet::Wallet,
 };
@@ -79,20 +79,20 @@ fn settled_body(resp: TransactionResult) -> Result<String, anyhow::Error> {
 }
 
 pub(crate) struct WeilStreamConsumerClient {
-    client: WeilContractClient,
+    client: WeilAppletClient,
     is_remote: bool,
 }
 
 impl WeilStreamConsumerClient {
-    pub fn new(contract_id: ContractId, wallet: Wallet) -> Result<Self, anyhow::Error> {
+    pub fn new(applet_id: AppletId, wallet: Wallet) -> Result<Self, anyhow::Error> {
         Ok(WeilStreamConsumerClient {
-            client: WeilClient::new(wallet, None)?.to_contract_client(contract_id),
+            client: WeilClient::new(wallet, None)?.to_applet_client(applet_id),
             is_remote: false,
         })
     }
 
     pub async fn from_identity(
-        contract_id: ContractId,
+        applet_id: AppletId,
         identity: String,
         auth_signer: impl AuthSigner,
         sentinel_host: Option<String>,
@@ -100,7 +100,7 @@ impl WeilStreamConsumerClient {
         Ok(WeilStreamConsumerClient {
             client: WeilClient::from_identity(&identity, auth_signer, None, sentinel_host)
                 .await?
-                .to_contract_client(contract_id),
+                .to_applet_client(applet_id),
             is_remote: true,
         })
     }
@@ -341,20 +341,20 @@ pub struct TopicInfo {
 }
 
 pub(crate) struct WeilStreamPublisherClient {
-    client: WeilContractClient,
+    client: WeilAppletClient,
     is_remote: bool,
 }
 
 impl WeilStreamPublisherClient {
-    pub fn new(contract_id: ContractId, wallet: Wallet) -> Result<Self, anyhow::Error> {
+    pub fn new(applet_id: AppletId, wallet: Wallet) -> Result<Self, anyhow::Error> {
         Ok(WeilStreamPublisherClient {
-            client: WeilClient::new(wallet, None)?.to_contract_client(contract_id),
+            client: WeilClient::new(wallet, None)?.to_applet_client(applet_id),
             is_remote: false,
         })
     }
 
     pub async fn from_identity(
-        contract_id: ContractId,
+        applet_id: AppletId,
         identity: String,
         auth_signer: impl AuthSigner,
         sentinel_host: Option<String>,
@@ -362,7 +362,7 @@ impl WeilStreamPublisherClient {
         Ok(WeilStreamPublisherClient {
             client: WeilClient::from_identity(&identity, auth_signer, None, sentinel_host)
                 .await?
-                .to_contract_client(contract_id),
+                .to_applet_client(applet_id),
             is_remote: true,
         })
     }

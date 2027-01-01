@@ -25,7 +25,7 @@ type HTTPError struct {
 }
 
 func (e *HTTPError) Error() string {
-	if e.Endpoint == "execute_smartcontract" {
+	if e.Endpoint == "execute_applet" {
 		// The same wording as the other Weil SDKs.
 		return fmt.Sprintf("failed to submit the transaction: HTTP %d %s", e.StatusCode, e.Body)
 	}
@@ -49,7 +49,7 @@ func (e *ParseError) Error() string {
 func (e *ParseError) Unwrap() error { return e.Err }
 
 // newSubmitRequest builds the multipart POST to
-// /contracts/execute_smartcontract carrying the gzipped transaction.
+// /applets/execute_applet carrying the gzipped transaction.
 func newSubmitRequest(ctx context.Context, sentinelHost string, payload SubmitTxnRequest, isNonBlocking bool) (*http.Request, error) {
 	payloadJson, err := json.Marshal(payload)
 	if err != nil {
@@ -87,7 +87,7 @@ func newSubmitRequest(ctx context.Context, sentinelHost string, payload SubmitTx
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		fmt.Sprintf("%s/contracts/execute_smartcontract", sentinelHost),
+		fmt.Sprintf("%s/applets/execute_applet", sentinelHost),
 		body,
 	)
 	if err != nil {
@@ -110,7 +110,7 @@ func newSubmitRequest(ctx context.Context, sentinelHost string, payload SubmitTx
 }
 
 // SubmitTransaction submits a signed transaction to Sentinel's
-// /contracts/execute_smartcontract endpoint.
+// /applets/execute_applet endpoint.
 //
 // With isNonBlocking the platform acknowledges the submission without waiting
 // for execution, and the returned result carries only the TxnTicket to look
@@ -133,7 +133,7 @@ func SubmitTransaction(ctx context.Context, httpClient *http.Client, sentinelHos
 			// The platform accepted the call; only its reply was lost.
 			return nil, &ParseError{Err: fmt.Errorf("failed to read response: %w", err)}
 		}
-		return nil, &HTTPError{Endpoint: "execute_smartcontract", StatusCode: resp.StatusCode}
+		return nil, &HTTPError{Endpoint: "execute_applet", StatusCode: resp.StatusCode}
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -148,7 +148,7 @@ func SubmitTransaction(ctx context.Context, httpClient *http.Client, sentinelHos
 				return nil, &transaction.AppletError{Message: failure.Message}
 			}
 		}
-		return nil, &HTTPError{Endpoint: "execute_smartcontract", StatusCode: resp.StatusCode, Body: truncate(respBody)}
+		return nil, &HTTPError{Endpoint: "execute_applet", StatusCode: resp.StatusCode, Body: truncate(respBody)}
 	}
 
 	var txnResult transaction.TransactionResult
@@ -241,7 +241,7 @@ func SubmitTransactionStream(ctx context.Context, httpClient *http.Client, senti
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		defer resp.Body.Close()
 		respBody, _ := io.ReadAll(resp.Body)
-		return nil, &HTTPError{Endpoint: "execute_smartcontract", StatusCode: resp.StatusCode, Body: truncate(respBody)}
+		return nil, &HTTPError{Endpoint: "execute_applet", StatusCode: resp.StatusCode, Body: truncate(respBody)}
 	}
 	return resp.Body, nil
 }

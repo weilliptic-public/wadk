@@ -1,27 +1,18 @@
 [workspace]
 members = [
     "arithmetic",
-    "aurora", 
     "bigquery",
     "confluence", 
     "databricks",
-    "datadog",
-    "s3",
-    "salesforce",
-    "sap_hana",
-    "secured_aurora",
     "servicenow",
     "snowflake",
-    "sqs",
     "stocks",
     "twilio",
 ]
 resolver = "2"
 
 [workspace.dependencies]
-weil_rs = { package = "weil-rs", path = "../../adk/rust/weil_rs/" }
-weil_macros = { package = "weil-macros", path = "../../adk/rust/weil_rs/weil_macros" }
-weil_contracts = { package = "weil-contracts", path = "../../adk/rust/weil_rs/weil_contracts" }
+wadk = { path = "../../adk/rust/wadk" }
 
 anyhow = "1.0.98"
 base64 = "0.22"
@@ -35,5 +26,3 @@ serde_json = { version = "1.0.140", features = ["raw_value"] }
 sha3 = "0.10.8"
 thiserror = "2.0.12"
 urlencoding = "2.1"
-
-

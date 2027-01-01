@@ -37,7 +37,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use tokio::sync::mpsc::{Receiver, Sender, channel};
 use tokio::task::JoinHandle;
-use weil_wallet::{AuthSigner, contract::ContractId, wallet::Wallet};
+use wadk::wallet::{AuthSigner, applet::AppletId, wallet::Wallet};
 use weilstream_core::{
     ERR_OFFSET_OUT_OF_RANGE, ERR_UNKNOWN_TOPIC, StreamBatch, StreamRecord, low_water_from_error,
 };
@@ -130,7 +130,7 @@ pub struct WeilStreamConsumer {
 
 impl WeilStreamConsumer {
     pub fn new(
-        applet_id: ContractId,
+        applet_id: AppletId,
         max_count: u32,
         wallet: Wallet,
     ) -> Result<Self, anyhow::Error> {
@@ -148,7 +148,7 @@ impl WeilStreamConsumer {
     }
 
     pub async fn from_identity(
-        applet_id: ContractId,
+        applet_id: AppletId,
         max_count: u32,
         identity: String,
         auth_signer: impl AuthSigner,
@@ -262,7 +262,7 @@ impl WeilStreamConsumer {
     ///
     /// This is why a restart can replay more than the commit interval suggests: a client
     /// that commits and immediately restarts may resume from a stale checkpoint. That is
-    /// within the at-least-once contract, not a defect, but size a replay budget for it.
+    /// within the at-least-once applet, not a defect, but size a replay budget for it.
     pub async fn committed(&self, topic: &str) -> Result<Option<u64>, anyhow::Error> {
         Ok(Self::read_current_checkpoint(topic, &self.weil_client)
             .await?

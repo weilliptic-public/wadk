@@ -1,7 +1,7 @@
 {
   "name": "@weilliptic/weil-sdk-asc",
   "version": "0.0.1",
-  "description": "SDK for smart contract development for Weil-Chain in AssemblyScript",
+  "description": "SDK for applet development for Weil-Chain in AssemblyScript",
   "main": "index.js",
   "scripts": {
     "test": "node tests",

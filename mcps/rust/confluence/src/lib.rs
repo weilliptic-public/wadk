@@ -21,7 +21,7 @@ use page_body_types::{CellAttrs, Content, Document, Node, TableAttrs};
 use responses::{CreateBlogPostResponse, CreatePageResponse};
 use serde_json::{Value, json};
 use types::*;
-use weil_rs::runtime::Runtime;
+use wadk::runtime::Runtime;
 
 use std::collections::{BTreeMap, HashMap};
 use std::u64;
@@ -29,9 +29,9 @@ use std::u64;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use serde::{Deserialize, Serialize};
-use weil_macros::{WeilType, constructor, mutate, query, smart_contract};
-use weil_rs::config::Secrets;
-use weil_rs::http::{HttpClient, HttpMethod};
+use wadk::macros::{WeilType, constructor, mutate, query, applet};
+use wadk::config::Secrets;
+use wadk::http::{HttpClient, HttpMethod};
 
 /// Constants used for API requests and content formatting.
 ///
@@ -74,12 +74,12 @@ pub struct PageAncestor {
     id: String,
 }
 
-/// Trait that defines the Confluence MCP interface exposed as a smart contract.
+/// Trait that defines the Confluence MCP interface exposed as an applet.
 ///
 /// All methods return typed results where possible, or serialized JSON strings for passthrough
-/// endpoints. Errors are returned as `String` for simplicity at the contract boundary.
+/// endpoints. Errors are returned as `String` for simplicity at the applet boundary.
 trait Confluence {
-    /// Initialize the smart-contract state with an empty `Secrets<ConfluenceConfig>`.
+    /// Initialize the smart-applet state with an empty `Secrets<ConfluenceConfig>`.
     fn new() -> Result<Self, String>
     where
         Self: Sized;
@@ -447,12 +447,12 @@ fn parse_space_summary(space_json: &serde_json::Value) -> types::SpaceSummary {
     }
 }
 
-/// Fetch file content from the IMFS contract using its well-known name (`imfs`).
+/// Fetch file content from the IMFS applet using its well-known name (`imfs`).
 ///
-/// The `file_descriptor` is an encoded handle the IMFS contract understands. This function
-/// performs a cross-contract call and returns the file's textual content as a `String`.
+/// The `file_descriptor` is an encoded handle the IMFS applet understands. This function
+/// performs a cross-applet call and returns the file's textual content as a `String`.
 async fn get_imfs_file_content(file_descriptor: String) -> Result<String, String> {
-    // parameter definition for the cross contract call to imfs
+    // parameter definition for the cross applet call to imfs
     #[derive(Serialize, Deserialize)]
     struct Args {
         file_descriptor: String,
@@ -462,10 +462,10 @@ async fn get_imfs_file_content(file_descriptor: String) -> Result<String, String
 
     // this will get the address of the imfs deployed on this pod
     // SAFETY: `imfs` is a systemic applet
-    let contract_addr = Runtime::contract_id_for_name("imfs").unwrap();
+    let applet_addr = Runtime::applet_id_for_name("imfs").unwrap();
 
-    let file_content = Runtime::call_contract::<String>(
-        contract_addr,                               //address of imfs
+    let file_content = Runtime::call_applet::<String>(
+        applet_addr,                               //address of imfs
         "read".to_string(),                          //method to call
         Some(serde_json::to_string(&args).unwrap()), //serialized args
     )
@@ -474,11 +474,11 @@ async fn get_imfs_file_content(file_descriptor: String) -> Result<String, String
     Ok(file_content)
 }
 
-/// Persistent contract state for the Confluence MCP server.
+/// Persistent applet state for the Confluence MCP server.
 ///
 /// Holds `Secrets<ConfluenceConfig>` which encapsulate credentials and base URL.
 #[derive(Serialize, Deserialize, WeilType)]
-pub struct ConfluenceContractState {
+pub struct ConfluenceAppletState {
     secrets: Secrets<ConfluenceConfig>,
 }
 
@@ -500,7 +500,7 @@ fn create_paragraph_node(content: String) -> Node {
     }
 }
 
-impl ConfluenceContractState {
+impl ConfluenceAppletState {
     /// Make an authenticated HTTP request to Confluence REST v2 with optional query/body.
     ///
     /// Returns `(status_code, body_text)` or an error string if the status doesn't match
@@ -925,9 +925,9 @@ fn create_table_node(headers: Vec<String>, rows: Vec<Vec<Value>>) -> Result<Node
     })
 }
 
-#[smart_contract]
-impl Confluence for ConfluenceContractState {
-    /// Initialize `ConfluenceContractState` with an empty `Secrets<ConfluenceConfig>`.
+#[applet]
+impl Confluence for ConfluenceAppletState {
+    /// Initialize `ConfluenceAppletState` with an empty `Secrets<ConfluenceConfig>`.
     #[constructor]
     fn new() -> Result<Self, String>
     where

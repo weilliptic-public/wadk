@@ -12,7 +12,7 @@ The BigQuery MCP provides a secure interface to interact with Google BigQuery fo
 
 ## Testing
 ```
-deploy -f /root/code/weilliptic/mcp_vault/rust/bigquery/target/wasm32-unknown-unknown/release/bigquery.wasm -p /root/code/weilliptic/mcp_vault/rust/bigquery/bigquery.widl -c /root/code/weilliptic/platform-scripts/contracts/configs/bigquery.yaml
+deploy -f /root/code/weilliptic/mcp_vault/rust/bigquery/target/wasm32-unknown-unknown/release/bigquery.wasm -p /root/code/weilliptic/mcp_vault/rust/bigquery/bigquery.widl -c /root/code/weilliptic/platform-scripts/applets/configs/bigquery.yaml
 ```
 
 

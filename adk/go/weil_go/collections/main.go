@@ -1,6 +1,6 @@
-// Package collections provides data structures for managing state in Weil contracts.
+// Package collections provides data structures for managing state in Weil applets.
 // It includes implementations of Map, Set, and Vector collections that can be
-// persisted to the contract's state tree.
+// persisted to the applet's state tree.
 package collections
 
 import (
@@ -8,7 +8,7 @@ import (
 )
 
 // WeilId represents a unique identifier for a collection in the state tree.
-// It is used to distinguish different collections within a contract's state.
+// It is used to distinguish different collections within an applet's state.
 type WeilId struct {
 	Id uint8 `json:"id"`
 }

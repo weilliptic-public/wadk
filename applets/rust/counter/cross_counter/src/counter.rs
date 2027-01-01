@@ -5,13 +5,13 @@ use wadk::runtime::Runtime;
 
 
 pub struct Counter {
-    contract_id: String,
+    applet_id: String,
 }
 
 impl Counter {
-    pub fn new(contract_id: String) -> Self {
+    pub fn new(applet_id: String) -> Self {
         Counter {
-            contract_id,
+            applet_id,
         }
     }
 }
@@ -20,8 +20,8 @@ impl Counter {
     pub fn get_count(&self) -> Result<usize> {
         let serialized_args = None;
 
-        let resp = Runtime::call_contract::<usize>(
-            self.contract_id.clone(),
+        let resp = Runtime::call_applet::<usize>(
+            self.applet_id.clone(),
             "get_count".to_string(),
             serialized_args,
         )?;
@@ -32,8 +32,8 @@ impl Counter {
     pub fn increment(&self) -> Result<()> {
         let serialized_args = None;
 
-        let resp = Runtime::call_contract::<()>(
-            self.contract_id.clone(),
+        let resp = Runtime::call_applet::<()>(
+            self.applet_id.clone(),
             "increment".to_string(),
             serialized_args,
         )?;
@@ -50,8 +50,8 @@ impl Counter {
 
         let serialized_args = Some(serde_json::to_string(&set_valueArgs { val })?);
 
-        let resp = Runtime::call_contract::<()>(
-            self.contract_id.clone(),
+        let resp = Runtime::call_applet::<()>(
+            self.applet_id.clone(),
             "set_value".to_string(),
             serialized_args,
         )?;

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"main/contract"
+	"main/applet"
 
 	"github.com/weilliptic-public/jsonmap"
 	"github.com/weilliptic-public/wadk/adk/go/weil_go/errors"
@@ -21,19 +21,19 @@ func Free(ptr uintptr, len uint) {
 
 //export tools
 func Tools() {
-	contract.Tools()
+	applet.Tools()
 }
 
 //export init
 func Init() {
-    var resp *types.Result[runtime.WeilValue[contract.CrossCounterContractState, interface{}], errors.WeilError]
-	state, err := contract.NewCrossCounterContractState()
+    var resp *types.Result[runtime.WeilValue[applet.CrossCounterAppletState, interface{}], errors.WeilError]
+	state, err := applet.NewCrossCounterAppletState()
 
     if err != nil {
-		var newErr errors.WeilError = errors.NewFunctionReturnedWithError("NewCrossCounterContractState", err)
-		resp = types.NewErrResult[runtime.WeilValue[contract.CrossCounterContractState, interface{}], errors.WeilError](&newErr)
+		var newErr errors.WeilError = errors.NewFunctionReturnedWithError("NewCrossCounterAppletState", err)
+		resp = types.NewErrResult[runtime.WeilValue[applet.CrossCounterAppletState, interface{}], errors.WeilError](&newErr)
     } else {
-		resp = types.NewOkResult[runtime.WeilValue[contract.CrossCounterContractState, interface{}], errors.WeilError](runtime.NewWeilValueWithStateAndOkValue[contract.CrossCounterContractState, interface{}](state, nil))
+		resp = types.NewOkResult[runtime.WeilValue[applet.CrossCounterAppletState, interface{}], errors.WeilError](runtime.NewWeilValueWithStateAndOkValue[applet.CrossCounterAppletState, interface{}](state, nil))
     }
 
 	runtime.SetStateAndResult(resp)
@@ -41,12 +41,12 @@ func Init() {
 
 //export fetch_counter_from
 func FetchCounterFrom() {
-    contract.FetchCounterFrom()
+    applet.FetchCounterFrom()
 }
 
 //export increment_counter_of
 func IncrementCounterOf() {
-    contract.IncrementCounterOf()
+    applet.IncrementCounterOf()
 }
 
 //export method_kind_data

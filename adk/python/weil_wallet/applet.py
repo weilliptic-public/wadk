@@ -1,4 +1,4 @@
-"""Applet ID (Weil Applet address) and pod routing."""
+"""Applet ID (Applet address) and pod routing."""
 
 import base64
 import struct
@@ -6,7 +6,7 @@ from .errors import InvalidAppletIdError
 
 
 class AppletId:
-    """Applet ID (address) of a Weil Applet."""
+    """Identifier of a Weil applet."""
 
     __slots__ = ("_value",)
 
@@ -15,7 +15,7 @@ class AppletId:
 
     @classmethod
     def new(cls, applet_id: str) -> "AppletId":
-        """Construct from a string. Raises InvalidAppletIdError if invalid."""
+        """Construct an applet ID from a string."""
         return cls(applet_id)
 
     def _validate(self, s: str) -> str:

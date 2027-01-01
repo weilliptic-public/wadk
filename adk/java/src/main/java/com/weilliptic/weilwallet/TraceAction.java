@@ -1,5 +1,6 @@
 package com.weilliptic.weilwallet;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.adk.JsonBaseModel;
 import com.google.adk.tools.AgentTool;
@@ -15,6 +16,7 @@ import com.weilliptic.weilwallet.adk.WeilAgentServer;
 import com.weilliptic.weilwallet.adk.WeilEvent;
 import com.weilliptic.weilwallet.adk.WeilPlugin;
 import com.weilliptic.weilwallet.adk.WeilRemoteAgent;
+import com.weilliptic.weilwallet.adk.WeilResult;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -64,7 +66,9 @@ import java.util.concurrent.ConcurrentHashMap;
  *       refusal is its result, and a failed tool ({@link Hook#TOOL_ERROR}) has
  *       {@code {"error": ...}} as its result.</li>
  *   <li><b>Run end</b> ({@link Hook#AFTER_RUN}, or {@link Hook#RUN_ERROR}):
- *       {@code index_trace} for similarity search, then the trace this run
+ *       {@code embed_trace}, which returns the embedding of each chunk of the
+ *       trace's text, and {@code index_trace} with what it returned, for
+ *       similarity search; then the trace this run
  *       kept in memory as it sent its nodes published to
  *       {@code publisher::<org>} on topic {@code audits}, with no
  *       {@code get_trace} to read it back.</li>
@@ -117,6 +121,10 @@ public final class TraceAction {
     public static final String TOPIC = "audits";
 
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** Embedding and indexing a finished trace, while its last writes settle. */
+    private static final int INDEX_ATTEMPTS = 5;
+    private static final long REINDEX_FIRST_DELAY_MS = 200;
 
     /** One run: its own trace, or a part of another run's when an {@link AgentTool} started it. */
     private static final class Run {
@@ -378,7 +386,8 @@ public final class TraceAction {
                 .build(this::afterAgent)
                 .done(),
             WeilAction.named("trace:index").on(Hook.AFTER_RUN, Hook.RUN_ERROR).nonBlocking()
-                .build(this::index)
+                .build(this::embed)
+                .onResult(this::index)
                 .done(),
             WeilAction.named("trace:end").on(Hook.AFTER_RUN, Hook.RUN_ERROR).nonBlocking()
                 .build(this::publish)
@@ -707,8 +716,12 @@ public final class TraceAction {
         return null;
     }
 
-    /** {@code index_trace} for a run's own trace, once, at its end; the publish follows it. */
-    private Call index(WeilEvent ev) {
+    /**
+     * {@code embed_trace} for a run's own trace, once, at its end. The platform
+     * refuses to embed text inside a mutation, so this query returns the
+     * vectors, waited for, and {@link #index} stores them.
+     */
+    private Call embed(WeilEvent ev) {
         Run run = run(ev);
         if (run == null || !run.ownsTrace() || !run.started || run.joined) {
             return null; // a sub-agent's or a joined run is indexed with its caller's
@@ -719,7 +732,40 @@ public final class TraceAction {
             }
             run.indexed = true;
         }
-        return call("index_trace", Map.of("trace_id", run.traceId));
+        return Call.to(TRACER, "embed_trace").args(Map.of("trace_id", run.traceId)).hideArgs(false).build();
+    }
+
+    /**
+     * {@code index_trace} with the vectors {@code embed_trace} returned, passed
+     * on unchanged. The query can be answered from state slightly behind the
+     * trace's last writes; {@code index_trace} refuses vectors that miss them,
+     * so this waits for its answer and embeds the trace again.
+     */
+    private void index(WeilEvent ev, WeilResult embedded) throws Exception {
+        long delay = REINDEX_FIRST_DELAY_MS;
+        for (int attempt = 1; ; attempt++) {
+            JsonNode vectors = embedded.decode();
+            if (vectors != null && vectors.isTextual()) {
+                vectors = JSON.readTree(vectors.asText()); // the applet's return value, as a JSON string
+            }
+            if (vectors == null || !vectors.isArray() || vectors.isEmpty()) {
+                return;
+            }
+            Map<String, Object> args = new LinkedHashMap<>();
+            args.put("trace_id", JSON.readTree(embedded.call().argsJson()).get("trace_id"));
+            args.put("vectors", vectors);
+            try {
+                ev.identity().invoke(Call.to(TRACER, "index_trace").args(args).hideArgs(false).build()).decode();
+                return;
+            } catch (WeilResult.AppletException e) {
+                if (attempt == INDEX_ATTEMPTS || !e.getMessage().contains("changed since it was embedded")) {
+                    throw e;
+                }
+            }
+            Thread.sleep(delay);
+            delay *= 2;
+            embedded = ev.identity().invoke(embedded.call());
+        }
     }
 
     /**

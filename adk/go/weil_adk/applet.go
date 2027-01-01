@@ -53,7 +53,7 @@ func (a Applet) String() string {
 	return a.name
 }
 
-// Resolve returns the applet's applet address. Name lookups are cached per
+// Resolve returns the applet's address. Name lookups are cached per
 // account by the client.
 func (a Applet) Resolve(ctx context.Context, c *client.WeilClient) (string, error) {
 	switch {

@@ -126,7 +126,7 @@ server-sent events).
 | In order | What it does |
 |---|---|
 | `AuditAction.withContent()` | A record on `auditor::weil` at every step: prompt, tool arguments and results, model replies |
-| `TraceAction.actions()` | One trace per run on `weilchain::weil`, a graph of tool calls. At the end: `index_trace`, then `get_trace` reads it back through Sentinel and the result is published to `publisher::<org>`, topic `audits` |
+| `TraceAction.actions()` | One trace per run on `weilchain::weil`, a graph of tool calls. At the end: `embed_trace` and `index_trace` make it searchable, and the copy kept in memory is published to `publisher::<org>`, topic `audits` |
 | `PermissionGate.annotated(...)` | Gates every tool whose method carries `@WeilSecured` (§3.2) |
 | `extra` | Usually `PermissionGate`s (§3.3) |
 

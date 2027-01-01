@@ -25,6 +25,10 @@ from weil_wallet.transaction import TransactionResult
 
 from .mcp import _run_sync
 
+# Embedding and indexing a finished trace, while its last writes settle.
+_INDEX_ATTEMPTS = 5
+_REINDEX_FIRST_DELAY = 0.2
+
 
 @dataclass
 class TraceState:
@@ -553,19 +557,59 @@ async def get_trace(owner: Any, state: TraceState) -> Any:
     return _parse_applet_result(result.txn_result)
 
 
-async def index_trace(owner: Any, state: TraceState) -> TransactionResult:
-    """Ask the tracer applet to index the completed trace.
-
-    The applet call is non-blocking because indexing is follow-up work and
-    should not delay the agent response path.
-    """
-    return await _execute_tracer(
+async def embed_trace(owner: Any, state: TraceState) -> list[Any]:
+    """Return the embedding of each chunk of the stored trace's text."""
+    result = await _execute_tracer(
         owner,
         state,
-        "index_trace",
+        "embed_trace",
         {"trace_id": state.trace_id},
-        is_non_blocking=True,
     )
+    vectors = _parse_applet_result(result.txn_result)
+    if not isinstance(vectors, list):
+        raise RuntimeError(f"embed_trace returned no vectors: {vectors!r:.200}")
+    return vectors
+
+
+async def index_trace(
+    owner: Any, state: TraceState
+) -> Optional[TransactionResult]:
+    """Ask the tracer applet to index the completed trace.
+
+    The platform refuses to embed text inside a mutation, so the trace is
+    embedded by a query first and its vectors are passed on unchanged. Returns
+    ``None`` when the trace has nothing to index.
+
+    The query can be answered from state slightly behind the trace's last
+    writes. ``index_trace`` refuses vectors that miss them, so this waits for
+    its answer, and embeds the trace again when that is the reason.
+    """
+    delay = _REINDEX_FIRST_DELAY
+    for attempt in range(1, _INDEX_ATTEMPTS + 1):
+        try:
+            vectors = await embed_trace(owner, state)
+            if not vectors:
+                return None
+            result = await _execute_tracer(
+                owner,
+                state,
+                "index_trace",
+                {"trace_id": state.trace_id, "vectors": vectors},
+            )
+            _parse_applet_result(result.txn_result)
+            return result
+        except Exception as exc:
+            if attempt == _INDEX_ATTEMPTS or not _embedded_too_early(exc):
+                raise
+        await asyncio.sleep(delay)
+        delay *= 2
+    return None
+
+
+def _embedded_too_early(exc: Exception) -> bool:
+    """Whether indexing failed only because the trace's writes had not landed."""
+    message = str(exc)
+    return "changed since it was embedded" in message or "Trace not found" in message
 
 
 def local_trace_payload(state: TraceState) -> dict[str, Any]:

@@ -4,7 +4,7 @@ import { Result } from '../result'
 import { DetailsFetchError } from './DetailsFetchError'
 import { Runtime } from '../runtime'
 import { StringError } from '../error'
-import { Ledger } from '../ledger'
+import { LedgerProxy } from '../ledger_proxy'
 
 /**
  * A simple set implementation using an array.
@@ -383,7 +383,7 @@ export class NonFungibleToken {
     fromAddr: Address,
     toAddr: Address,
   ): Result<string, StringError> {
-    const ledgerResult = Ledger.transfer(tokenId, fromAddr, toAddr, 1)
+    const ledgerResult = LedgerProxy.transfer(tokenId, fromAddr, toAddr, 1)
 
     if (ledgerResult.isErr()) {
       return Result.Err<string, StringError>(
@@ -625,7 +625,7 @@ export class NonFungibleToken {
       )
     }
 
-    const ledgerResult = Ledger.mint(tokenId, fromAddr, 1)
+    const ledgerResult = LedgerProxy.mint(tokenId, fromAddr, 1)
     if (ledgerResult.isErr()) {
       return Result.Err<string, StringError>(
         new StringError(`${tokenId} could not be minted by the Ledger`),

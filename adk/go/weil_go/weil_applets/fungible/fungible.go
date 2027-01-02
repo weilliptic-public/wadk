@@ -7,7 +7,7 @@ import (
 
 	"github.com/weilliptic-public/wadk/adk/go/weil_go/collections"
 	"github.com/weilliptic-public/wadk/adk/go/weil_go/errors"
-	"github.com/weilliptic-public/wadk/adk/go/weil_go/ledger"
+	"github.com/weilliptic-public/wadk/adk/go/weil_go/ledger_proxy"
 	"github.com/weilliptic-public/wadk/adk/go/weil_go/runtime"
 )
 
@@ -47,7 +47,7 @@ func (t *FungibleToken) GetTotalSupply() uint64 {
 
 // BalanceFor retrieves the balance of the token for the given address.
 func (t *FungibleToken) BalanceFor(addr string) (*uint64, error) {
-	return ledger.BalanceFor(addr, t.Symbol)
+	return ledger_proxy.BalanceFor(addr, t.Symbol)
 }
 
 // Transfer transfers tokens from the sender's address to the specified address.
@@ -55,7 +55,7 @@ func (t *FungibleToken) BalanceFor(addr string) (*uint64, error) {
 func (t *FungibleToken) Transfer(toAddr string, amount uint64) error {
 	sender := runtime.Sender()
 
-	err := ledger.Transfer(t.GetSymbol(), sender, toAddr, amount)
+	err := ledger_proxy.Transfer(t.GetSymbol(), sender, toAddr, amount)
 	return err
 }
 
@@ -79,7 +79,7 @@ func (t *FungibleToken) Mint(amount uint64) error {
 
 	sender := runtime.Sender()
 
-	err := ledger.Mint(t.GetSymbol(), sender, amount)
+	err := ledger_proxy.Mint(t.GetSymbol(), sender, amount)
 	if err != nil {
 		return err
 	}
@@ -108,7 +108,7 @@ func (t *FungibleToken) TransferFrom(fromAddr string, toAddr string, amount uint
 		return errors.NewFunctionReturnedWithError("TransferFrom", nil)
 	}
 
-	err = ledger.Transfer(t.GetSymbol(), fromAddr, toAddr, amount)
+	err = ledger_proxy.Transfer(t.GetSymbol(), fromAddr, toAddr, amount)
 	if err != nil {
 		return err
 	}

@@ -106,7 +106,7 @@ async fn main() -> anyhow::Result<()> {
 | `errors` | `WeilError`, the error type returned to callers |
 | `weil_applets` | Reference fungible / non-fungible tokens and WRC-734 key management |
 | `http`, `idempod` | HTTP outcalls |
-| `ledger`, `event`, `config`, `secured` | Platform ledger, events, secrets, authorization types |
+| `ledger_proxy`, `event`, `config`, `secured` | Platform Ledger client stub, events, secrets, authorization types |
 | `ai`, `webserver` | Agent helpers; serving static assets from applet state |
 | `wallet` | Native client for calling applets (feature `wallet`) |
 

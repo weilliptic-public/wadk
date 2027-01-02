@@ -1,6 +1,6 @@
-// Package ledger provides functions for interacting with the ledger applet.
-// The ledger applet manages token balances and transfers.
-package ledger
+// Package ledger_proxy is the client stub for calling the platform Ledger
+// applet, which manages token balances and transfers.
+package ledger_proxy
 
 import (
 	"encoding/json"
@@ -11,7 +11,7 @@ import (
 
 /*
 TODO
-func BalancesFor(addr string) *errors.Result[WeilTriePrefixMap[uint64]]
+func BalancesFor(addr string) (*[][2]any, error) // the Ledger returns a list of (symbol, balance) pairs
 */
 
 // BalanceFor retrieves the balance of a specific token symbol for the given address.
@@ -84,6 +84,31 @@ func Mint(symbol string, toAddr string, amount uint64) error {
 	_, err := runtime.CallApplet[uint64](ledgerId, "mint", string(args))
 	if err != nil {
 		return errors.NewFunctionReturnedWithError("mint", err)
+	}
+
+	return nil
+}
+
+// Burn removes tokens of the given symbol from the specified account.
+// Returns an error if the account's balance is smaller than amount.
+func Burn(symbol string, account string, amount uint64) error {
+	type BurnArgs struct {
+		Symbol  string `json:"symbol"`
+		Account string `json:"account"`
+		Amount  uint64 `json:"amount"`
+	}
+
+	args, _ := json.Marshal(BurnArgs{
+		Symbol:  symbol,
+		Account: account,
+		Amount:  amount,
+	})
+
+	ledgerId := runtime.LedgerAppletId()
+
+	_, err := runtime.CallApplet[uint64](ledgerId, "burn", string(args))
+	if err != nil {
+		return errors.NewFunctionReturnedWithError("burn", err)
 	}
 
 	return nil

@@ -52,7 +52,7 @@
 //! | [`weil_applets`] | Reference fungible / non-fungible tokens and WRC-734 key management |
 //! | [`secured`] | Types used by the `#[secured_*]` / `#[tenancy_*]` authorization macros |
 //! | [`http`], [`idempod`] | HTTP outcalls from an applet |
-//! | [`ledger`] | Balances and transfers through the platform Ledger applet |
+//! | [`ledger_proxy`] | Client stub for balances and transfers through the platform Ledger applet |
 //! | [`ai`] | Agent and flow-registry helpers |
 //! | [`basicutils`], [`utils`] | Key validation and padding, input cleanup, JSON-RPC and time helpers |
 //! | [`webserver`] | Serving static web assets from applet state |
@@ -81,7 +81,7 @@ pub mod event;
 pub mod http;
 /// Request and response types for HTTP outcalls.
 pub mod idempod;
-pub mod ledger;
+pub mod ledger_proxy;
 pub mod runtime;
 pub mod secured;
 pub mod traits;

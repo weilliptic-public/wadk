@@ -9,7 +9,7 @@
 #include "external/nlohmann.hpp"
 #include "weilsdk/collections/map.hpp"
 #include "weilsdk/error.h"
-#include "weilsdk/ledger.h"
+#include "weilsdk/ledger_proxy.h"
 #include "weilsdk/runtime.h"
 #include <string>
 
@@ -88,7 +88,7 @@ namespace weilapplets {
    * @return The balance amount
    */
   uint64_t FungibleToken::balanceFor(std::string addr) {
-    return weilsdk::Ledger::balanceFor(addr, getSymbol());
+    return weilsdk::LedgerProxy::balanceFor(addr, getSymbol());
   }
 
   /**
@@ -100,7 +100,7 @@ namespace weilapplets {
    */
   std::pair<bool, std::string> FungibleToken::transfer(std::string toAddr,
                                                       uint64_t amount) {
-    return weilsdk::Ledger::transfer(getSymbol(), weilsdk::Runtime::sender(),
+    return weilsdk::LedgerProxy::transfer(getSymbol(), weilsdk::Runtime::sender(),
                                     toAddr, amount);
   }
 
@@ -123,7 +123,7 @@ namespace weilapplets {
   std::pair<bool, std::string> FungibleToken::mint(uint64_t amount) {
     uint64_t currentSupply = this->getTotalSupply();
     this->setTotalSupply(currentSupply+amount);
-    return weilsdk::Ledger::mint(getSymbol(), weilsdk::Runtime::sender(),
+    return weilsdk::LedgerProxy::mint(getSymbol(), weilsdk::Runtime::sender(),
         amount);
   }
 
@@ -156,7 +156,7 @@ namespace weilapplets {
     }
 
     bool isTransfer =
-        weilsdk::Ledger::transfer(getSymbol(), fromAddr, toAddr, amount).first;
+        weilsdk::LedgerProxy::transfer(getSymbol(), fromAddr, toAddr, amount).first;
     if (isTransfer) {
       // TODO: check if we need to delete the key, balance entry from the WeilMap
       this->getAllowances().insert(key, balance - amount);

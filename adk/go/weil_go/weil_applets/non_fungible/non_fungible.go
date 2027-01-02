@@ -10,7 +10,7 @@ import (
 
 	"github.com/lasarocamargos/jsonmap"
 	"github.com/weilliptic-public/wadk/adk/go/weil_go/collections"
-	"github.com/weilliptic-public/wadk/adk/go/weil_go/ledger"
+	"github.com/weilliptic-public/wadk/adk/go/weil_go/ledger_proxy"
 	"github.com/weilliptic-public/wadk/adk/go/weil_go/runtime"
 )
 
@@ -131,7 +131,7 @@ func (t *NonFungibleToken) Details(tokenId string) (*Token, error) {
 // This is a helper function used by Transfer and TransferFrom.
 func (t *NonFungibleToken) doTransfer(tokenId string, fromAddr string, toAddr string) error {
 	// Update the Ledger
-	err := ledger.Transfer(tokenId, fromAddr, toAddr, 1)
+	err := ledger_proxy.Transfer(tokenId, fromAddr, toAddr, 1)
 	if err != nil {
 		return fmt.Errorf("`%s` could not be transferred by the Ledger", tokenId)
 	}
@@ -321,7 +321,7 @@ func (t *NonFungibleToken) Mint(tokenId string, token Token) error {
 		return fmt.Errorf("token `%s` has already been minted", tokenId)
 	}
 
-	err := ledger.Mint(tokenId, fromAddr, 1)
+	err := ledger_proxy.Mint(tokenId, fromAddr, 1)
 	if err != nil {
 		return fmt.Errorf("`%s` could not be transferred by the Ledger", tokenId)
 	}

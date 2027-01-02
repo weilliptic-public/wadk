@@ -13,7 +13,7 @@ set(WEILSDK_SOURCES
     src/runtime.cpp
     src/memory.cpp
     src/error.cpp
-    src/ledger.cpp
+    src/ledger_proxy.cpp
     src/weil_applets/fungible.cpp
     src/weil_applets/nonFungible.cpp
 )

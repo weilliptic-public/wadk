@@ -28,7 +28,7 @@
 use crate::macros::WeilType;
 use crate::{
     collections::{map::WeilMap, WeilId},
-    ledger::Ledger,
+    ledger_proxy::LedgerProxy,
     runtime::Runtime,
 };
 use anyhow::{Error, Result};
@@ -87,17 +87,17 @@ impl FungibleToken {
 
     /// Return the balance for `addr` by delegating to the Ledger applet.
     pub fn balance_for(&self, addr: String) -> Result<u64> {
-        Ledger::balance_for(addr, self.symbol())
+        LedgerProxy::new(Runtime::ledger_applet_id()).balance_for(addr, self.symbol())
     }
 
     /// Transfer `amount` tokens from the **caller** to `to_addr`.
     ///
-    /// Delegates to [`Ledger::transfer`].
+    /// Delegates to [`LedgerProxy::transfer`].
     /// the amount should always be deducted from the
     /// initiator of the transfer, which is given by
     /// Runtime::origin
     pub fn transfer(&mut self, to_addr: String, amount: u64) -> Result<()> {
-        Ledger::transfer(self.symbol(), Runtime::origin(), to_addr, amount)
+        LedgerProxy::new(Runtime::ledger_applet_id()).transfer(self.symbol(), Runtime::origin(), to_addr, amount)
     }
 
     /// Set/overwrite allowance for `spender` to `amount` for the **caller**.
@@ -110,7 +110,7 @@ impl FungibleToken {
 
     /// Mint `amount` new tokens to the **caller**.
     ///
-    /// Increments `total_supply` and calls [`Ledger::mint`] for accounting.
+    /// Increments `total_supply` and calls [`LedgerProxy::mint`] for accounting.
     /// Performs no authorization; see the module docs.
     ///
     /// # Errors
@@ -132,7 +132,7 @@ impl FungibleToken {
             .checked_add(amount)
             .ok_or_else(|| Error::msg("minting would overflow the total supply"))?;
 
-        Ledger::mint(self.symbol(), recipient, amount)?;
+        LedgerProxy::new(Runtime::ledger_applet_id()).mint(self.symbol(), recipient, amount)?;
         self.total_supply = total_supply;
 
         Ok(())
@@ -140,7 +140,7 @@ impl FungibleToken {
 
     /// Burn `amount` tokens from the **caller**.
     ///
-    /// Delegates to [`Ledger::burn`]. The caller’s balance must be at least `amount`;
+    /// Delegates to [`LedgerProxy::burn`]. The caller’s balance must be at least `amount`;
     /// otherwise an error is returned and no state change occurs.
     ///
     /// # Arguments
@@ -161,7 +161,7 @@ impl FungibleToken {
             )));
         }
 
-        Ledger::burn(self.symbol(), Runtime::sender(), amount)?;
+        LedgerProxy::new(Runtime::ledger_applet_id()).burn(self.symbol(), Runtime::sender(), amount)?;
         // Supply minted before `total_supply` was tracked can make this
         // smaller than the amount burned; never wrap below zero.
         self.total_supply = self.total_supply.saturating_sub(amount);
@@ -172,7 +172,7 @@ impl FungibleToken {
     /// Transfer `amount` from `from_addr` to `to_addr` using the caller’s allowance.
     ///
     /// Checks `allowances["<from_addr>$<caller>"] >= amount`, then calls
-    /// [`Ledger::transfer`], and finally debits the allowance.
+    /// [`LedgerProxy::transfer`], and finally debits the allowance.
     ///
     /// # Errors
     /// - If allowance is missing or insufficient.
@@ -190,7 +190,7 @@ impl FungibleToken {
             )));
         };
 
-        Ledger::transfer(self.symbol(), from_addr, to_addr, amount)?;
+        LedgerProxy::new(Runtime::ledger_applet_id()).transfer(self.symbol(), from_addr, to_addr, amount)?;
 
         self.allowances
             .insert(key, balance - amount)

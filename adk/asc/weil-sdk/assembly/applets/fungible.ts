@@ -1,4 +1,4 @@
-import { Ledger } from '../ledger'
+import { LedgerProxy } from '../ledger_proxy'
 import { WeilMap } from '../collections/map'
 import { Runtime } from '../runtime'
 import { Result } from '../result'
@@ -109,7 +109,7 @@ export class FungibleToken {
    * @returns A Result containing the balance or an error
    */
   balanceFor(addr: string): Result<Box<u64>, WeilError> {
-    return Ledger.balanceFor(addr, this.symbol)
+    return LedgerProxy.balanceFor(addr, this.symbol)
   }
 
   /**
@@ -120,7 +120,7 @@ export class FungibleToken {
    * @returns A Result indicating success or failure
    */
   transfer(to_addr: string, amount: u64): Result<Box<i32>, WeilError> {
-    return Ledger.transfer(this.symbol, Runtime.sender(), to_addr, amount)
+    return LedgerProxy.transfer(this.symbol, Runtime.sender(), to_addr, amount)
   }
 
   /**
@@ -143,7 +143,7 @@ export class FungibleToken {
   mint(amount: u64): Result<Box<i32>, WeilError> {
     this.totalSupply+=amount;
 
-    return Ledger.mint(
+    return LedgerProxy.mint(
       this.symbol,
       Runtime.sender(),
       amount
@@ -179,7 +179,7 @@ export class FungibleToken {
       )
     }
 
-    const result = Ledger.transfer(this.symbol, from_addr, to_addr, amount)
+    const result = LedgerProxy.transfer(this.symbol, from_addr, to_addr, amount)
     this.allowances.set(key, new Box(balance - amount))
 
     return result

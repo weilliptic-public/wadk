@@ -18,7 +18,7 @@
 use crate::macros::WeilType;
 use crate::{
     collections::{map::WeilMap, WeilId, WeilIdGenerator},
-    ledger::Ledger,
+    ledger_proxy::LedgerProxy,
     runtime::Runtime,
 };
 use anyhow::{Error, Result};
@@ -224,7 +224,7 @@ impl NonFungibleToken {
     /// Internal helper: perform the state changes for a transfer and clear per-token allowance.
     ///
     /// Updates:
-    /// - Calls [`Ledger::transfer`] for supply/transfer accounting,
+    /// - Calls [`LedgerProxy::transfer`] for supply/transfer accounting,
     /// - Moves ownership,
     /// - Updates `owned` index for both parties,
     /// - Clears `<from>$<token_id>` allowance.
@@ -234,7 +234,7 @@ impl NonFungibleToken {
     /// - If the sender’s owned-set is missing (inconsistent state).
     fn do_transfer(&mut self, token_id: String, from_addr: String, to_addr: String) -> Result<()> {
         // Update the Ledger
-        let Ok(()) = Ledger::transfer(token_id.clone(), from_addr.clone(), to_addr.clone(), 1)
+        let Ok(()) = LedgerProxy::new(Runtime::ledger_applet_id()).transfer(token_id.clone(), from_addr.clone(), to_addr.clone(), 1)
         else {
             return Err(Error::msg(format!(
                 "`{}` could not be transferred by the Ledger",
@@ -489,7 +489,7 @@ impl NonFungibleToken {
     ///
     /// Steps:
     /// 1. Ensure token has not already been minted,
-    /// 2. Call [`Ledger::mint`] for accounting,
+    /// 2. Call [`LedgerProxy::mint`] for accounting,
     /// 3. Persist token metadata, set owner to caller,
     /// 4. Update the owner’s `owned` set.
     ///
@@ -514,7 +514,7 @@ impl NonFungibleToken {
             )));
         }
 
-        Ledger::mint(token_id.clone(), from_addr.clone(), 1).map_err(|err| {
+        LedgerProxy::new(Runtime::ledger_applet_id()).mint(token_id.clone(), from_addr.clone(), 1).map_err(|err| {
             Error::msg(format!(
                 "`{}` could not be minted by the Ledger: {}",
                 token_id, err

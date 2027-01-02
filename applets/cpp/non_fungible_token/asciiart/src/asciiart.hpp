@@ -1,7 +1,7 @@
 #include "weilsdk/error.h"
 #include "weilsdk/runtime.h"
 #include "weilsdk/collections/map.hpp"
-#include "weilsdk/ledger.h"
+#include "weilsdk/ledger_proxy.h"
 #include "weilsdk/weil_applets/nonFungible.h"
 
 namespace weilapplets

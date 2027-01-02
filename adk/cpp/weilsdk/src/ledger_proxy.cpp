@@ -1,5 +1,5 @@
 /**
- * @file ledger.cpp
+ * @file ledger_proxy.cpp
  * @brief Implementation of ledger operations for token balance queries, transfers, and minting
  * @details This file provides implementations for interacting with the ledger applet,
  *          including checking balances, transferring tokens, and minting new tokens.
@@ -7,7 +7,7 @@
 
 #include "external/nlohmann.hpp"
 #include "weilsdk/runtime.h"
-#include "weilsdk/ledger.h"
+#include "weilsdk/ledger_proxy.h"
 #include <optional>
 #include <string>
 
@@ -106,6 +106,26 @@ namespace weilsdk {
   }
 
   /**
+   * @brief Arguments structure for ledger burn operations
+   */
+  struct LedgerBurnMethodArgs {
+    std::string symbol;  ///< The token symbol to burn
+    std::string account; ///< The account to burn tokens from
+    uint64_t amount;     ///< The amount to burn
+  };
+
+  /**
+   * @brief Serializes LedgerBurnMethodArgs to JSON
+   * @param j The JSON object to populate
+   * @param args The arguments structure to serialize
+   */
+  void to_json(nlohmann::json &j, const LedgerBurnMethodArgs &args) {
+    j = nlohmann::json{{"symbol", args.symbol},
+                       {"account", args.account},
+                       {"amount", args.amount}};
+  }
+
+  /**
    * @brief Checks whether a balance exists for a given address and token symbol
    * @details This function determines if the applet call to fetch the balance
    *          was successful. The first return value of Runtime::callApplet indicates
@@ -114,7 +134,7 @@ namespace weilsdk {
    * @param symbol The token symbol to check
    * @return true if the balance query was successful, false otherwise
    */
-  bool Ledger::balanceExistsFor(std::string addr, std::string symbol) {
+  bool LedgerProxy::balanceExistsFor(std::string addr, std::string symbol) {
     nlohmann::json j;
     LedgerBalanceMethodArgs l{addr, symbol};
     to_json(j, l);
@@ -134,7 +154,7 @@ namespace weilsdk {
    * @param symbol The token symbol to query
    * @return The balance amount, or 0 if an error occurred
    */
-  uint64_t Ledger::balanceFor(std::string addr, std::string symbol) {
+  uint64_t LedgerProxy::balanceFor(std::string addr, std::string symbol) {
     nlohmann::json j;
     LedgerBalanceMethodArgs l{addr, symbol};
     to_json(j, l);
@@ -160,7 +180,7 @@ namespace weilsdk {
    * @return A pair where the first element indicates success (true) or failure (false),
    *         and the second element contains the result message
    */
-  std::pair<bool, std::string> Ledger::transfer(std::string symbol, std::string fromAddr, std::string toAddr,
+  std::pair<bool, std::string> LedgerProxy::transfer(std::string symbol, std::string fromAddr, std::string toAddr,
     uint64_t amount) {
     nlohmann::json j;
     LedgerTransferMethodArgs l{symbol, fromAddr, toAddr, amount};
@@ -185,7 +205,7 @@ namespace weilsdk {
    * @return A pair where the first element indicates success (true) or failure (false),
    *         and the second element contains the result message
    */
-  std::pair<bool, std::string> Ledger::mint(std::string symbol, std::string toAddr, uint64_t amount){
+  std::pair<bool, std::string> LedgerProxy::mint(std::string symbol, std::string toAddr, uint64_t amount){
       nlohmann::json j;  
       LedgerMintMethodArgs l{symbol,toAddr, amount};
       to_json(j,l);
@@ -200,5 +220,27 @@ namespace weilsdk {
       // we return whether the mint was successful
       // which is same as saying whether callApplet did not return an error
       return {!res.first, res.second};
+  }
+
+  /**
+   * @brief Burns a specified amount of tokens with the given symbol from the provided account
+   * @param symbol The token symbol to burn
+   * @param account The account to burn tokens from
+   * @param amount The amount of tokens to burn
+   * @return A pair where the first element indicates success (true) or failure (false),
+   *         and the second element contains the result message
+   */
+  std::pair<bool, std::string> LedgerProxy::burn(std::string symbol, std::string account, uint64_t amount) {
+    nlohmann::json j;
+    LedgerBurnMethodArgs l{symbol, account, amount};
+    to_json(j, l);
+
+    std::string serialized_args = j.dump();
+    std::pair<uint64_t, std::string> res = weilsdk::Runtime::callApplet(
+        weilsdk::Runtime::ledgerAppletId(), "burn", serialized_args);
+
+    // we return whether the burn was successful
+    // which is same as saying whether callApplet did not return an error
+    return {!res.first, res.second};
   }
 } // namespace weilsdk

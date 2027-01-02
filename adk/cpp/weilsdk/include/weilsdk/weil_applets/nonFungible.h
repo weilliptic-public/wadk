@@ -3,7 +3,7 @@
 
 #include "external/nlohmann.hpp"
 #include "weilsdk/collections/map.hpp"
-#include "weilsdk/ledger.h"
+#include "weilsdk/ledger_proxy.h"
 #include "weilsdk/runtime.h"
 #include <set>
 #include <variant>

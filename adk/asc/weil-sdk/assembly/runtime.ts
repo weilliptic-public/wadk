@@ -459,6 +459,32 @@ export class Runtime {
     methodName: string,
     methodArgs: string | null = null
   ): Result<Box<R>, WeilError> {
+    const serializedResult = Runtime.callAppletRaw(appletId, methodName, methodArgs);
+
+    if (serializedResult.isOk()) {
+      let value: R = JSON.parse<R>(serializedResult.tryValue())
+
+      return Result.Ok<Box<R>, WeilError>(new Box<R>(value))
+    }
+
+    return Result.Err<Box<R>, WeilError>(serializedResult.tryError())
+  }
+
+  /**
+   * Calls a method on another applet and returns its result as the raw JSON
+   * string, for results `callApplet` can't parse into a type (for example a
+   * list of mixed-type tuples).
+   * 
+   * @param appletId - The ID of the applet to call
+   * @param methodName - The name of the method to call
+   * @param methodArgs - The serialized method arguments, or null for no arguments
+   * @returns A Result containing the JSON result, or an error
+   */
+  static callAppletRaw(
+    appletId: string,
+    methodName: string,
+    methodArgs: string | null = null
+  ): Result<string, WeilError> {
     const args = new CrossAppletCallArgs(
       appletId,
       methodName,
@@ -469,23 +495,19 @@ export class Runtime {
     const resultPtr = callApplet(argsBuf.buffer);
     const serializedResult = readStringFromMemory(resultPtr);
 
-
     if (serializedResult.isOk()) {
-      let serializedValue = serializedResult.tryValue();
-      let value: R = JSON.parse<R>(serializedValue)
-
-      return Result.Ok<Box<R>, WeilError>(new Box<R>(value))
-    } else {
-      const originalError = serializedResult.tryError()
-
-      return Result.Err<Box<R>, WeilError>(
-        WeilError.CrossAppletCallResultDeserializationError({
-          applet_id: appletId,
-          method_name: methodName,
-          err_msg: originalError.type
-        })
-      )
+      return Result.Ok<string, WeilError>(serializedResult.tryValue())
     }
+
+    const originalError = serializedResult.tryError()
+
+    return Result.Err<string, WeilError>(
+      WeilError.CrossAppletCallResultDeserializationError({
+        applet_id: appletId,
+        method_name: methodName,
+        err_msg: originalError.type
+      })
+    )
   }
 
   /**

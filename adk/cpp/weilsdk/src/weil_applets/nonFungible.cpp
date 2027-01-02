@@ -180,7 +180,7 @@ namespace weilapplets {
     std::pair<bool, std::string> NonFungibleToken::doTransfer(std::string tokenId,
                                                             Address fromAddr,
                                                             Address toAddr) {
-        bool result = weilsdk::Ledger::transfer(tokenId, fromAddr, toAddr, 1).first;
+        bool result = weilsdk::LedgerProxy::transfer(tokenId, fromAddr, toAddr, 1).first;
 
         if (!result) {
             return {1, tokenId + " could not be transferred by the Ledger"};
@@ -394,7 +394,7 @@ namespace weilapplets {
                 tokens.get(tokenId).name};
         }
 
-        auto res = weilsdk::Ledger::mint(tokenId, sender, 1);
+        auto res = weilsdk::LedgerProxy::mint(tokenId, sender, 1);
         if(!res.first){
             return {1,"could not mint through ledger"};
         }
